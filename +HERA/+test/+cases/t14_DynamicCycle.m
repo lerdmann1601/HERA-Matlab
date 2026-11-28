@@ -63,12 +63,15 @@ function passed = t14_DynamicCycle(default_config, ~, n_subj, styles, lang)
         % Step 2: Run Ranking
         warnState = warning('off', 'all'); 
         cleanupObj = onCleanup(@() warning(warnState));
-        [final_order_pipe, ~, all_sig, ~, ~] = calculate_ranking(all_data_pipe, eff_pipe, thr_pipe, config_pipe, ds_names_4, p_i_p, lang);
+        [final_order_pipe, ~, all_sig, ~, ~, swap_details_pipe] = calculate_ranking(all_data_pipe, eff_pipe, thr_pipe, config_pipe, ds_names_4, p_i_p, lang);
         warning('on', 'all');
         
         % Check if M2 cycle is truly significant (pairwise wins should form cycle)
         sig_m2 = all_sig{2};
         cycle_active = sig_m2(1,2) && sig_m2(2,3) && sig_m2(3,4) && sig_m2(4,1);
+        is_valid_perm = ~isempty(final_order_pipe) && isequal(sort(final_order_pipe(:)'), [1 2 3 4]);
+        thresholds_valid = all(isfinite(d_t_dyn)) && all(isfinite(r_t_dyn)) && all(d_t_dyn >= 0) && all(r_t_dyn >= 0);
+        rollback_ok = ~swap_details_pipe.cycle_m2 || isequal(final_order_pipe(:)', [1 2 3 4]);
         
         % Result Table 
         fprintf('\n[Result]\n');
@@ -78,13 +81,17 @@ function passed = t14_DynamicCycle(default_config, ~, n_subj, styles, lang)
         
         table_data = {
             'Cycle Active?', char(string(cycle_active));
+            'Valid Permutation?', char(string(is_valid_perm));
+            'Thresholds Finite?', char(string(thresholds_valid));
             'Final Order', mat2str(final_order_pipe)
         };
         TestHelper.print_auto_table(h_res, table_data, d_align, h_align);
         
-        if ~isempty(final_order_pipe)
-            fprintf('\n[Status] PASS: Pipeline finished with valid order.\n');
+        if is_valid_perm && thresholds_valid && rollback_ok
+            fprintf('\n[Status] PASS: Pipeline finished with finite dynamic thresholds and valid order.\n');
             tests_passed = tests_passed + 1;
+        else
+            fprintf('\n[Status] FAIL: Dynamic cycle pipeline assertion failed.\n');
         end
     catch ME
         fprintf('\n[Status] FAIL: Pipeline crashed: %s\n', ME.message);

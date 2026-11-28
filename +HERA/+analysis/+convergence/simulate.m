@@ -471,9 +471,9 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
             res_fail = ~stab_data.converged;
         end
     catch ME
-        % In case of worker failure, return NaNs/true so we don't crash main loop
+        % In case of worker failure, return NaN cost (distinct from valid B) and mark failure
         fprintf('Error in worker (S:%d M:%d ID:%d): %s\n', s_idx, m_idx, method_id, ME.message);
-        res_val = NaN; res_cost = 0; res_fail = true;
+        res_val = NaN; res_cost = NaN; res_fail = true;
     end
 end
 
@@ -532,6 +532,9 @@ function d_all = generate_data_vectorized(sc, stream, N)
                 % Adjusted to 1.5 (approx d=0.55) to test robustness, not power
                 d_all(:, k) = vals + (k-1) * sc.Step;
             end
+        otherwise
+            error('HERA:Convergence:UnknownDistribution', ...
+                  'Unknown scenario distribution type ''%s'' in convergence configuration.', string(sc.Dist));
     end
 end
 

@@ -414,6 +414,58 @@ classdef UnitTests < matlab.unittest.TestCase
             
             testCase.verifyGreaterThanOrEqual(target, 200);
         end
+
+        function test_fill_defaults_preserves_simple_mode(testCase)
+            % Case: Simple Mode Sentinel Preservation
+            % Description: Verifies that explicitly empty smoothing_window and
+            %              convergence_streak_needed fields stay empty when filling defaults.
+            
+            import HERA.start.Utils
+            
+            defs = HERA.default();
+            inp = struct();
+            inp.bootstrap_thresholds = struct('smoothing_window', [], 'convergence_streak_needed', []);
+            inp.bootstrap_ci = struct('smoothing_window', [], 'convergence_streak_needed', []);
+            inp.bootstrap_ranks = struct('smoothing_window', [], 'convergence_streak_needed', []);
+            
+            merged = Utils.fill_defaults(inp, defs);
+            
+            testCase.verifyEmpty(merged.bootstrap_thresholds.smoothing_window);
+            testCase.verifyEmpty(merged.bootstrap_thresholds.convergence_streak_needed);
+            testCase.verifyEmpty(merged.bootstrap_ci.smoothing_window);
+            testCase.verifyEmpty(merged.bootstrap_ranks.smoothing_window);
+        end
+
+        function test_config_validator_edge_cases(testCase)
+            % Case: ConfigValidator Boundary and Safe Parsing Checks
+            % Description: Verifies that Inf values, non-literal expressions, and duplicate
+            %              permutation indices are rejected while valid order vectors pass.
+            
+            import HERA.start.ConfigValidator
+            
+            [ok_inf, ~, ~] = ConfigValidator.validate_numeric('Inf', 10, true, testCase.lang);
+            testCase.verifyFalse(ok_inf, 'Inf must be rejected by validate_numeric');
+
+            [ok_eval, ~, ~] = ConfigValidator.validate_metric_order('1+1 2', 2, 3, testCase.lang);
+            testCase.verifyFalse(ok_eval, 'Non-literal expressions must be rejected');
+
+            [ok_dup, ~, ~] = ConfigValidator.validate_permutation_choice('1 1', 5, testCase.lang);
+            testCase.verifyFalse(ok_dup, 'Duplicate permutation indices must be rejected');
+
+            [ok_valid, ~, val] = ConfigValidator.validate_metric_order('2 1 3', 3, 3, testCase.lang);
+            testCase.verifyTrue(ok_valid);
+            testCase.verifyEqual(val, [2, 1, 3]);
+        end
+
+        function test_borda_single_dataset(testCase)
+            % Case: Single-Dataset Borda Score Edge Case
+            % Description: Verifies that Borda ranking returns 100 and Rank 1 for a single dataset.
+            
+            res = HERA.borda_ranking([1, 1], {'OnlyOne'});
+            
+            testCase.verifyEqual(res.score, 100);
+            testCase.verifyEqual(res.rank, 1);
+        end
         
     end
 end

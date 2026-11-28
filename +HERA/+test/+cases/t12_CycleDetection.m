@@ -81,13 +81,14 @@ function passed = t12_CycleDetection(default_config, thresholds, n_subj, ~, lang
     };
     TestHelper.print_auto_table(h_res, table_data, d_align, h_align);
 
-    % Assertions
+    % Assertions (strictly require BOTH swap_details.cycle_m2 and M1 rollback order)
     fprintf('\n')
-    if TestHelper.check_result(final_order, [1, 2, 3], 'Cycle Handled (Revert to M1)')
+    if cycle_handled && TestHelper.check_result(final_order, [1, 2, 3], 'Cycle Handled (Revert to M1)')
         tests_passed = tests_passed + 1;
-        fprintf('[Status] PASS: Infinite loop detected, M2 swaps aborted.\n');
+        fprintf('[Status] PASS: Infinite loop detected (cycle_m2=true), M2 swaps aborted.\n');
     else
-        fprintf('[Status] FAIL: Cycle detection failed.\n');
+        fprintf('[Status] FAIL: Cycle detection failed (cycle_m2=%s, order=%s).\n', ...
+            char(string(swap_details.cycle_m2)), mat2str(final_order(:)'));
     end
     
     if tests_passed == 1

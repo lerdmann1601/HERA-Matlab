@@ -186,13 +186,15 @@ classdef TestHelper
         end
         
         function [m1, m2] = generate_efron_data(n_subj)
-            % Generates non-transitive Dice data (Efron's Dice).
+            % Generates non-transitive Dice data (Efron's Dice):
+            % A={4,4,4,4,0,0}, B={3,3,3,3,3,3}, C={2,2,2,2,6,6}, D={5,5,5,1,1,1}
+            % Satisfies P(A>B) = P(B>C) = P(C>D) = P(D>A) = 2/3 (Cliff's d = +1/3 on every cycle edge).
             import HERA.test.TestHelper
             
             vals_A = [4; 4; 4; 4; 0; 0];
             vals_B = [3; 3; 3; 3; 3; 3];
             vals_C = [2; 2; 2; 2; 6; 6];
-            vals_D = [1; 1; 1; 1; 5; 5];
+            vals_D = [5; 5; 5; 1; 1; 1];
             
             reps = ceil(n_subj / 6);
             A = repmat(vals_A, reps, 1); A = A(1:n_subj);

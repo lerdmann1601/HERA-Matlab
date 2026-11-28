@@ -16,6 +16,8 @@ classdef StatsTests < matlab.unittest.TestCase
     %     in calculate_bca_ci produces identical results.
     %   - Fallback Logic: Verifies that missing configuration fields trigger correct internal defaults.
     %   - Safety Batching: Verifies that memory-aware batching produces results identical to vectorized execution.
+    %   - Numerical Edge Cases: Verifies NaN convergence guards, N=2 jackknife, Inf elbow stability,
+    %     BCa pole/NaN handling, and zero-effect / cycle-rollback ranking logic.
     %
     % Author: Lukas von Erdmannsdorff
     
@@ -318,6 +320,139 @@ classdef StatsTests < matlab.unittest.TestCase
              catch ME
                  testCase.verifyFail(['Fallback logic failed: ' ME.message]);
              end
+        end
+
+        function test_check_convergence_nan_robust(testCase)
+            % Verify that Robust Mode does not treat NaN histories as converged and guards minimum step indices
+            
+            % 1. Check all-NaN history in Robust Mode
+            cfg = struct('min_steps_for_convergence_check', 1, ...
+                         'convergence_tolerance', 0.05, ...
+                         'smoothing_window', 3, ...
+                         'convergence_streak_needed', 2);
+            hist_nan = [NaN, NaN, NaN, NaN, NaN];
+            [is_conv, st] = HERA.stats.check_convergence(hist_nan, cfg);
+            testCase.verifyFalse(is_conv, 'Robust mode must not declare convergence on NaN history');
+            testCase.verifyEqual(st.improvement, 1.0, 'AbsTol', 1e-12);
+
+            % 2. Check minimal warmup=0, window=1 boundary (must not index 0)
+            cfg_min = struct('min_steps_for_convergence_check', 0, ...
+                             'convergence_tolerance', 0.05, ...
+                             'smoothing_window', 1, ...
+                             'convergence_streak_needed', 1);
+            [is_conv_1, ~] = HERA.stats.check_convergence(0.5, cfg_min);
+            testCase.verifyFalse(is_conv_1, 'Single-point history cannot converge');
+        end
+
+        function test_jackknife_n2(testCase)
+            % Verify that jackknife handles the minimal N=2 sample size without dimension collapse
+            
+            % 1. Cliff's Delta jackknife with N=2
+            [vals_d, a_d] = HERA.stats.jackknife([10; 20], [5; 25], 'delta');
+            testCase.verifyEqual(numel(vals_d), 2, 'Jackknife N=2 should return 2 LOO estimates');
+            testCase.verifyEqual(vals_d, [-1; 1], 'AbsTol', 1e-12);
+            testCase.verifyEqual(a_d, 0, 'AbsTol', 1e-12);
+
+            % 2. Relative Difference jackknife with N=2
+            [vals_r, a_r] = HERA.stats.jackknife([10; 20], [5; 25], 'rel');
+            testCase.verifyEqual(numel(vals_r), 2);
+            testCase.verifyTrue(all(isfinite(vals_r)));
+            testCase.verifyEqual(a_r, 0, 'AbsTol', 1e-12);
+        end
+
+        function test_relative_difference_empty(testCase)
+            % Verify that relative_difference returns NaN on empty inputs (consistent with cliffs_delta)
+            
+            testCase.verifyTrue(isnan(HERA.stats.relative_difference([], [])));
+        end
+
+        function test_find_elbow_point_inf(testCase)
+            % Verify that find_elbow_point handles Inf stability values without collapsing to index 1
+            
+            x = [100, 200, 300, 400, 500];
+            
+            % 1. Partially infinite stability curve
+            y_mixed = [Inf, 0.5, 0.2, 0.19, 0.18];
+            [sel_B, idx] = HERA.stats.find_elbow_point(x, y_mixed);
+            testCase.verifyGreaterThan(idx, 1, 'Mixed Inf curve should not collapse to index 1');
+            testCase.verifyGreaterThan(sel_B, x(1));
+
+            % 2. Completely infinite stability curve -> conservative fallback to max B
+            y_all_inf = [Inf, Inf, Inf, Inf, Inf];
+            [sel_B_all, idx_all] = HERA.stats.find_elbow_point(x, y_all_inf);
+            testCase.verifyEqual(idx_all, numel(x), 'All-Inf curve should conservatively fall back to max B');
+            testCase.verifyEqual(sel_B_all, x(end));
+        end
+
+        function test_bca_pole_and_nan_safety(testCase)
+            % Verify that extreme skewed and NaN-containing data yield finite, non-inverted BCa intervals
+            
+            % 1. Construct highly skewed data with missing entries
+            x = [0; 0; 0; 0; 0; 100; NaN; NaN];
+            y = [1; 1; 1; 1; 1; 1; 1; NaN];
+            all_data = {[x, y]};
+            valid = ~isnan(x) & ~isnan(y);
+            d_val = HERA.stats.cliffs_delta(x(valid), y(valid));
+            r_val = HERA.stats.relative_difference(x(valid), y(valid));
+            
+            % 2. Configure minimal BCa run
+            cfg = HERA.default();
+            cfg.timestamp = '20250101_000000';
+            cfg.create_reports = false;
+            cfg.create_csvs = false;
+            cfg.quiet_mode = true;
+            cfg.system.target_memory = 500;
+            cfg.bootstrap_ci.B_start = 50;
+            cfg.bootstrap_ci.B_step = 50;
+            cfg.bootstrap_ci.B_end = 100;
+            cfg.bootstrap_ci.n_trials = 3;
+            s = RandStream('mlfg6331_64', 'Seed', 7);
+
+            % 3. Execute and verify finite, ordered bounds
+            evalc(['[~, ci_d, ci_r] = HERA.calculate_bca_ci(all_data, d_val, r_val, [1, 2], numel(x), ' ...
+                   'cfg, {''M1''}, testCase.tempDir, testCase.tempDir, [], s, testCase.styles, testCase.lang, ''PoleNaN'');']);
+            testCase.verifyTrue(all(isfinite(ci_d(:))), 'Delta BCa CI must be finite');
+            testCase.verifyTrue(all(isfinite(ci_r(:))), 'RelDiff BCa CI must be finite');
+            testCase.verifyLessThanOrEqual(ci_d(1, 1, 1), ci_d(1, 2, 1), 'Delta BCa CI must not be inverted');
+            testCase.verifyLessThanOrEqual(ci_r(1, 1, 1), ci_r(1, 2, 1), 'RelDiff BCa CI must not be inverted');
+        end
+
+        function test_ranking_tie_and_cycle_handling(testCase)
+            % Verify that zero effect size awards no win and Stage-2 cycles roll back cleanly
+            
+            % 1. Zero Cliff's Delta must not award a phantom win even with significant p-value
+            rng(42);
+            n = 30;
+            x1 = randn(n, 1) + 10;
+            x2 = x1 + 0.1; % Strictly paired significant difference
+            cfg = HERA.default();
+            cfg.ranking_mode = 'M1';
+            cfg.quiet_mode = true;
+            cfg.alphas = 0.05;
+            eff_zero = struct('d_vals_all', 0, 'rel_vals_all', 0.5);
+            thr_zero = struct('d_thresh', 0, 'rel_thresh', 0);
+            [~, ~, sig_mats] = HERA.calculate_ranking({[x1, x2]}, eff_zero, thr_zero, cfg, {'A', 'B'}, [1, 2], testCase.lang);
+            testCase.verifyFalse(any(sig_mats{1}(:)), 'd_val == 0 must never award a phantom win');
+
+            % 2. Stage-2 non-adjacent cycle rollback and Stage-3B finite termination
+            m_neut = HERA.test.TestHelper.generate_exact_data(n, [50, 50, 50], 1.0);
+            m_cyc = HERA.test.TestHelper.generate_exact_data(n, [10, 10, 10], 1.0);
+            eff_cyc = HERA.test.TestHelper.calculate_real_effects({m_neut, m_cyc, m_cyc}, 3);
+            eff_cyc.d_vals_all(:, 1) = 0;
+            eff_cyc.rel_vals_all(:, 1) = 0;
+            eff_cyc.d_vals_all(:, 2) = [-0.9; 0.9; -0.9];
+            eff_cyc.rel_vals_all(:, 2) = [0.9; 0.9; 0.9];
+            eff_cyc.d_vals_all(:, 3) = [-0.9; 0.9; -0.9];
+            eff_cyc.rel_vals_all(:, 3) = [0.9; 0.9; 0.9];
+            cfg3 = HERA.default();
+            cfg3.ranking_mode = 'M1_M2_M3';
+            cfg3.quiet_mode = true;
+            cfg3.alphas = [0.05, 3.0, 3.0];
+            thr3 = struct('d_thresh', [0.2, 0.2, 0.2], 'rel_thresh', [0.1, 0.1, 0.1]);
+            [fr_cyc, ~, ~, ~, ~, swap_det] = HERA.calculate_ranking({m_neut, m_cyc, m_cyc}, eff_cyc, thr3, cfg3, {'D1','D2','D3'}, nchoosek(1:3, 2), testCase.lang);
+            testCase.verifyTrue(swap_det.cycle_m2, 'Stage-2 non-adjacent cycle must be detected and trigger rollback');
+            testCase.verifyFalse(swap_det.cycle_m3b, 'Stage-3B adjacent swaps on antisymmetric M3 must converge without false rollback');
+            testCase.verifyEqual(sort(fr_cyc(:)), (1:3)', 'Final ranks must remain a valid permutation');
         end
         
     end
