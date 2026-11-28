@@ -1,67 +1,90 @@
 """
 Type stubs for HERA-Matlab Python Package.
-This file enables IntelliSense/Autocompletion for Python users.
+Provides PEP-561 static typing and IDE autocompletion for the MATLAB Runtime handle API.
 """
 
-from typing import Optional, Dict, Any, Union
+from pathlib import Path
+from types import TracebackType
+from typing import Any, Dict, Optional, Sequence, Type, Union
 
 __version__: str = ...
 
-def start_ranking(
-    configFile: Optional[str] = ...,
-    runtest: Optional[str] = ...,
-    logPath: Optional[str] = ...,
-    convergence: Optional[str] = ...,
-    sims: Optional[int] = ...,
-    **kwargs: Any
-) -> None:
+
+class HeraRuntimeHandle:
     """
-    Interactive script to configure and start the ranking, unit tests, or convergence analysis.
-    
-    Note: A version check is performed upon initialization to notify the user of updates.
-    
-    Args:
-        configFile: Path to a JSON configuration file for batch mode.
-        runtest: Set to 'true' to run unit tests.
-        logPath: Path to save unit test or convergence logs.
-        convergence: Set to 'true' or a JSON path to run the convergence study.
-        sims: Number of simulations per scenario for convergence analysis.
-        **kwargs: Additional MATLAB runtime arguments (e.g., nargout=0).
+    Wrapped MATLAB Runtime package handle returned by ``hera_matlab.initialize()``.
+
+    Supports context-manager usage (``with hera_matlab.initialize() as hera:``).
+    """
+
+    def __enter__(self) -> "HeraRuntimeHandle": ...
+    def __exit__(
+        self,
+        exc_type: Optional[Type[BaseException]],
+        exc_val: Optional[BaseException],
+        exc_tb: Optional[TracebackType],
+    ) -> None: ...
+
+    def start_ranking(
+        self,
+        *args: Union[str, int, float, Path, Dict[str, Any]],
+        nargout: int = ...,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Runs HERA in batch/configFile, unit-test, or convergence-analysis mode.
+
+        MATLAB name-value pairs must be passed positionally, e.g.:
+            ``hera.start_ranking('configFile', 'path/to/config.json', nargout=0)``
+            ``hera.start_ranking('runtest', 'true', nargout=0)``
+            ``hera.start_ranking('convergence', 'true', 'sims', 50, nargout=0)``
+        """
+        ...
+
+    def run_ranking(
+        self,
+        userInput: Dict[str, Any],
+        *,
+        nargout: int = ...,
+        **kwargs: Any,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Executes the HERA ranking analysis directly from Python (Direct Injection or File Mode).
+
+        NumPy arrays, Pandas DataFrames/Series, numeric lists/tuples, Path objects,
+        and None sentinels are automatically marshaled for MATLAB Runtime.
+        """
+        ...
+
+    def terminate(self) -> None:
+        """Terminates this package handle instance."""
+        ...
+
+
+def warn_if_outdated() -> None:
+    """Checks asynchronously whether a newer release is available on PyPI."""
+    ...
+
+
+def initialize() -> HeraRuntimeHandle:
+    """
+    Initialize the MATLAB Runtime package and return a wrapped HERA handle.
+    Raises RuntimeError/ImportError/EnvironmentError if the MATLAB Runtime cannot be found.
     """
     ...
 
-def run_ranking(userInput: Dict[str, Any], **kwargs: Any) -> Dict[str, Any]:
+
+def initialize_runtime(option_list: Sequence[str]) -> None:
     """
-    Main entry point for running the HERA ranking analysis.
-    
-    Args:
-        userInput: Configuration dictionary containing the analysis parameters.
-        **kwargs: Additional MATLAB runtime arguments (e.g., nargout=1).
-        
-    Returns:
-        Dictionary containing all computed statistics and ranking results.
-        
-    Example:
-        # Direct Injection Mode (NumPy arrays are automatically converted)
-        config = {
-            "custom_data": [numpy_array_1, numpy_array_2],
-            "metric_names": ["Throughput", "Accuracy"],
-            "ranking_mode": "M1_M2",
-            # ... other options
-        }
-        results = hera.run_ranking(config, nargout=1)
+    Initialize the MATLAB Runtime with startup options (e.g., ``['-nodisplay']``).
+    Must be called before the first ``initialize()`` call.
     """
     ...
 
-def initialize() -> Any:
-    """
-    Initialize the MATLAB Runtime and return the HERA smart wrapper instance.
-    Raises an error if the runtime cannot be found.
-    """
-    ...
 
-def terminate() -> None:
+def terminate_runtime() -> None:
     """
-    Terminate the MATLAB Runtime.
+    Gracefully shut down the process-wide MATLAB Runtime.
+    Irreversible within the current Python process.
     """
     ...

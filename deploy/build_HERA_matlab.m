@@ -39,10 +39,11 @@ clc
     % Get the parent directory (the Project Root)
     projectRoot = fileparts(deployDir);
     
-    % Verify that the +HERA package exists in the root
+    % Verify that the +HERA package exists in the root and ensure it is on the MATLAB path
     if ~exist(fullfile(projectRoot, '+HERA'), 'dir')
         error('Could not locate +HERA package. Expected at: %s', fullfile(projectRoot, '+HERA'));
     end
+    addpath(projectRoot);
     
     % Define and create the output directory.
     outputDir = fullfile(projectRoot, 'deploy', 'output', 'matlab');
@@ -101,8 +102,8 @@ clc
         fprintf('1. Compiling Application (may take a few minutes)...\n');
         buildResults = compiler.build.standaloneApplication(buildOpts);
         
-        % Step 1.5: Patch run_HERA_Runtime.sh to prevent dyld errors on missing/invalid arguments
-        if ismac
+        % Step 1.5: Patch run_HERA_Runtime.sh to prevent dyld/ld errors on missing/invalid arguments
+        if ismac || isunix
             runScriptPath = fullfile(outputDir, ['run_' appName '.sh']);
             if exist(runScriptPath, 'file')
                 fprintf('   > Patching run_HERA_Runtime.sh to add defensive guards...\n');
@@ -112,24 +113,31 @@ clc
                 % which checks if the provided directory actually contains the MATLAB Runtime
                 searchPattern = 'if \[ "x\$1" = "x" \]; then(.*?)else';
                 
-                replacePattern = [ ...
-                    'if [ "x$1" = "x" ] || [ ! -d "$1/runtime/' computer('arch') '" ]; then\n' ...
+                % Note: sprintf converts \n into actual newlines; \$0/\$1 escape regexprep backreferences
+                replacePattern = sprintf([ ...
+                    'if [ "x\\$1" = "x" ] || [ ! -d "\\$1/runtime/%s" ]; then\n' ...
                     '  echo "=========================================="\n' ...
                     '  echo "ERROR: Missing or invalid MATLAB Runtime directory."\n' ...
-                    '  echo "Usage: $0 <deployedMCRroot> [args]"\n' ...
+                    '  echo "Usage: \\$0 <deployedMCRroot> [args]"\n' ...
                     '  echo "------------------------------------------"\n' ...
                     '  echo "If you want to run HERA non-interactively, please provide a JSON config file:"\n' ...
-                    '  echo "  $0 <deployedMCRroot> path/to/config.json"\n' ...
+                    '  echo "  \\$0 <deployedMCRroot> configFile path/to/config.json"\n' ...
                     '  echo "For interactive mode, please use the provided HERA_Launcher.command"\n' ...
                     '  echo "=========================================="\n' ...
                     '  exit 1\n' ...
-                    'else'];
+                    'else'], computer('arch'));
                 
-                scriptContent = regexprep(scriptContent, searchPattern, replacePattern, 'dotexceptnewline');
-                
-                fid = fopen(runScriptPath, 'w');
-                fprintf(fid, '%s', scriptContent);
-                fclose(fid);
+                patchedContent = regexprep(scriptContent, searchPattern, replacePattern, 'dotall', 'once');
+                if strcmp(patchedContent, scriptContent)
+                    warning('HERA:Build:PatchNotApplied', 'Could not locate argument-check anchor in %s.', runScriptPath);
+                else
+                    fid = fopen(runScriptPath, 'w', 'n', 'UTF-8');
+                    if fid == -1
+                        error('HERA:Build:FileOpenFailed', 'Could not open %s for writing.', runScriptPath);
+                    end
+                    fprintf(fid, '%s', patchedContent);
+                    fclose(fid);
+                end
             end
         end
         

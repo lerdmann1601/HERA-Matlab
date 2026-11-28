@@ -13,120 +13,157 @@ Typical usage example:
 import os
 import platform
 import sys
+from typing import List
+
+
+def _standard_runtime_dirs(system: str, arch: str) -> List[str]:
+    """Returns standard OS installation directories for MATLAB Runtime R2025b."""
+    if system == "Darwin":
+        return [
+            f"/Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
+            f"/Applications/MATLAB_R2025b.app/runtime/{arch}",
+            f"/usr/local/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
+        ]
+    if system == "Linux":
+        return [
+            f"/usr/local/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
+            f"/opt/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
+        ]
+    if system == "Windows":
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        return [
+            os.path.join(program_files, "MATLAB", "MATLAB Runtime", "R2025b", "runtime", arch),
+            os.path.join(program_files, "MATLAB", "R2025b", "runtime", arch),
+        ]
+    return []
 
 
 def check_runtime() -> None:
     """
-    Checks if the correct MATLAB Runtime is installed and accessible.
-    
-    This function performs the following steps:
-    1. Detects the current operating system and architecture.
-    2. Constructs platform-specific download URLs for the MATLAB Runtime R2025b.
-    3. Scans the system's dynamic library path (PATH, LD_LIBRARY_PATH, DYLD_LIBRARY_PATH)
-       to verify if the runtime's core library (`mclmcrrt`) is loadable.
-    4. Prints a status report to the console.
+    Checks if the correct MATLAB Runtime (R2025b / v25.2) is installed and accessible.
 
-    If the runtime is missing, it prints error details and a direct download link
-    to resolve the issue.
+    Scans both the OS dynamic library search path and standard installation locations
+    (critical on macOS where SIP strips DYLD_LIBRARY_PATH under standard python3).
     """
     # -------------------------------------------------------------------------
     # 1. Platform Detection
     # -------------------------------------------------------------------------
     system = platform.system()
+    machine = platform.machine().lower()
     arch = ""
-    
-    if system == 'Windows':
+
+    if system == "Windows":
+        if machine in ("arm64", "aarch64"):
+            print("Error: Windows ARM64 is not supported by MATLAB Runtime R2025b (requires win64 / x86_64).")
+            sys.exit(1)
         bit_str = platform.architecture()[0]
-        if bit_str == '64bit':
-            arch = 'win64'
+        if bit_str == "64bit":
+            arch = "win64"
         else:
             print(f"Error: {bit_str} Windows is not supported.")
-            return
-    elif system == 'Linux':
-        arch = 'glnxa64'
-    elif system == 'Darwin': # macOS
-        if platform.mac_ver()[-1] == 'arm64':
-             arch = 'maca64'
+            sys.exit(1)
+    elif system == "Linux":
+        if machine in ("arm64", "aarch64"):
+            print("Error: Linux ARM64 (aarch64) is not supported by MATLAB Runtime R2025b (requires glnxa64 / x86_64).")
+            sys.exit(1)
+        arch = "glnxa64"
+    elif system == "Darwin":  # macOS
+        if machine == "arm64" or platform.mac_ver()[-1] == "arm64":
+            arch = "maca64"
         else:
-             arch = 'maci64'
+            arch = "maci64"
     else:
         print(f"Error: Operating system {system} is not supported.")
-        return
+        sys.exit(1)
 
     # -------------------------------------------------------------------------
     # 2. Runtime Verification
     # -------------------------------------------------------------------------
-    
-    # Official MathWorks download base URL for R2025b
+    # Official MathWorks download page & base URL for R2025b (Update 7 recommended)
+    runtime_portal = "https://www.mathworks.com/products/compiler/matlab-runtime.html"
     base_url = "https://ssd.mathworks.com/supportfiles/downloads/R2025b/Release/0/deployment_files/installer/complete"
-    
+
     download_urls = {
-        'win64': f"{base_url}/win64/MATLAB_Runtime_R2025b_win64.zip",
-        'glnxa64': f"{base_url}/glnxa64/MATLAB_Runtime_R2025b_glnxa64.zip",
-        'maci64': f"{base_url}/maci64/MATLAB_Runtime_R2025b_maci64.dmg",
-        'maca64': f"{base_url}/maca64/MATLAB_Runtime_R2025b_maca64.dmg.zip"
+        "win64": f"{base_url}/win64/MATLAB_Runtime_R2025b_win64.zip",
+        "glnxa64": f"{base_url}/glnxa64/MATLAB_Runtime_R2025b_glnxa64.zip",
+        "maci64": f"{base_url}/maci64/MATLAB_Runtime_R2025b_maci64.dmg.zip",
+        "maca64": f"{base_url}/maca64/MATLAB_Runtime_R2025b_maca64.dmg.zip",
     }
 
     # Determine environment variable and library name conventions based on OS
-    path_var = 'PATH'
-    lib_prefix = ''
-    ext = 'dll'
-    
-    if system == 'Linux':
-        path_var = 'LD_LIBRARY_PATH'
-        lib_prefix = 'libmw'
-        ext = 'so'
-    elif system == 'Darwin':
-        path_var = 'DYLD_LIBRARY_PATH'
-        lib_prefix = 'libmw'
-        ext = 'dylib'
-    
+    path_var = "PATH"
+    lib_prefix = ""
+    ext = "dll"
+
+    if system == "Linux":
+        path_var = "LD_LIBRARY_PATH"
+        lib_prefix = "libmw"
+        ext = "so"
+    elif system == "Darwin":
+        path_var = "DYLD_LIBRARY_PATH"
+        lib_prefix = "libmw"
+        ext = "dylib"
+
     # Target Runtime Version: R2025b (v25.2)
-    runtime_version_underscore = '25_2'
-    runtime_version_dot = '25.2'
-    
-    # Construct the filename of the library to search for
-    file_to_find = ""
-    if system == 'Windows':
+    runtime_version_underscore = "25_2"
+    runtime_version_dot = "25.2"
+
+    if system == "Windows":
         file_to_find = f"{lib_prefix}mclmcrrt{runtime_version_underscore}.{ext}"
-    elif system == 'Linux':
-         file_to_find = f"{lib_prefix}mclmcrrt.{ext}.{runtime_version_dot}"
-    elif system == 'Darwin':
-         file_to_find = f"{lib_prefix}mclmcrrt.{runtime_version_dot}.{ext}"
-         
-    # Scan the path for the library
-    path_val = os.environ.get(path_var, '')
-    found = False
-    found_path = ""
-    
+    elif system == "Linux":
+        file_to_find = f"{lib_prefix}mclmcrrt.{ext}.{runtime_version_dot}"
+    else:
+        file_to_find = f"{lib_prefix}mclmcrrt.{runtime_version_dot}.{ext}"
+
+    # Scan environment path first, then standard installation directories
+    search_dirs: List[str] = []
+    path_val = os.environ.get(path_var, "")
     if path_val:
-        for path_elem in path_val.split(os.pathsep):
-            potential_path = os.path.join(path_elem, file_to_find)
-            if os.path.isfile(potential_path):
-                found = True
-                found_path = potential_path
-                break
-    
+        search_dirs.extend([p for p in path_val.split(os.pathsep) if p])
+    env_dir_count = len(search_dirs)
+    search_dirs.extend(_standard_runtime_dirs(system, arch))
+
+    found = False
+    found_via_env = False
+    found_path = ""
+
+    for idx, path_elem in enumerate(search_dirs):
+        potential_path = os.path.join(path_elem, file_to_find)
+        if os.path.isfile(potential_path):
+            found = True
+            found_via_env = idx < env_dir_count
+            found_path = potential_path
+            break
+
     # -------------------------------------------------------------------------
     # 3. User Reporting
     # -------------------------------------------------------------------------
     if found:
-        print(f"MATLAB Runtime R2025b found.")
+        print("MATLAB Runtime R2025b found.")
         print(f"Platform: {system} ({arch})")
         print(f"Location: {found_path}")
+        if not found_via_env and system == "Darwin":
+            print("")
+            print(f"Note: Found in standard macOS path (not in '{path_var}', which SIP may strip).")
+            print("      Run Python via MATLAB's 'mwpython' or configure runtime paths before import.")
+        elif not found_via_env and system == "Linux":
+            print("")
+            print(f"Note: Found in standard Linux path; ensure '{path_var}' includes:")
+            print(f"      {os.path.dirname(found_path)}")
     else:
-        # Provide clear, actionable instructions
-        print(f"Error: MATLAB Runtime R2025b not found on '{path_var}'.")
+        print(f"Error: MATLAB Runtime R2025b not found on '{path_var}' or in standard installation paths.")
         print(f"Platform: {system} ({arch})")
         print("")
-        print(f"Please install the MATLAB Runtime R2025b (v25.2) from:")
-        print(f"{download_urls.get(arch, 'https://www.mathworks.com/products/compiler/matlab-runtime.html')}")
-        
-        if system == 'Darwin':
-             print("")
-             print(f"Note for macOS: SIP might clear DYLD_LIBRARY_PATH. Try running with 'mwpython'.")
-        
+        print("Please install MATLAB Runtime R2025b (v25.2; latest update / Update 7 recommended):")
+        print(f"  Portal: {runtime_portal}")
+        print(f"  Direct: {download_urls.get(arch, runtime_portal)}")
+
+        if system == "Darwin":
+            print("")
+            print("Note for macOS: SIP may clear DYLD_LIBRARY_PATH. Try running with 'mwpython'.")
+
         sys.exit(1)
+
 
 if __name__ == "__main__":
     check_runtime()

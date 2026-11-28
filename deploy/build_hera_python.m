@@ -39,10 +39,11 @@ deployDir = fileparts(scriptPath);
 % Get the parent directory (the Project Root)
 projectRoot = fileparts(deployDir);
 
-% Verify that the +HERA package exists in the root
+% Verify that the +HERA package exists in the root and ensure it is on the MATLAB path
 if ~exist(fullfile(projectRoot, '+HERA'), 'dir')
     error('Could not locate +HERA package. Expected at: %s', fullfile(projectRoot, '+HERA'));
 end
+addpath(projectRoot);
 
 % Define and create the output directory.
 outputDir = fullfile(projectRoot, 'deploy', 'output', 'python');
