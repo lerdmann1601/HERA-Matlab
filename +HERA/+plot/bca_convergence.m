@@ -99,8 +99,8 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
     % 3. Optional: Plot Smoothed Curve (if Robust Mode was active)
     if use_robust
         smoothing_window_global = cfg_ci.smoothing_window;
-        % Re-calculate smoothing for visualization using same window
-        smoothed_curve = movmean(overall_stability, smoothing_window_global, 'omitnan');
+        % Re-calculate smoothing using the exact causal trailing window [w-1, 0] from check_convergence
+        smoothed_curve = movmean(overall_stability, [smoothing_window_global - 1, 0], 'omitnan');
         
         p2_global = plot(ax_global, B_vector, smoothed_curve * 100, '-', 'LineWidth', 1.5, 'Color', styles.colors.convergence);
         
@@ -170,12 +170,13 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
             % Slicing safety: Ensure curve length matches B_vector length
             if numel(cur_curve) > numel(B_vector)
                 cur_curve = cur_curve(1:numel(B_vector));
+                B_local = B_vector;
             elseif numel(cur_curve) < numel(B_vector)
                 % Can happen if B_vector has not been sliced to final index outside
                 % Handle gracefully by slicing B_vector locally
-                 B_local = B_vector(1:numel(cur_curve));
+                B_local = B_vector(1:numel(cur_curve));
             else
-                 B_local = B_vector;
+                B_local = B_vector;
             end
             
             % 1. Plot Individual Function

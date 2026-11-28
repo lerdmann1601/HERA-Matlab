@@ -69,7 +69,7 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     % If robust convergence was used, also plot the smoothed curve.
     if use_robust_convergence
         smoothing_window = cfg_rank.smoothing_window;
-        smoothed_stability = movmean(stability_vector, smoothing_window, 'omitnan');
+        smoothed_stability = movmean(stability_vector, [smoothing_window - 1, 0], 'omitnan');
         p2 = plot(ax, B_vector, smoothed_stability, '-', 'LineWidth', 1.5, 'Color', styles.colors.convergence);
         handles_to_legend(end+1) = p2;
         names_to_legend{end+1} = lang.plots.legend.smoothed;

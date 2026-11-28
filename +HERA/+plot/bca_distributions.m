@@ -164,11 +164,8 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
                 face_color = styles.colors.rel_face;
             end
             
-            if es_type == 1
-                plot_distribution(ax, data, face_color, styles, [0, 1]);
-            else
-                plot_distribution(ax, data, face_color, styles, [0, 2]);
-            end
+            % Both Cliff's Delta ([-1, 1]) and Relative Difference ([0, 2]) have CI widths in [0, 2]
+            plot_distribution(ax, data, face_color, styles, [0, 2]);
             title(sprintf('%s - %s', metric_names{m_idx}, effect_type_names{es_type}), 'FontSize', styles.font.label, ...
                 'Color', styles.colors.text, 'Interpreter', 'none');
             set(gca, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
@@ -200,13 +197,19 @@ function plot_distribution(ax, data, face_color, styles, bounds)
     % We distinguish between constant data (e.g., zero variance) and standard distributions
     % to ensure the histogram bins and axis limits are always meaningful.
 
-    if isscalar(unique(data))
+    % Filter non-finite values (NaN / Inf) before histogram binning
+    data_clean = data(isfinite(data));
+    unique_data = unique(data_clean);
+
+    if isempty(unique_data)
+        hold(ax, 'off');
+        return;
+    elseif isscalar(unique_data)
         % Case 1: Constant or effectively single-value data
-        bin_center = unique(data);
-        if isempty(bin_center), bin_center = 0; end
+        bin_center = unique_data;
         bin_width = 0.02;
         
-        histogram(ax, data, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], ...
+        histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], ...
             'Normalization', 'probability', 'FaceColor', face_color, 'EdgeColor', styles.colors.bar_edge);
         
         % --- Step 2: Axis Scaling (Constant Data) ---
@@ -232,8 +235,8 @@ function plot_distribution(ax, data, face_color, styles, bounds)
     else
         % Case 2: Standard Distribution
         % Calculate "nice" axis ticks for a professional look (Auto-Scale).
-        min_val = min(data(:), [], 'all', 'omitnan');
-        max_val = max(data(:), [], 'all', 'omitnan');
+        min_val = min(data_clean);
+        max_val = max(data_clean);
         data_range = max_val - min_val;
         
         if data_range > 1e-6
@@ -250,7 +253,7 @@ function plot_distribution(ax, data, face_color, styles, bounds)
             nice_max = ceil(max_val / nice_step) * nice_step;
             ticks = nice_min:nice_step:nice_max;
         else
-            ticks = unique(data);
+            ticks = unique_data;
             nice_step = 0.1 * abs(ticks(1)) + 0.01;
         end
         if isempty(ticks), ticks = linspace(min_val, max_val, 3); nice_step = ticks(2)-ticks(1); end
@@ -275,7 +278,7 @@ function plot_distribution(ax, data, face_color, styles, bounds)
             final_xlim_max = bin_edges(end);
         end
 
-        h_hist = histogram(ax, data, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
+        h_hist = histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
             'FaceColor', face_color, 'EdgeColor', styles.colors.bar_edge);
         
         xlim(ax, [final_xlim_min, final_xlim_max]);

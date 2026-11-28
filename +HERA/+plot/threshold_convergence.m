@@ -93,7 +93,7 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
     % If robust convergence was used, also plot the smoothed curve (as this was used for the check).
     if use_robust_convergence_thr
         smoothing_window = config.bootstrap_thresholds.smoothing_window;
-        smoothed_curve_plotted_global = movmean(overall_stability_thr_plotted, smoothing_window, 'omitnan');
+        smoothed_curve_plotted_global = movmean(overall_stability_thr_plotted, [smoothing_window - 1, 0], 'omitnan');
         p2_global = plot(ax_global, B_vector, smoothed_curve_plotted_global * 100, '-', 'LineWidth', 1.5, 'Color', styles.colors.convergence);
         lgd_global = legend(ax_global, [p1_global, p2_global], {lang.plots.legend.unsmoothed, lang.plots.legend.smoothed}, 'Location', 'best', ...
             'FontSize', styles.font.small_text);

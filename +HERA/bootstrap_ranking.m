@@ -375,7 +375,7 @@ else
     selected_B_final = round(selected_B_final);
     
     %% 3. Create and save the convergence graphic.
-    if isfield(config, 'create_reports') && config.create_reports && ~quiet_mode
+    if isfield(config, 'create_reports') && config.create_reports
         subfolder_ranking = fullfile(graphics_dir, 'Ranking');
         h_fig_rank = HERA.plot.rank_convergence(B_tested_vector_b, stability_vector_b_plotted, ...
                                                 selected_B_final, converged, elbow_idx_rank, ...
@@ -528,7 +528,7 @@ end
 
 %% 6. Create and save the histogram distribution of the final ranks
 % Only create this plot if reports are enabled
-if isfield(config, 'create_reports') && config.create_reports && ~quiet_mode
+if isfield(config, 'create_reports') && config.create_reports
     subfolder_ranking = fullfile(graphics_dir, 'Ranking');
     h_fig_hist_rank = HERA.plot.rank_histograms(final_bootstrap_ranks, dataset_names, ...
                                                 final_rank, selected_B_final, styles, lang);

@@ -140,9 +140,9 @@ for page = 1:num_pages
     hold(ax1, 'on');
     % Set a floor for p-values to prevent log(0) issues and improve plot readability.
     p_min_display_floor = 1e-4;
-    % Add tiny random jitter to visually separate identical p-values.
+    % Add tiny random jitter to visually separate identical p-values while preserving NaN entries.
     jitter = (rand(size(page_data.p_values))) * 1e-9;
-    p_values_for_plot = max(page_data.p_values + jitter, p_min_display_floor, 'omitnan');
+    p_values_for_plot = max(page_data.p_values + jitter, p_min_display_floor, 'includenan');
     % Plot the horizontal bars with significance-based colors.
     barh(ax1, 1:num_current_items, p_values_for_plot, 'FaceColor', 'flat', 'CData', colors_combined, 'BarWidth', 0.7);
     % Overlay the Holm-Bonferroni threshold markers.
@@ -250,10 +250,11 @@ for page = 1:num_pages
 
     set(h_fig, 'Visible', 'off');
     
-    % Save the final graphic.
+    % Save the final graphic (sanitize path-unsafe characters in metric names).
     filename_part = '';
     if num_pages > 1, filename_part = ['_Part' num2str(page)]; end
-    base_fname = sprintf(lang.files.detail_plot, strtrim(metric_names{metric_idx}), filename_part);
+    safe_metric_name = regexprep(strtrim(char(metric_names{metric_idx})), '[\\/:*?"<>|]', '_');
+    base_fname = sprintf(lang.files.detail_plot, safe_metric_name, filename_part);
     [~, fName, fExt] = fileparts(base_fname);
     filename = fullfile(subfolder_detail_comp, [fName, '_', shared_info.config.timestamp, fExt]);
     exportgraphics(h_fig, filename, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);

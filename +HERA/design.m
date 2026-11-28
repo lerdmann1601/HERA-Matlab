@@ -87,11 +87,8 @@ end
 %% General Design
 styles.colors.neutral = styles.colors.p_nonsignificant;
 
-% Lines and Markers
+% Line style (color-dependent line/marker definitions are constructed after colourblind overrides below)
 styles.line.grid = ':';
-styles.line.threshold = {styles.line.grid, 'Color', styles.colors.holm_threshold, 'LineWidth', 1.5};
-styles.marker.final_rank = {'o', 'MarkerFaceColor', 'k', 'MarkerEdgeColor', 'k', 'MarkerSize', 5};
-styles.marker.holm = {'o', 'MarkerFaceColor', styles.colors.holm_threshold, 'MarkerEdgeColor', 'none', 'MarkerSize', 5};
 
 % Error Bars 
 styles.errorbar.intermediate = {'horizontal', 'LineStyle', 'none', 'Color', styles.colors.intermediate_ci, 'CapSize', 5, 'LineWidth', 1.5};
@@ -153,6 +150,18 @@ if is_colourblind
         styles.win_loss.intensities = [0.4, 0.6, 0.8, 1.0];
         styles.win_loss.gray_values = [0.2, 0.4, 0.6, 0.8];
     end
+
+    % Colorblind-safe Okabe-Ito Sankey palette (cycled if num_datasets > 7)
+    okabe_ito = [
+        0.00, 0.45, 0.70;  % Blue
+        0.90, 0.62, 0.00;  % Orange
+        0.00, 0.62, 0.45;  % Bluish Green
+        0.80, 0.47, 0.65;  % Reddish Purple
+        0.34, 0.71, 0.91;  % Sky Blue
+        0.84, 0.37, 0.00;  % Vermilion
+        0.95, 0.90, 0.25   % Yellow
+    ];
+    styles.sankey.colors = okabe_ito(mod(0:(num_datasets - 1), size(okabe_ito, 1)) + 1, :);
     
     % Adjust contrast for win-loss matrix to maintain optimal readability
     if ~has_power_results
@@ -162,5 +171,10 @@ if is_colourblind
     styles.win_loss.legend_intensities = styles.win_loss.intensities;
     styles.win_loss.legend_gray_values = styles.win_loss.gray_values;
 end
+
+% Build theme- and colourblind-aware line and marker styles after all color overrides
+styles.line.threshold = {styles.line.grid, 'Color', styles.colors.holm_threshold, 'LineWidth', 1.5};
+styles.marker.final_rank = {'o', 'MarkerFaceColor', styles.colors.marker_face, 'MarkerEdgeColor', styles.colors.marker_edge, 'MarkerSize', 5};
+styles.marker.holm = {'o', 'MarkerFaceColor', styles.colors.holm_threshold, 'MarkerEdgeColor', 'none', 'MarkerSize', 5};
 
 end

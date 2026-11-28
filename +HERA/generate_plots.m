@@ -192,6 +192,7 @@ h_fig_bca_global = shared_info.h_fig_bca_global;
 h_fig_bca_detailed = shared_info.h_fig_bca_detailed;
 h_fig_rank_conv = shared_info.h_fig_rank_conv;
 convergence_report_handles = [h_fig_thr_global, h_fig_thr_detailed, h_fig_bca_global, h_fig_bca_detailed, h_fig_rank_conv];
+convergence_report_handles = convergence_report_handles(isgraphics(convergence_report_handles));
 
 % Collect handles for the Bootstrap Report PDF.
 h_fig_hist_thr = shared_info.h_fig_hist_thr;
@@ -201,21 +202,31 @@ h_fig_hist_a = shared_info.h_fig_hist_a;
 h_fig_hist_widths = shared_info.h_fig_hist_widths;
 h_fig_hist_rank = shared_info.h_fig_hist_rank;
 bootstrap_report_handles = [h_fig_hist_thr, h_fig_hist_raw, h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths];
+bootstrap_report_handles = bootstrap_report_handles(isgraphics(bootstrap_report_handles));
 
 % Collect handles for the Final Report PDF.
 final_report = gobjects(0);
-final_report(end+1) = h_fig_summary;
+if isgraphics(h_fig_summary)
+    final_report(end+1) = h_fig_summary;
+end
 if isgraphics(h_fig_borda) % Check if borda plot was created
     final_report(end+1) = h_fig_borda;
 end
-final_report(end+1) = h_fig_winloss;
+if isgraphics(h_fig_winloss)
+    final_report(end+1) = h_fig_winloss;
+end
 if isgraphics(h_fig_sankey) % Check if sankey plot was created
     final_report(end+1) = h_fig_sankey;
 end
-final_report(end+1) = h_fig_hist_rank;
+if isgraphics(h_fig_hist_rank)
+    final_report(end+1) = h_fig_hist_rank;
+end
+
+ranking_report_handles = ranking_report_handles(isgraphics(ranking_report_handles));
 
 % Collect all figure handles to close them after saving.
 all_handles_to_close = unique([ranking_report_handles, final_report, convergence_report_handles, bootstrap_report_handles]);
+all_handles_to_close = all_handles_to_close(isgraphics(all_handles_to_close));
 
 % Define a local helper function to save an array of figures to a single PDF.
 save_pdf_report = @(handles, filename) ...

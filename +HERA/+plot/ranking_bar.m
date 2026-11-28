@@ -74,7 +74,11 @@ xlabel(ax, sprintf(lang.plots.xlabels.mean_sd, metric_names{metric_idx}), 'FontS
     'Color', styles.colors.text, 'Interpreter', 'none');
 ylabel(ax, y_label_str, 'FontSize', styles.font.label, 'Color', styles.colors.text);
 
-title_str = sprintf([title_base_str '\n'], metric_names{metric_idx}); 
+if contains(title_base_str, '%s')
+    title_str = sprintf([title_base_str '\n'], metric_names{metric_idx});
+else
+    title_str = [title_base_str newline];
+end
 title(tcl, title_str, 'FontSize', ...
     styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
 

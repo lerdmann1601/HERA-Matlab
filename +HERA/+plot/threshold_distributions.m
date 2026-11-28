@@ -293,12 +293,14 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             % Case 2: Binary data (exactly 2 unique values).
             val1 = unique_data(1);
             val2 = unique_data(2);
-            bin_width = 0.2; 
+            % Clamp bin_width strictly below spacing so BinEdges remain strictly monotonic
+            bin_width = min(0.2, (val2 - val1) * 0.8);
+            if bin_width <= 0, bin_width = 0.02; end
             bin_edges = [val1 - bin_width/2, val1 + bin_width/2, val2 - bin_width/2, val2 + bin_width/2];
-            histogram(data, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
+            histogram(data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.delta_face, 'EdgeColor', styles.colors.bar_edge);
             xlim([-1 - bin_width/2, 1 + bin_width/2]);
-            xticks(sort([val1, val2, 0]));
+            xticks(sort(unique([val1, val2, 0])));
         else
             % Case 3: Standard Distribution
             % Dynamic ticks based on the raw data range for highest precision.
@@ -374,12 +376,17 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
         hold on;
         % --- Step 1: Data Categorization & Initial Plotting (Rel Diff Raw) ---
         if isempty(unique_data) || isscalar(unique_data)
-            % Case 1: Constant data
-            bin_center = unique(data);
-            if isempty(bin_center), bin_center = 0; end
+            % Case 1: Constant or empty finite data
+            if isempty(unique_data)
+                bin_center = 0;
+            else
+                bin_center = unique_data;
+            end
             bin_width = 0.1; 
-            histogram(data, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
-                'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
+            if ~isempty(data_clean)
+                histogram(data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
+                    'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
+            end
             
             % --- Step 2: Axis Scaling (Constant Data) ---
             xlim([0 - bin_width/2, 2 + bin_width/2]);
@@ -388,9 +395,11 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
         elseif numel(unique_data) == 2
             % Case 2: Binary data
             val1 = unique_data(1); val2 = unique_data(2);
-            bin_width = 0.1; 
+            % Clamp bin_width strictly below spacing so BinEdges remain strictly monotonic
+            bin_width = min(0.1, (val2 - val1) * 0.8);
+            if bin_width <= 0, bin_width = 0.02; end
             bin_edges = [val1 - bin_width/2, val1 + bin_width/2, val2 - bin_width/2, val2 + bin_width/2];
-            histogram(data, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
+            histogram(data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
             xlim([0 - bin_width/2, 2 + bin_width/2]);
             xticks(sort(unique([0, val1, val2, 2])));
         else

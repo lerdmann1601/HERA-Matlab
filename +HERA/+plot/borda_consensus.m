@@ -75,8 +75,8 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
         counts = dist_data(:, 2);
         scaled_sizes = min_bubble + (counts / num_perms) * (max_bubble - min_bubble);
         
-        % Map rank positions onto the score axis for visualization.
-        rank_positions_on_score_axis = ((num_datasets - unique_ranks) / (num_datasets - 1)) * sorted_scores(i);
+        % Map rank positions onto the 0-100% score axis (Rank 1 = 100%, Rank N = 0%).
+        rank_positions_on_score_axis = ((num_datasets - unique_ranks) / max(1, num_datasets - 1)) * 100;
         scatter(ax_lollipop, rank_positions_on_score_axis, repmat(y_pos, size(unique_ranks)), scaled_sizes, ...
             'filled', 'MarkerFaceColor', styles.colors.p_significant, 'MarkerEdgeColor', styles.colors.marker_edge, 'MarkerFaceAlpha', 0.5, 'LineWidth', 0.5);
     end
