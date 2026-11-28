@@ -63,7 +63,7 @@ class HERAExecutor:
         self.engine = None
         self.mode = None  # "python_pkg" or "matlab_cli"
         self.matlab_bin = None
-        self.repo_root = repo_root or BASE_DIR.parent.parent.parent.resolve()
+        self.repo_root = repo_root or BASE_DIR.parent.parent.resolve()
 
         # 1. Attempt PyPI package initialization with suppressed native stdout
         with suppress_stdout_stderr():

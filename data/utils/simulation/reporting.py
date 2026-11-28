@@ -287,15 +287,20 @@ def compute_benchmark_summary(df_results: pd.DataFrame) -> pd.DataFrame:
                 lambda df, n_val=N: (df["Suite"] == SUITE_CORE) & (df["Candidates"] == n_val)
             ))
             
-    # 3. Core Cohort Sample Size Margins (Evaluated across sample sizes n in {25, 50, 100})
+    # 3. Core Cohort Sample Size Margins (Evaluated across sample sizes n in {25, 50, 100} at N = DEFAULT_CANDIDATES)
     if "SampleSize" in df_results.columns:
+        has_cand_col = "Candidates" in df_results.columns
         for n_val in [25, 50, 100]:
             slices.append((
                 f"Cohort Sample Size (n = {n_val})",
                 SUITE_SAMPLE_SIZE,
                 f"Cohort Size n = {n_val} (at N = {DEFAULT_CANDIDATES})",
-                lambda df, sv=n_val: (
-                    (df["Suite"].isin(["SampleSizeSensitivity", SUITE_SAMPLE_SIZE]) & (df["SampleSize"] == sv)) |
+                lambda df, sv=n_val, hc=has_cand_col: (
+                    (
+                        df["Suite"].isin(["SampleSizeSensitivity", SUITE_SAMPLE_SIZE])
+                        & (df["SampleSize"] == sv)
+                        & ((df["Candidates"] == DEFAULT_CANDIDATES) if hc else True)
+                    ) |
                     (
                         has_core_baseline_cols and
                         (sv == DEFAULT_SAMPLE_SIZE) & (df["Suite"] == SUITE_CORE) & (df["Candidates"] == DEFAULT_CANDIDATES) & (df["Noise"] == DEFAULT_NOISE)
@@ -456,9 +461,14 @@ def compute_detailed_pooled_statistics(df_results: pd.DataFrame) -> pd.DataFrame
         for N in sorted(df_results[df_results["Suite"] == SUITE_CORE]["Candidates"].dropna().unique()):
             conditions.append((f"Core_N_{int(N)}", lambda df, n_val=N: (df["Suite"] == SUITE_CORE) & (df["Candidates"] == n_val)))
     if "SampleSize" in df_results.columns:
+        has_cand_col = "Candidates" in df_results.columns
         for n_val in [25, 50, 100]:
-            conditions.append((f"Cohort_n_{n_val}", lambda df, sv=n_val: (
-                (df["Suite"].isin(["SampleSizeSensitivity", SUITE_SAMPLE_SIZE]) & (df["SampleSize"] == sv)) |
+            conditions.append((f"Cohort_n_{n_val}", lambda df, sv=n_val, hc=has_cand_col: (
+                (
+                    df["Suite"].isin(["SampleSizeSensitivity", SUITE_SAMPLE_SIZE])
+                    & (df["SampleSize"] == sv)
+                    & ((df["Candidates"] == DEFAULT_CANDIDATES) if hc else True)
+                ) |
                 (
                     has_core_baseline_cols and
                     (sv == DEFAULT_SAMPLE_SIZE) & (df["Suite"] == SUITE_CORE) & (df["Candidates"] == DEFAULT_CANDIDATES) & (df["Noise"] == DEFAULT_NOISE)

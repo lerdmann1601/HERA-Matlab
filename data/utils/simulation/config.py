@@ -143,7 +143,7 @@ def apply_method_overrides(
         identical baseline configurations.
 
     Parameters:
-        hera_mode (Optional[str]): HERA ranking mode ('M1_M2_M3', 'M1_M2', 'M1_M3A_M3B').
+        hera_mode (Optional[str]): HERA ranking mode ('M1', 'M1_M2', 'M1_M3A', 'M1_M2_M3').
         hera_b_thr (Optional[int]): HERA threshold percentile bootstrap count (B_thr).
         hera_b_ci (Optional[int]): HERA BCa confidence interval bootstrap count (B_ci).
         hera_b_rank (Optional[int]): HERA cluster rank stability bootstrap count (B_rank).
@@ -158,7 +158,7 @@ def apply_method_overrides(
     global TOPSIS_WEIGHTS
     if hera_mode is not None:
         mode_str = str(hera_mode)
-        valid_modes = {"M1_M2_M3", "M1_M2", "M1_M3A_M3B"}
+        valid_modes = {"M1", "M1_M2", "M1_M3A", "M1_M2_M3"}
         if mode_str not in valid_modes:
             raise ValueError(f"Invalid HERA ranking mode '{mode_str}'. Expected one of {sorted(valid_modes)}.")
         HERA_CONFIG["ranking_mode"] = mode_str

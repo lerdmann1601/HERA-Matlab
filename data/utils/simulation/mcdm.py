@@ -72,7 +72,9 @@ def run_hera_ranking(
         "manual_B_thr": active_cfg["manual_B_thr"],
         "manual_B_ci": active_cfg["manual_B_ci"],
         "manual_B_rank": active_cfg["manual_B_rank"],
-        "reproducible": bool(active_cfg.get("reproducible", True))
+        "reproducible": bool(active_cfg.get("reproducible", True)),
+        "num_workers": int(active_cfg.get("num_workers", 1)),
+        "check_updates": bool(active_cfg.get("check_updates", False))
     }
     if seed is not None:
         user_input["seed"] = int(seed)

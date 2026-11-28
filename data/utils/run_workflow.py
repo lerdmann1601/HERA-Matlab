@@ -119,6 +119,8 @@ class HERAWorkflow:
         self.data_dir: Path = DATA_DIR
         self.results_dir: Path = RESULTS_DIR
         self._hera_package: Any = None
+        self._hera_instance: Any = None
+        self._pkg_probe_done: bool = False
 
     def setup_directories(self) -> None:
         """1. Ensures the directory structure exists.
@@ -152,6 +154,7 @@ class HERAWorkflow:
                 # --- Mandatory ---
                 "folderPath": str(input_path),
                 "metric_names": METRIC_NAMES,
+                "ranking_mode": RANKING_MODE,
                 "output_dir": str(output_path),
                 
                 # --- Optional ---
@@ -167,13 +170,13 @@ class HERAWorkflow:
         return config
 
     def _ensure_hera_package_installed(self) -> bool:
-        """Helper: Checks for and optionally installs the hera_matlab Python package.
+        """Helper: Checks for the hera_matlab Python package (opt-in auto-install via HERA_AUTO_INSTALL=1)."""
+        if self._hera_package is not None:
+            return True
+        if self._pkg_probe_done:
+            return False
+        self._pkg_probe_done = True
 
-        This allows the workflow to use the compiled Python interface if available.
-
-        Returns:
-            bool: True if the package is importable, False otherwise.
-        """
         try:
             import hera_matlab
             self._hera_package = hera_matlab
@@ -181,9 +184,9 @@ class HERAWorkflow:
         except ImportError:
             pass
 
-        # Package not found. Check if user opted out of auto-install.
-        if os.environ.get("HERA_NO_INSTALL"):
-            logging.info("[Info] HERA Python package not found and auto-install disabled.")
+        # Avoid modifying the user's Python environment unexpectedly unless opted in.
+        if os.environ.get("HERA_NO_INSTALL") or os.environ.get("HERA_AUTO_INSTALL") != "1":
+            logging.info("[Info] HERA Python package not installed (set HERA_AUTO_INSTALL=1 to auto-install). Falling back to executable/MATLAB.")
             return False
 
         logging.info("[Info] 'hera_matlab' package not found. Attempting auto-install...")
@@ -311,24 +314,18 @@ class HERAWorkflow:
         Returns:
             bool: True if execution was successful, False otherwise.
         """
-        # --- Priority 1: Python Package ---
+        # --- Priority 1: Python Package (reuse single MCR handle across loop iterations) ---
         if self._ensure_hera_package_installed():
             logging.info(" -> Running HERA via Python Package (hera_matlab)...")
             try:
-                # Initialize runtime if this is the first run
-                # Note: creating a new instance per run is usually okay,
-                # but depending on memory usage, one global instance might be better.
-                # However, for robustness in this loop, we'll initialize fresh or rely on the package.
-                hera = self._hera_package.initialize()
-                
-                # Using nargout=0 to suppress return value, but console output 
-                # (stdout/stderr) from MATLAB/Runtime is automatically printed to terminal.
-                # This is handled by the MATLAB Engine API.
-                hera.start_ranking('configFile', str(config_path), nargout=0)
-                
-                hera.terminate() # Clean up resources
+                # Initialize runtime once and reuse the handle across iterations
+                if self._hera_instance is None:
+                    self._hera_instance = self._hera_package.initialize()
+                # Using nargout=0 to suppress return value, while console output
+                # (stdout/stderr) from MATLAB/Runtime is passed through to the terminal.
+                self._hera_instance.start_ranking('configFile', str(config_path), nargout=0)
                 return True
-            except Exception as e: # Catching broad Exception from MATLAB Engine API is often necessary as they differ
+            except Exception as e:
                 logging.error(f"[Error] Python Package Execution Failed: {e}")
                 logging.info(" -> Falling back to Executable/MATLAB...")
         
@@ -347,11 +344,17 @@ class HERAWorkflow:
         logging.info(f" -> Running HERA using: {hera_cmd}")
         logging.info(f" -> Config: {config_path}")
         
-        is_matlab = str(hera_cmd).endswith("matlab") or str(hera_cmd) == "matlab"
+        cmd_str = str(hera_cmd)
+        is_matlab = cmd_str.endswith("matlab") or cmd_str == "matlab"
 
         if not is_matlab:
-            # Compiled Executable
-            cmd = [str(hera_cmd), mcr_path, "configFile", str(config_path)]
+            # Only MATLAB Compiler's run_*.sh wrapper script expects <mcr_path> as $1.
+            # Windows .exe and macOS HERA_Launcher.command take arguments directly.
+            exe_name = Path(cmd_str).name.lower()
+            if exe_name.startswith("run_") and exe_name.endswith(".sh"):
+                cmd = [cmd_str, mcr_path, "configFile", str(config_path)]
+            else:
+                cmd = [cmd_str, "configFile", str(config_path)]
             try:
                 # Use check_output to capture stdout/stderr, only printing on error if desired,
                 # OR stream it if we simply want it to pass through to the console.
@@ -499,41 +502,49 @@ class HERAWorkflow:
         aggregated_results = []
 
         logging.info("\n--- Starting Processing Loop ---")
-        for data_folder in alpha_folders:
-            alpha_str = data_folder.name
-            alpha_val = parse_alpha(data_folder)
-            
-            result_target_dir = self.results_dir / alpha_str
-            if not result_target_dir.exists():
-                result_target_dir.mkdir(parents=True)
+        try:
+            for data_folder in alpha_folders:
+                alpha_str = data_folder.name
+                alpha_val = parse_alpha(data_folder)
                 
-            config_path = result_target_dir / "config.json"
-            
-            # Create Config
-            config_dict = self.create_hera_config(data_folder, result_target_dir)
-            with open(config_path, 'w') as f:
-                json.dump(config_dict, f, indent=4)
+                result_target_dir = self.results_dir / alpha_str
+                if not result_target_dir.exists():
+                    result_target_dir.mkdir(parents=True)
+                    
+                config_path = result_target_dir / "config.json"
                 
-            # Run HERA
-            success = self.run_hera(config_path)
-            if not success:
-                logging.warning(f"[Skip] Failed to process {alpha_str}")
-                continue
+                # Create Config
+                config_dict = self.create_hera_config(data_folder, result_target_dir)
+                with open(config_path, 'w') as f:
+                    json.dump(config_dict, f, indent=4)
+                    
+                # Run HERA
+                success = self.run_hera(config_path)
+                if not success:
+                    logging.warning(f"[Skip] Failed to process {alpha_str}")
+                    continue
+                    
+                # Analyze Result
+                json_path = self.get_latest_result_json(result_target_dir)
+                if not json_path:
+                    logging.warning(f"[Skip] No output JSON found for {alpha_str}")
+                    continue
+                    
+                stats = self.analyze_results(json_path)
                 
-            # Analyze Result
-            json_path = self.get_latest_result_json(result_target_dir)
-            if not json_path:
-                logging.warning(f"[Skip] No output JSON found for {alpha_str}")
-                continue
-                
-            stats = self.analyze_results(json_path)
-            
-            res_entry = {
-                "Alpha": alpha_val / 100.0,
-                "Folder": result_target_dir,
-                "Stats": stats
-            }
-            aggregated_results.append(res_entry)
+                res_entry = {
+                    "Alpha": alpha_val / 100.0,
+                    "Folder": result_target_dir,
+                    "Stats": stats
+                }
+                aggregated_results.append(res_entry)
+        finally:
+            if self._hera_instance is not None:
+                try:
+                    self._hera_instance.terminate()
+                except Exception:
+                    pass
+                self._hera_instance = None
             
         self.prune_and_plot(aggregated_results)
 

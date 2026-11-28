@@ -265,7 +265,7 @@ def main() -> None:
     parser.add_argument(
         "--hera-mode",
         type=str,
-        choices=["M1_M2_M3", "M1_M2", "M1_M3A_M3B"],
+        choices=["M1", "M1_M2", "M1_M3A", "M1_M2_M3"],
         default=None,
         help=f"Override HERA hierarchical ranking mode (default: {HERA_CONFIG['ranking_mode']}, or via HERA_SIM_RANKING_MODE env var)"
     )
@@ -458,7 +458,7 @@ def main() -> None:
     summary_csv = csv_dir / f"global_summary_{timestamp}.csv"
     pooled_csv = csv_dir / f"pooled_results_{timestamp}.csv"
     checkpoint_json = run_dir / f"checkpoint_{timestamp}.json"
-    repo_root = UTILS_DIR.parent.parent.parent.resolve()
+    repo_root = UTILS_DIR.parent.parent.resolve()
 
     # 12. Execute Sliding-Window Parallel Simulation Pipeline
     all_results_cache, elapsed_total, interrupted = run_sliding_window_pipeline(

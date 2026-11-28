@@ -178,15 +178,10 @@ def main() -> None:
     total_tasks = len(tasks)
     print(f"[Stability Benchmark] Launching {total_tasks} trials across N={candidate_scales} (pooled across sigma in {noise_levels}%)...")
     
-    sim_link = DATA_DIR / "Simulation_Output"
-    if sim_link.exists():
-        run_dir = sim_link.resolve()
-        csvs_dir = run_dir / "CSVs" if (run_dir / "CSVs").exists() or (run_dir / "Graphics").exists() else run_dir
-        plots_dir = run_dir / "Graphics" if (run_dir / "Graphics").exists() or (run_dir / "CSVs").exists() else (run_dir / "plots")
-    else:
-        run_dir = DATA_DIR / "results" / f"Rank_Stability_{time.strftime('%Y%m%d_%H%M%S')}"
-        csvs_dir = run_dir / "CSVs"
-        plots_dir = run_dir / "Graphics"
+    # Always write to a dedicated timestamped folder so main Simulation_Output/CSVs/candidate_ranks.csv is never overwritten
+    run_dir = DATA_DIR / "results" / f"Rank_Stability_{time.strftime('%Y%m%d_%H%M%S')}"
+    csvs_dir = run_dir / "CSVs"
+    plots_dir = run_dir / "Graphics"
 
     out_csv = csvs_dir / "candidate_ranks.csv"
     out_csv.parent.mkdir(parents=True, exist_ok=True)

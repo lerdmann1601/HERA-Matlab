@@ -1160,7 +1160,7 @@ def plot_effect_sensitivity(
                             q75 = float(np.percentile(c_vals, 75))
                             iqr = q75 - q25
                         else:
-                            iqr = 0.0
+                            iqr = np.nan
                         iqr_records.append({
                             "Method": m,
                             "Candidate": c,
@@ -1201,7 +1201,7 @@ def plot_effect_sensitivity(
                             q25 = float(np.percentile(vals, 25))
                             q75 = float(np.percentile(vals, 75))
                         else:
-                            med, q25, q75 = c_idx, c_idx, c_idx
+                            med, q25, q75 = np.nan, np.nan, np.nan
                         x_vals.append(c_idx + dodge[m])
                         medians.append(med)
                         yerr_l.append(med - q25)
@@ -1387,7 +1387,7 @@ def plot_correlation_sensitivity(
                             q75 = float(np.percentile(c_vals, 75))
                             iqr = q75 - q25
                         else:
-                            iqr = 0.0
+                            iqr = np.nan
                         iqr_records.append({
                             "Method": m,
                             "Candidate": c,
@@ -1428,7 +1428,7 @@ def plot_correlation_sensitivity(
                             q25 = float(np.percentile(vals, 25))
                             q75 = float(np.percentile(vals, 75))
                         else:
-                            med, q25, q75 = c_idx, c_idx, c_idx
+                            med, q25, q75 = np.nan, np.nan, np.nan
                         x_vals.append(c_idx + dodge[m])
                         medians.append(med)
                         yerr_l.append(med - q25)
@@ -1727,7 +1727,7 @@ def plot_candidate_rank_stability(
                     q75 = float(np.percentile(c_vals, 75))
                     iqr = q75 - q25
                 else:
-                    iqr = 0.0
+                    iqr = np.nan
                 iqr_records.append({
                     "Method": m,
                     "Candidate": c,
@@ -1772,9 +1772,9 @@ def plot_candidate_rank_stability(
                     q25 = float(np.percentile(c_vals, 25))
                     q75 = float(np.percentile(c_vals, 75))
                 else:
-                    med = float(c_idx)
-                    q25 = float(c_idx)
-                    q75 = float(c_idx)
+                    med = np.nan
+                    q25 = np.nan
+                    q75 = np.nan
 
                 x_vals.append(c_idx + dodge_offsets[m])
                 medians.append(med)

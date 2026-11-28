@@ -32,30 +32,45 @@ def suppress_stdout_stderr():
     Description:
         Redirects standard output and standard error file descriptors (1 and 2) to os.devnull
         during the context block, preventing native C-level library logging from cluttering the console.
+        Exceptions raised inside the managed block are always propagated intact.
 
     Author:
         Lukas von Erdmannsdorff
     """
     sys.stdout.flush()
     sys.stderr.flush()
+    null_fd = None
+    saved_stdout_fd = None
+    saved_stderr_fd = None
     try:
         null_fd = os.open(os.devnull, os.O_RDWR)
         saved_stdout_fd = os.dup(1)
         saved_stderr_fd = os.dup(2)
         os.dup2(null_fd, 1)
         os.dup2(null_fd, 2)
-        try:
-            yield
-        finally:
+    except Exception:
+        for fd in (saved_stdout_fd, saved_stderr_fd, null_fd):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        saved_stdout_fd = None
+        saved_stderr_fd = None
+        null_fd = None
+
+    try:
+        yield
+    finally:
+        if saved_stdout_fd is not None and saved_stderr_fd is not None:
             sys.stdout.flush()
             sys.stderr.flush()
             os.dup2(saved_stdout_fd, 1)
             os.dup2(saved_stderr_fd, 2)
             os.close(saved_stdout_fd)
             os.close(saved_stderr_fd)
+        if null_fd is not None:
             os.close(null_fd)
-    except Exception:
-        yield
 
 
 def format_time_duration(seconds: float) -> str:
