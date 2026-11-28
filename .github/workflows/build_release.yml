@@ -17,7 +17,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest] # Ubuntu pinned to 24.04 LTS for MATLAB R2025b compatibility
     env:
-      MATLAB_LICENSE: ${{ secrets.MATLAB_LICENSE }}
+      MLM_LICENSE_TOKEN: ${{ secrets.MLM_LICENSE_TOKEN }}
 
 
     steps:
@@ -32,6 +32,7 @@ jobs:
             Statistics_and_Machine_Learning_Toolbox
             Parallel_Computing_Toolbox
             MATLAB_Compiler
+            MATLAB_Compiler_SDK
 
       - name: Run Unit Tests
         uses: matlab-actions/run-command@v2
@@ -39,10 +40,11 @@ jobs:
           command: run('tests/run_HERA_tests.m')
 
       - name: Build HERA Runtime and Toolbox
-        if: env.MATLAB_LICENSE != ''
+        if: env.MLM_LICENSE_TOKEN != ''
         uses: matlab-actions/run-command@v2
         with:
           command: |
+            addpath(pwd);
             addpath('deploy');
             build_HERA_matlab();
             package_HERA_toolbox();
@@ -50,10 +52,9 @@ jobs:
 
 
       - name: Archive Artifacts
-        if: env.MATLAB_LICENSE != ''
+        if: env.MLM_LICENSE_TOKEN != ''
         uses: actions/upload-artifact@v4
         with:
-
           name: HERA_Installer_${{ matrix.os }}
           path: |
             deploy/output/
@@ -61,9 +62,8 @@ jobs:
 
       - name: Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && env.MLM_LICENSE_TOKEN != ''
         with:
           files: |
-            deploy/output/matlab/*
-            deploy/output/toolbox/*
-            deploy/output/python/*
+            deploy/output/matlab/*.zip
+            deploy/output/toolbox/*.mltbx

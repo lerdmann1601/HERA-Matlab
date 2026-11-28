@@ -16,6 +16,7 @@ jobs:
   publish-to-pypi:
     name: Publish to PyPI
     runs-on: ubuntu-latest
+    environment: pypi
 
     steps:
       - name: Checkout Repository
@@ -33,9 +34,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          DEFAULT_REF_NAME: ${{ github.ref_name }}
         run: |
           # 1. Try to download Pre-Built Artifacts (Wheel + Sdist)
-          TAG_NAME="${RELEASE_TAG:-${{ github.ref_name }}}"
+          TAG_NAME="${RELEASE_TAG:-$DEFAULT_REF_NAME}"
           echo "Target Release: $TAG_NAME"
           
           mkdir -p dist

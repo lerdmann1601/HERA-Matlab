@@ -53,11 +53,40 @@ jobs:
           sed -i 's|<div align="center">|<div align="center" markdown="1">|g' docs/index.md docs/overview.md
 
           # 4. Standardize Alerts
-          # Convert GitHub-style alerts (> [!WARNING]) to MkDocs Material Admonitions (!!! warning)
-          sed -i 's|> \[!WARNING\]|!!! warning|g' docs/*.md
-          sed -i 's|> \[!NOTE\]|!!! note|g' docs/*.md
-          sed -i 's|> \[!IMPORTANT\]|!!! example "Important"|g' docs/*.md
-          sed -i 's|> \[!TIP\]|!!! tip|g' docs/*.md
+          # Convert GitHub-style alerts (> [!WARNING]) to properly indented MkDocs Material Admonitions
+          python3 - <<'PY'
+          import glob, re
+
+          mapping = {
+              "WARNING": "!!! warning",
+              "NOTE": "!!! note",
+              "IMPORTANT": '!!! example "Important"',
+              "TIP": "!!! tip",
+              "CAUTION": "!!! danger",
+          }
+          header_re = re.compile(r'^>\s*\[!(WARNING|NOTE|IMPORTANT|TIP|CAUTION)\]\s*$')
+
+          for path in sorted(glob.glob("docs/*.md")):
+              with open(path, "r", encoding="utf-8") as fh:
+                  lines = fh.readlines()
+              out = []
+              in_alert = False
+              for line in lines:
+                  m = header_re.match(line.rstrip("\r\n"))
+                  if m:
+                      out.append(mapping[m.group(1)] + "\n")
+                      in_alert = True
+                  elif in_alert and line.startswith(">"):
+                      body = line[1:]
+                      if body.startswith(" "):
+                          body = body[1:]
+                      out.append("    " + body if body.strip() else "\n")
+                  else:
+                      in_alert = False
+                      out.append(line)
+              with open(path, "w", encoding="utf-8") as fh:
+                  fh.writelines(out)
+          PY
 
           # 5. Integrate Theoretical Background (Paper)
           # Prepare images for the methodology section

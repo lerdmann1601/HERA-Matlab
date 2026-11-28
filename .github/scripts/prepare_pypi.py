@@ -3,7 +3,7 @@ Prepares the HERA-Matlab Python distribution for PyPI publication.
 
 This script patches the auto-generated MATLAB ``setup.py`` and ``__init__.py`` files
 to ensure they meet PyPI metadata standards and include runtime safety checks.
-It is intended to be run as part of the CI/CD pipeline.
+It is intended to be run locally or as part of the CI/CD pipeline from any working directory.
 
 Typical usage example:
 
@@ -12,36 +12,45 @@ Typical usage example:
 
 import glob
 import os
-import shutil
-import sys
-from typing import Optional
-import textwrap
 import re
+import shutil
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+from typing import Optional
+
+
+def _repo_root() -> Path:
+    """Returns the repository root regardless of current working directory."""
+    return Path(__file__).resolve().parents[2]
 
 
 def prepare_distribution(target_dir: Optional[str] = None) -> None:
     """
     Main entry point for preparing the distribution.
 
-    Locates the distribution directory, injects necessary assets (README, LICENSE),
-    patches ``setup.py`` with enhanced metadata, and modifies ``__init__.py`` to
-    include runtime availability checks.
+    Locates the distribution directory, injects necessary assets (README, LICENSE,
+    CITATION.cff, runtime wrapper, type stubs, PEP-561 py.typed), patches ``setup.py``
+    with enhanced metadata, writes ``MANIFEST.in``, and patches ``__init__.py`` for
+    safe MATLAB Runtime initialization and non-blocking update checks.
 
     Args:
         target_dir: Optional path to the distribution directory. If not provided,
             the script attempts to auto-discover the directory.
 
     Raises:
-        SystemExit: If the distribution directory cannot be found or if required
-            files (like setup.py) are missing.
+        SystemExit: If the distribution directory, required assets, or expected
+            patch anchors are missing.
     """
     print("Pre-PyPI Distribution Preparation")
+    repo_root = _repo_root()
 
     # -------------------------------------------------------------------------
     # 1. Distribution Discovery
     # -------------------------------------------------------------------------
     dist_dir = ""
-    
+
     if target_dir:
         if os.path.isdir(target_dir):
             dist_dir = target_dir
@@ -49,180 +58,168 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
             print(f"Error: Provided directory '{target_dir}' does not exist.")
             sys.exit(1)
     else:
-        # Attempt to find the distribution directory using glob patterns or default paths.
         dirs = [d for d in glob.glob("hera_matlab*") if os.path.isdir(d)]
-        deploy_dir = "deploy/output/python"
-        
+        deploy_dir = str(repo_root / "deploy" / "output" / "python")
+
         if dirs:
-             dist_dir = dirs[0]
+            dist_dir = dirs[0]
         elif os.path.isdir(deploy_dir) and os.path.exists(os.path.join(deploy_dir, "setup.py")):
-             dist_dir = deploy_dir
+            dist_dir = deploy_dir
         else:
             print("Error: No distribution directory found.")
             print(f"Current working directory: {os.getcwd()}")
-            print(f"Contents: {os.listdir('.')}")
+            print(f"Repository root: {repo_root}")
             sys.exit(1)
-            
+
     print(f"Target Directory: {dist_dir}")
 
     # -------------------------------------------------------------------------
-    # 2. Asset Integration
+    # 2. Asset Integration (resolved strictly from repo_root, CWD-independent)
     # -------------------------------------------------------------------------
     print("Integrating Assets...")
-    
-    # Copy standard project files to the distribution root.
-    files_to_copy = ["README.md", "license.txt", "CITATION.cff"]
-    for filename in files_to_copy:
-        if os.path.exists(filename):
+
+    for filename in ("README.md", "license.txt", "CITATION.cff"):
+        src_path = repo_root / filename
+        if src_path.is_file():
             print(f"  - Copying {filename}...")
-            shutil.copy(filename, dist_dir)
+            shutil.copy2(src_path, dist_dir)
         else:
-            print(f"  - Warning: {filename} not found in root.")
+            print(f"  - Warning: {src_path} not found.")
 
-    # Inject the runtime helper script into the package.
-    runtime_script_source = "deploy/python_assets/install_runtime.py"
-    if os.path.exists(runtime_script_source):
-        # Locate the inner package directory (e.g., dist_dir/hera_matlab).
-        pkg_inner_dir = os.path.join(dist_dir, "hera_matlab")
-        if not os.path.isdir(pkg_inner_dir):
-             print(f"  - Error: Package directory {pkg_inner_dir} not found.")
+    # Ensure sdist includes README, license, and citation files reliably
+    manifest_path = Path(dist_dir) / "MANIFEST.in"
+    manifest_lines = [
+        "include README.md",
+        "include license.txt",
+        "include CITATION.cff",
+        "recursive-include hera_matlab *.ctf *.pyi py.typed",
+    ]
+    manifest_path.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
+
+    pkg_inner_dir = Path(dist_dir) / "hera_matlab"
+    if not pkg_inner_dir.is_dir():
+        print(f"Error: Package directory {pkg_inner_dir} not found.")
+        sys.exit(1)
+
+    assets_dir = repo_root / "deploy" / "python_assets"
+    required_assets = [
+        ("install_runtime.py", True),
+        ("__init__.pyi", True),
+        ("runtime_wrapper.py", True),
+        ("py.typed", False),
+    ]
+    for asset_name, is_required in required_assets:
+        src = assets_dir / asset_name
+        dst = pkg_inner_dir / asset_name
+        if src.is_file():
+            print(f"  - Injecting {src} -> {dst}")
+            shutil.copy2(src, dst)
+        elif is_required:
+            print(f"Error: Required Python asset missing: {src}")
+            sys.exit(1)
         else:
-            runtime_script_dest = os.path.join(pkg_inner_dir, "install_runtime.py")
-            print(f"  - Injecting {runtime_script_source} -> {runtime_script_dest}")
-            shutil.copy(runtime_script_source, runtime_script_dest)
-    else:
-        print(f"  - Warning: {runtime_script_source} missing. Runtime check CLI will be unavailable.")
-
-    # Inject Type Stubs
-    type_stub_source = "deploy/python_assets/__init__.pyi"
-    if os.path.exists(type_stub_source):
-        # Locate the inner package directory (e.g., dist_dir/hera_matlab).
-        pkg_inner_dir = os.path.join(dist_dir, "hera_matlab")
-        if os.path.isdir(pkg_inner_dir):
-            type_stub_dest = os.path.join(pkg_inner_dir, "__init__.pyi")
-            print(f"  - Injecting {type_stub_source} -> {type_stub_dest}")
-            shutil.copy(type_stub_source, type_stub_dest)
-    else:
-         print(f"  - Warning: {type_stub_source} missing. IntelliSense will be limited.")
-
-    # Inject Smart Wrapper
-    wrapper_source = "deploy/python_assets/runtime_wrapper.py"
-    if os.path.exists(wrapper_source):
-        # Locate the inner package directory (e.g., dist_dir/hera_matlab).
-        pkg_inner_dir = os.path.join(dist_dir, "hera_matlab")
-        if os.path.isdir(pkg_inner_dir):
-            wrapper_dest = os.path.join(pkg_inner_dir, "runtime_wrapper.py")
-            print(f"  - Injecting {wrapper_source} -> {wrapper_dest}")
-            shutil.copy(wrapper_source, wrapper_dest)
-    else:
-         print(f"  - Warning: {wrapper_source} missing. Smart NumPy conversion will be unavailable.")
+            # Create empty PEP-561 marker if missing
+            dst.touch()
 
     # -------------------------------------------------------------------------
     # 3. Metadata Injection
     # -------------------------------------------------------------------------
     print("Patching setup.py...")
-    setup_path = os.path.join(dist_dir, "setup.py")
-    if not os.path.exists(setup_path):
+    setup_path = Path(dist_dir) / "setup.py"
+    if not setup_path.is_file():
         print("  - Error: setup.py not found.")
         sys.exit(1)
 
-    with open(setup_path, "r") as f:
-        content = f.read()
+    content = setup_path.read_text(encoding="utf-8")
 
-    # Code block to be injected into setup.py to enhance metadata.
-    
     # 3a. Force Package Name Correction
-    # Even if verified/patched before, we ensure the name is 'hera-matlab'
-    # to match the PyPI Pending Publisher configuration.
     if re.search(r"hera_matlab-R20\d{2}[ab]", content):
         print("  - Enforcing correct package name 'hera-matlab'...")
         content = re.sub(r"hera_matlab-R20\d{2}[ab]", "hera-matlab", content)
 
-    # 3b. Sync Version with GitHub Tag or Local Tag
-    # MATLAB defaults to '25.2' (R2025b).
-    # We attempt to overwrite this with the actual release tag (e.g., v1.1.0 -> 1.1.0).
-    
-    # Try to extract the version already present in setup.py as a baseline
+    # 3b. Sync Version with GitHub Tag, +HERA/get_version.m, or Local Tag
     version_match = re.search(r"['\"]version['\"]\s*:\s*['\"]([\d\.]+)['\"]", content)
     if not version_match:
         print("  - Error: Could not detect version string in setup.py.")
         sys.exit(1)
-    
+
     original_version = version_match.group(1)
-    
-    tag_name = os.environ.get('GITHUB_REF_NAME')
-    is_cicd = os.environ.get('GITHUB_ACTIONS') == 'true'
-    
-    # Fallback for local execution
+    new_version = original_version  # Always initialized to prevent UnboundLocalError
+
+    tag_name = os.environ.get("GITHUB_REF_NAME")
+    is_cicd = os.environ.get("GITHUB_ACTIONS") == "true"
+
     if not tag_name:
-        # Check fallback_version in +HERA/get_version.m as local source of truth if updated
         matlab_ver_tag = None
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        get_ver_path = os.path.join(repo_root, "+HERA", "get_version.m")
-        if os.path.exists(get_ver_path):
+        get_ver_path = repo_root / "+HERA" / "get_version.m"
+        if get_ver_path.is_file():
             try:
-                with open(get_ver_path, "r", encoding="utf-8") as vf:
-                    ver_match = re.search(r"fallback_version\s*=\s*['\"](v[\d\.]+)['\"]", vf.read())
-                    if ver_match:
-                        matlab_ver_tag = ver_match.group(1)
+                ver_match = re.search(
+                    r"fallback_version\s*=\s*['\"](v[\d\.]+)['\"]",
+                    get_ver_path.read_text(encoding="utf-8"),
+                )
+                if ver_match:
+                    matlab_ver_tag = ver_match.group(1)
             except Exception:
                 pass
 
         try:
-            import subprocess
-            # Get the latest tag from git
-            result = subprocess.run(['git', 'describe', '--tags', '--abbrev=0'], 
-                                    capture_output=True, text=True, check=True)
+            result = subprocess.run(
+                ["git", "-C", str(repo_root), "describe", "--tags", "--abbrev=0"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
             git_tag = result.stdout.strip()
             if matlab_ver_tag and matlab_ver_tag != git_tag:
-                print(f"  - Notice: +HERA/get_version.m ({matlab_ver_tag}) differs from latest git tag ({git_tag}). Using {matlab_ver_tag}.")
+                print(
+                    f"  - Notice: +HERA/get_version.m ({matlab_ver_tag}) differs from latest git tag ({git_tag}). "
+                    f"Using {matlab_ver_tag}."
+                )
                 tag_name = matlab_ver_tag
             else:
                 tag_name = git_tag
                 print(f"  - Detected local git tag: {tag_name}")
-        except Exception as e:
+        except Exception:
             if is_cicd:
-                print(f"  - Error: Could not determine version via GITHUB_REF_NAME or git tag in CI/CD.")
+                print("  - Error: Could not determine version via GITHUB_REF_NAME or git tag in CI/CD.")
                 sys.exit(1)
             elif matlab_ver_tag:
                 tag_name = matlab_ver_tag
                 print(f"  - Using version from +HERA/get_version.m: {tag_name}")
             else:
-                # Local fallback: Use what's already in setup.py
                 tag_name = f"v{original_version}"
                 print(f"  - Warning: Could not detect git tag. Using setup.py version as local fallback: {tag_name}")
 
-    if tag_name and tag_name.startswith('v'):
-        new_version = tag_name[1:] # Strip 'v'
+    if tag_name and tag_name.startswith("v"):
+        new_version = tag_name[1:]
         print(f"  - Syncing version to Tag: {new_version}")
-        # Regex replacement to handle 'version': '25.2' inside the dictionary
-        content = re.sub(r"['\"]version['\"]\s*:\s*['\"][\d\.]+['\"]", f"'version': '{new_version}'", content)
+        content = re.sub(
+            r"['\"]version['\"]\s*:\s*['\"][\d\.]+['\"]",
+            f"'version': '{new_version}'",
+            content,
+        )
     else:
-        # Strict for CI/CD, but allow local to continue if tag_name was somehow set but invalid
         if is_cicd:
             print(f"  - Error: No valid Git tag found (expected 'vX.Y.Z', got '{tag_name}').")
             print("    Aborting to prevent incorrect versioning of the package.")
             sys.exit(1)
         else:
-             print(f"  - Warning: Continuing with existing versioning (Tag: {tag_name})")
+            print(f"  - Warning: Continuing with existing version '{new_version}' (Tag: {tag_name})")
 
-    with open(setup_path, "w") as f:
-        f.write(content)
-
-
-    injection_code = """
+    injection_code = textwrap.dedent("""\
     # --- INJECTED METADATA START ---
     try:
         import os
         here = os.path.abspath(os.path.dirname(__file__))
-        
+
         # Load Long Description from README.md
         readme_path = os.path.join(here, 'README.md')
         if os.path.exists(readme_path):
             with open(readme_path, 'r', encoding='utf-8') as f:
                 setup_dict['long_description'] = f.read()
             setup_dict['long_description_content_type'] = 'text/markdown'
-            
+
     except Exception as e:
         print(f'Warning: Could not inject README: {e}')
 
@@ -231,26 +228,37 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
     setup_dict['description'] = 'A Scientific Ranking Framework for Paired Benchmarking'
     setup_dict['author'] = 'Lukas von Erdmannsdorff'
     setup_dict['license'] = 'MIT'
-    
+    setup_dict['license_files'] = ['license.txt']
+
+    # Preserve compiled CTF and include PEP-561 type stubs + citation/license metadata
+    pkg_data = dict(setup_dict.get('package_data') or {})
+    hera_pkg_data = list(pkg_data.get('hera_matlab', []))
+    for pattern in ('*.ctf', '*.pyi', 'py.typed'):
+        if pattern not in hera_pkg_data:
+            hera_pkg_data.append(pattern)
+    pkg_data['hera_matlab'] = hera_pkg_data
+    setup_dict['package_data'] = pkg_data
+    setup_dict['include_package_data'] = True
+
     # Keywords for PyPI discovery
     setup_dict['keywords'] = [
-        'ranking', 'benchmarking', 'statistics', 'effect-size', 
-        'bootstrapping', 'significance-testing', 'matlab-interface', 
+        'ranking', 'benchmarking', 'statistics', 'effect-size',
+        'bootstrapping', 'significance-testing', 'matlab-interface',
         'hierarchical-compensatory', 'scientific-computing'
     ]
 
     # Dynamic URL handling based on GitHub Actions environment
-    repo_url = 'https://github.com/lerdmann1601/HERA-Matlab' # Fallback
+    repo_url = 'https://github.com/lerdmann1601/HERA-Matlab'  # Fallback
     if 'GITHUB_REPOSITORY' in os.environ:
-         repo_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
-    
+        repo_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
+
     setup_dict['url'] = repo_url
     setup_dict['project_urls'] = {
         'Bug Tracker': f"{repo_url}/issues",
         'Source Code': repo_url,
         'Documentation': 'https://lerdmann1601.github.io/HERA-Matlab/',
     }
-    
+
     setup_dict['classifiers'] = [
         'Programming Language :: Python :: 3',
         'Programming Language :: Python :: 3.9',
@@ -269,116 +277,195 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
     # Python Version Constraint (MATLAB R2025b links against abi3; Python 3.13+
     # works with MATLAB Runtime's built-in compatibility UserWarning)
     setup_dict['python_requires'] = '>=3.9'
-    
-    # Add dependencies
-    setup_dict['install_requires'] = ['outdated>=0.2.0']
+
+    # No third-party runtime dependencies required (update check uses Python stdlib)
+    setup_dict['install_requires'] = []
     # --- INJECTED METADATA END ---
-    
+
     setup(**setup_dict)
-    """
+    """)
 
     if "INJECTED METADATA START" in content:
-        print("  - Metadata already injected. Skipping setup.py patch.")
+        # Re-run safe: replace previously injected block so metadata/version updates always take effect
+        content = re.sub(
+            r"[ \t]*# --- INJECTED METADATA START ---[\s\S]*?setup\(\*\*setup_dict\)",
+            textwrap.indent(injection_code.rstrip("\n"), "    "),
+            content,
+            count=1,
+        )
+        setup_path.write_text(content, encoding="utf-8")
+        print("  - Updated existing injected metadata block in setup.py.")
     elif "setup(**setup_dict)" in content:
-        new_content = content.replace("setup(**setup_dict)", injection_code)
-        with open(setup_path, "w") as f:
-            f.write(new_content)
+        # Detect indentation of setup(**setup_dict)
+        indent_match = re.search(r"^([ \t]*)setup\(\*\*setup_dict\)", content, flags=re.MULTILINE)
+        indent = indent_match.group(1) if indent_match else ""
+        indented_block = textwrap.indent(injection_code.rstrip("\n"), indent)
+        content = content.replace(f"{indent}setup(**setup_dict)", indented_block, 1)
+        setup_path.write_text(content, encoding="utf-8")
         print("  - Success: setup.py patched.")
     else:
         print("  - Error: Could not find anchor point 'setup(**setup_dict)' in setup.py.")
+        sys.exit(1)
 
     # -------------------------------------------------------------------------
     # 4. Runtime Safety Injection
     # -------------------------------------------------------------------------
     print("Patching __init__.py for Runtime Safety...")
-    init_path = os.path.join(dist_dir, "hera_matlab", "__init__.py")
-    if os.path.exists(init_path):
-        with open(init_path, "r") as f:
-            init_content = f.read()
-            
-        if "INJECTED RUNTIME CHECK" in init_content:
-             print("  - Runtime check already injected. Skipping __init__.py patch.")
-        else:
-            # The pattern generated by MATLAB's setup.
-            strict_init_pattern = textwrap.dedent("""\
+    init_path = pkg_inner_dir / "__init__.py"
+    if not init_path.is_file():
+        print(f"  - Error: {init_path} not found.")
+        sys.exit(1)
+
+    init_content = init_path.read_text(encoding="utf-8")
+
+    # Normalize CRLF -> LF for consistent regex matching
+    newline_style = "\r\n" if "\r\n" in init_content else "\n"
+    init_norm = init_content.replace("\r\n", "\n")
+
+    if "INJECTED RUNTIME CHECK" in init_norm:
+        # Keep __version__ synchronized on re-runs
+        init_norm = re.sub(
+            r'__version__\s*=\s*["\'][^"\']+["\']',
+            f'__version__ = "{new_version}"',
+            init_norm,
+            count=1,
+        )
+        init_path.write_text(init_norm.replace("\n", newline_style), encoding="utf-8")
+        print(f"  - Runtime check already injected. Synchronized __version__ = '{new_version}'.")
+    else:
+        strict_init_pattern = textwrap.dedent("""\
+            _pir = _PathInitializer()
+            _pir.get_paths_from_os()
+            _pir.update_paths()
+            _pir.import_cppext()
+            _pir.import_matlab_pysdk_runtime()
+            _pir.import_matlab()""")
+
+        robust_init_block = textwrap.dedent("""\
+            # --- INJECTED RUNTIME CHECK ---
+            _pir = None
+            _initialization_error = None
+            try:
                 _pir = _PathInitializer()
                 _pir.get_paths_from_os()
                 _pir.update_paths()
                 _pir.import_cppext()
                 _pir.import_matlab_pysdk_runtime()
-                _pir.import_matlab()""")
+                _pir.import_matlab()
+            except (RuntimeError, ImportError, EnvironmentError) as e:
+                _initialization_error = e
+            # --- INJECTED RUNTIME CHECK END ---
+            """)
 
-            # The robust block that catches initialization errors.
-            robust_init_block = textwrap.dedent("""\
-                # --- INJECTED RUNTIME CHECK ---
-                _initialization_error = None
-                try:
-                    _pir = _PathInitializer()
-                    _pir.get_paths_from_os()
-                    _pir.update_paths()
-                    _pir.import_cppext()
-                    _pir.import_matlab_pysdk_runtime()
-                    _pir.import_matlab()
-                except (RuntimeError, ImportError, EnvironmentError) as e:
-                    _initialization_error = e
-                    pass
-                # --- INJECTED RUNTIME CHECK END ---
-                """)
-            
-            init_func_regex = re.compile(
-                r'def initialize\(\):\n(?:[ \t]+"""[\s\S]*?"""\n)?[ \t]+return _pir\.initialize_package\(\)'
-            )
-            init_func_pattern = "def initialize():"
-            init_check_code = textwrap.dedent(f"""\
-                __version__ = "{new_version}"
+        init_func_regex = re.compile(
+            r'def initialize\(\):\n(?:[ \t]+"""[\s\S]*?"""\n)?[ \t]+return _pir\.initialize_package\(\)'
+        )
+        init_check_code = textwrap.dedent(f"""\
+            __version__ = "{new_version}"
+            _update_check_started = False
 
-                def warn_if_outdated():
-                    \"\"\"Checks if a newer version of the package is available on PyPI.\"\"\"
+
+            def _parse_semver(ver_str):
+                parts = []
+                for token in str(ver_str).lstrip("vV").split("."):
+                    num = ""
+                    for ch in token:
+                        if ch.isdigit():
+                            num += ch
+                        else:
+                            break
+                    if not num:
+                        break
+                    parts.append(int(num))
+                return tuple(parts)
+
+
+            def warn_if_outdated():
+                \"\"\"Asynchronously checks PyPI for a newer hera-matlab release (non-blocking, opt-out via HERA_NO_UPDATE_CHECK).\"\"\"
+                global _update_check_started
+                if _update_check_started:
+                    return
+                if os.environ.get("HERA_NO_UPDATE_CHECK") or os.environ.get("GITHUB_ACTIONS"):
+                    return
+                _update_check_started = True
+
+                def _worker():
                     try:
-                        from outdated import warn_if_outdated as _warn, OutdatedPackageWarning
-                        # Ensure the warning is always visible and not suppressed by default filters
-                        warnings.simplefilter("always", OutdatedPackageWarning)
-                        # We use the PyPI name 'hera-matlab' but our local version
-                        _warn("hera-matlab", __version__)
+                        import json
+                        import urllib.request
+                        req = urllib.request.Request(
+                            "https://pypi.org/pypi/hera-matlab/json",
+                            headers={{"User-Agent": f"hera-matlab/{{__version__}}"}},
+                        )
+                        with urllib.request.urlopen(req, timeout=1.5) as resp:
+                            payload = json.loads(resp.read().decode("utf-8"))
+                        latest = payload.get("info", {{}}).get("version")
+                        if latest and _parse_semver(latest) > _parse_semver(__version__):
+                            warnings.warn(
+                                f"A newer version of hera-matlab is available on PyPI ({{__version__}} -> {{latest}}). "
+                                f"Upgrade via: pip install --upgrade hera-matlab",
+                                UserWarning,
+                                stacklevel=2,
+                            )
                     except Exception:
-                        # Silently fail to ensure the user is never blocked
                         pass
 
-                def initialize():
-                    \"\"\"Initialize package and return a wrapped HERA runtime handle.\"\"\"
-                    # Check for updates (non-blocking)
-                    warn_if_outdated()
-                    
-                    if _initialization_error:
-                        print(f"Error: Failed to initialize MATLAB Runtime.")
-                        print(f"Details: {{str(_initialization_error)}}")
-                        print("")
-                        print("Run the following command to diagnose and fix the issue:")
-                        print("    python3 -m hera_matlab.install_runtime")
-                        raise _initialization_error
-                    
-                    # Return Smart Wrapper around initialized MATLAB package handle
-                    from .runtime_wrapper import HeraSmartWrapper
-                    return HeraSmartWrapper(_pir.initialize_package())""")
+                import threading
+                threading.Thread(target=_worker, daemon=True).start()
 
-            if strict_init_pattern in init_content:
-                init_content = init_content.replace(strict_init_pattern, robust_init_block)
-                if init_func_regex.search(init_content):
-                    init_content = init_func_regex.sub(lambda _: init_check_code, init_content, count=1)
-                else:
-                    init_content = init_content.replace(init_func_pattern, init_check_code + "\n", 1)
-                with open(init_path, "w") as f:
-                    f.write(init_content)
-                print("  - Success: __init__.py patched.")
-            else:
-                 print("  - Warning: Could not find strict initialization block in __init__.py.")
-    else:
-        print(f"  - Error: {init_path} not found.")
+
+            def _raise_if_runtime_unavailable():
+                if _initialization_error is not None or _pir is None:
+                    err = _initialization_error or RuntimeError("MATLAB Runtime path initializer failed.")
+                    print("Error: Failed to initialize MATLAB Runtime.")
+                    print(f"Details: {{str(err)}}")
+                    print("")
+                    print("Run the following command to diagnose and fix the issue:")
+                    print("    python3 -m hera_matlab.install_runtime")
+                    raise err
+
+
+            def initialize():
+                \"\"\"Initialize package and return a wrapped HERA runtime handle.\"\"\"
+                warn_if_outdated()
+                _raise_if_runtime_unavailable()
+
+                from .runtime_wrapper import HeraSmartWrapper
+                return HeraSmartWrapper(_pir.initialize_package())""")
+
+        if strict_init_pattern not in init_norm:
+            print("  - Error: Could not find strict initialization block in __init__.py.")
+            sys.exit(1)
+
+        init_norm = init_norm.replace(strict_init_pattern, robust_init_block, 1)
+        if not init_func_regex.search(init_norm):
+            print("  - Error: Could not find 'def initialize():' anchor in __init__.py.")
+            sys.exit(1)
+        init_norm = init_func_regex.sub(lambda _: init_check_code, init_norm, count=1)
+
+        # Guard initialize_runtime, terminate_runtime, and atexit cleanup against _pir is None
+        init_norm = init_norm.replace(
+            "_pir.initialize_runtime(option_list)",
+            "_raise_if_runtime_unavailable()\n    _pir.initialize_runtime(option_list)",
+            1,
+        )
+        init_norm = init_norm.replace(
+            "def terminate_runtime():\n    _pir.terminate_runtime();",
+            "def terminate_runtime():\n    _raise_if_runtime_unavailable()\n    _pir.terminate_runtime()",
+            1,
+        )
+        init_norm = init_norm.replace(
+            "def __exit_packages():\n    for package in _pir.instances_of_this_package:",
+            "def __exit_packages():\n    if _pir is None:\n        return\n    for package in _pir.instances_of_this_package:",
+            1,
+        )
+
+        init_path.write_text(init_norm.replace("\n", newline_style), encoding="utf-8")
+        print("  - Success: __init__.py patched.")
 
     print("Preparation Complete.")
 
+
 if __name__ == "__main__":
-    target = None
-    if len(sys.argv) > 1:
-        target = sys.argv[1]
+    target = sys.argv[1] if len(sys.argv) > 1 else None
     prepare_distribution(target)
