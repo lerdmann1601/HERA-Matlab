@@ -125,9 +125,12 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
 
     try
         % Open the file for writing.
-        fileID = fopen(csv_filename, 'w');
+        fileID = fopen(csv_filename, 'w', 'n', 'UTF-8');
+        if fileID == -1
+            error(lang.errors.file_open_error, csv_filename);
+        end
         
-        % Write the header row to the CSV file.
+        % Write the quoted header row to the CSV file.
         header = {lang.ranking.table_rank, ...         
                   lang.ranking.table_dataset, ...       
                   lang.ranking.csv_bootstrap_rank, ...  
@@ -135,8 +138,10 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
                   lang.ranking.csv_frequency_count};     
         
         % Write the header using comma as delimiter (to match the data writetable below)
-        fprintf(fileID, '%s\n', strjoin(header, ','));
+        header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header, 'UniformOutput', false);
+        fprintf(fileID, '%s\n', strjoin(header_quoted, ','));
         fclose(fileID);
+        fileID = -1;
         
         % Get the sorting order based on the final rank
         [~, sort_idx] = sort(final_rank);

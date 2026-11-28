@@ -54,8 +54,10 @@ end
     % Determine execution mode to suppress interactive console pauses in batch/developer runs
     is_in_memory = isfield(userInput, 'custom_data') && ~isempty(userInput.custom_data);
     quiet_mode = isfield(userInput, 'quiet_mode') && userInput.quiet_mode;
+    is_batch_mode = isfield(userInput, 'non_interactive') && userInput.non_interactive;
+    is_headless = batchStartupOptionUsed;
     is_diagnostic_batch = isfield(userInput, 'create_reports') && ~userInput.create_reports;
-    use_pause = ~is_in_memory && ~quiet_mode && ~is_diagnostic_batch;
+    use_pause = ~is_in_memory && ~quiet_mode && ~is_diagnostic_batch && ~is_batch_mode && ~is_headless;
 
     %% Check for In-Memory Data 
     % Allows calling the toolbox directly with matrices instead of files.
@@ -117,18 +119,19 @@ end
     %% Data loading and validation (File-based)
     % Only runs if 'all_data' is empty (i.e., no custom data was provided)
     if isempty(all_data)
-        fprintf(['\n' lang.load_data.import_header '\n'], userInput.folderPath);
-        file_extension = userInput.fileType;
+        fprintf(['\n' lang.load_data.import_header '\n'], char(userInput.folderPath));
+        file_extension = char(userInput.fileType);
         try
             % Initialize variables to store properties of the first loaded file for consistency checks
             first_dataset_names = {};
             first_num_probanden = 0;
+            first_subject_ids = string.empty(0, 1);
     
             % Loop through each specified metric file
             for i = 1:numel(userInput.metric_names)
-                metric_name = userInput.metric_names{i};
+                metric_name = char(userInput.metric_names{i});
                 % Construct the full path to the current metric file
-                filepath = fullfile(userInput.folderPath, [metric_name, file_extension]);
+                filepath = fullfile(char(userInput.folderPath), [metric_name, file_extension]);
                 fprintf([' -> ' lang.load_data.reading_metric '\n'], i, filepath);
                 if use_pause, pause(0.5); end % Brief pause for better readability in interactive console
                 
@@ -139,22 +142,46 @@ end
                 % Read the data from the file into a table
                 T = readtable(filepath, opts);
                 
-                % Extract dataset names (column headers), assuming the first column contains subject IDs
+                % Extract subject IDs (column 1) and dataset names (column headers 2..end)
+                current_subject_ids = strtrim(string(T{:, 1}));
                 current_dataset_names = T.Properties.VariableNames(2:end);
                 % Get the number of subjects (rows) from the current table
                 [current_num_probanden, ~] = size(T{:, 2:end});
                 
                 % Extract the raw data matrix
-                metric_data = T{:, 2:end};
-                if size(metric_data, 2) < 2
+                raw_data = T{:, 2:end};
+                if size(raw_data, 2) < 2
                     error(lang.load_data.error_min_datasets, [metric_name, file_extension]);
                 end
-                % Handle cases where data might be loaded as a cell array (e.g., with empty cells)
-                if iscell(metric_data)
-                     % Replace empty cells with NaN for consistent numerical processing
-                     metric_data(cellfun(@(c) isempty(c) || (ischar(c) && isempty(strtrim(c))), metric_data)) = {NaN};
-                     % Convert the cell array to a standard numeric matrix
-                     metric_data = cell2mat(metric_data);
+                % Handle cases where data might be loaded as a cell array (e.g., mixed types or empty cells)
+                if iscell(raw_data)
+                    % Replace empty cells with NaN and convert valid numeric entries to a double matrix
+                    metric_data = NaN(size(raw_data));
+                    for r_idx = 1:size(raw_data, 1)
+                        for c_idx = 1:size(raw_data, 2)
+                            entry = raw_data{r_idx, c_idx};
+                            if isempty(entry)
+                                metric_data(r_idx, c_idx) = NaN;
+                            elseif isnumeric(entry) && isscalar(entry)
+                                metric_data(r_idx, c_idx) = double(entry);
+                            elseif ischar(entry) || (isstring(entry) && isscalar(entry))
+                                s_trim = strtrim(char(entry));
+                                if isempty(s_trim) || strcmpi(s_trim, 'nan') || strcmpi(s_trim, 'na')
+                                    metric_data(r_idx, c_idx) = NaN;
+                                else
+                                    num_v = str2double(s_trim);
+                                    if isnan(num_v)
+                                        error(lang.load_data.error_non_numeric, [metric_name, file_extension]);
+                                    end
+                                    metric_data(r_idx, c_idx) = num_v;
+                                end
+                            else
+                                error(lang.load_data.error_non_numeric, [metric_name, file_extension]);
+                            end
+                        end
+                    end
+                else
+                    metric_data = raw_data;
                 end
                 
                 % Verify that the data matrix is numeric, real, and contains only finite or NaN values (no Inf)
@@ -168,6 +195,7 @@ end
                 if i == 1
                     first_dataset_names = current_dataset_names;
                     first_num_probanden = current_num_probanden;
+                    first_subject_ids = current_subject_ids;
                     dataset_names = first_dataset_names;
                     num_probanden = first_num_probanden;
                 else
@@ -176,6 +204,12 @@ end
                     if current_num_probanden ~= first_num_probanden
                         error(lang.load_data.error_inconsistent_subjects, ...
                               [metric_name, file_extension], current_num_probanden, first_num_probanden);
+                    end
+                    % Check if subject IDs (column 1) match in exact row order across metric files
+                    if ~isequaln(current_subject_ids, first_subject_ids)
+                        error('HERA:LoadData:SubjectIDMismatch', ...
+                              'Subject IDs (column 1) in "%s" do not match the row order of the primary metric file.', ...
+                              [metric_name, file_extension]);
                     end
                     % Check if the dataset names (and their order) are identical across all files
                     if ~isequal(current_dataset_names, first_dataset_names)
@@ -284,8 +318,8 @@ end
         fprintf(['\n' lang.load_data.note_pairwise_deletion '\n'])
         if use_pause, pause(0.5); end
         
-        if is_in_memory || quiet_mode
-            % Automatically proceed in non-interactive / developer mode after logging warnings
+        if is_in_memory || quiet_mode || is_batch_mode || is_headless
+            % Automatically proceed in non-interactive / batch / developer mode after logging warnings
             fprintf([lang.load_data.analysis_continuing '\n']);
         else
             % Interactive confirmation using centralized UserInterface helper

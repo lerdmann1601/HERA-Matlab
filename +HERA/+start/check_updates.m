@@ -31,8 +31,8 @@ function check_updates(lang)
         % Parallel Computing Toolbox not installed or configured
     end
 
-    % Check if we are in a CI/CD environment that doesn't need update notifications
-    if ~isempty(getenv('GITHUB_ACTIONS'))
+    % Check if we are in a CI/CD environment or user opted out of update notifications
+    if ~isempty(getenv('GITHUB_ACTIONS')) || ~isempty(getenv('HERA_NO_UPDATE_CHECK'))
         return;
     end
 
@@ -48,13 +48,11 @@ function check_updates(lang)
         data = webread(url, options);
         
         if isfield(data, 'tag_name')
-            latest_version = data.tag_name;
-            current_version = HERA.get_version();
+            latest_version = strtrim(char(data.tag_name));
+            current_version = strtrim(char(HERA.get_version()));
             
-            % Simple comparison (exact match). 
-            % Note: For more complex semver, we could parse the numbers, 
-            % but exact mismatch is usually sufficient to trigger a notice.
-            if ~strcmp(latest_version, current_version)
+            % Compare semantic versions (notify only when latest > current)
+            if is_newer_version(latest_version, current_version)
                 fprintf('\n--------------------------------------------------\n');
                 fprintf('  %s\n', lang.update_check.notice);
                 fprintf('  %s\n', sprintf(lang.update_check.current, current_version, latest_version));
@@ -65,5 +63,40 @@ function check_updates(lang)
     catch
         % Silently fail on network issues, timeouts, or API limits.
         % The update check is a "nice-to-have" and should never cause an error.
+    end
+end
+
+function tf = is_newer_version(latest_str, current_str)
+% IS_NEWER_VERSION - SemVer comparison returning true iff latest_str > current_str.
+    latest_parts = parse_semver(latest_str);
+    current_parts = parse_semver(current_str);
+    if isempty(latest_parts) || isempty(current_parts)
+        tf = ~strcmp(latest_str, current_str);
+        return;
+    end
+    len = max(numel(latest_parts), numel(current_parts));
+    latest_parts(end+1:len) = 0;
+    current_parts(end+1:len) = 0;
+    for k = 1:len
+        if latest_parts(k) > current_parts(k)
+            tf = true;
+            return;
+        elseif latest_parts(k) < current_parts(k)
+            tf = false;
+            return;
+        end
+    end
+    tf = false;
+end
+
+function parts = parse_semver(ver_str)
+    tok = regexp(ver_str, 'v?(\d+(?:\.\d+)*)', 'tokens', 'once');
+    if isempty(tok)
+        parts = [];
+        return;
+    end
+    parts = str2double(strsplit(tok{1}, '.'));
+    if any(isnan(parts))
+        parts = [];
     end
 end

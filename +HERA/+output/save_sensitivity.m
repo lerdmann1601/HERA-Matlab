@@ -125,13 +125,14 @@ function save_sensitivity(results, shared_info, metric_names)
             end
             
             % Attempt to open CSV file for header output
-            fid_sens = fopen(csv_filename_sensitivity, 'w');
+            fid_sens = fopen(csv_filename_sensitivity, 'w', 'n', 'UTF-8');
             if fid_sens == -1
                 error(lang.errors.file_open_error, csv_filename_sensitivity); 
             end
             % Write explicit header
             fprintf(fid_sens, '%s\n', strjoin(header_list_csv, ','));
             fclose(fid_sens);
+            fid_sens = -1;
             
             % Write accelerated data using writetable append
             writetable(T, csv_filename_sensitivity, 'Delimiter', ',', 'WriteMode', 'Append', 'WriteVariableNames', false, 'QuoteStrings', true);

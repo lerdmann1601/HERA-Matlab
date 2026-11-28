@@ -86,8 +86,11 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     results.stats.mean = mean_metrics;
     results.stats.std = std_metrics;
 
-    % Add config information directly to results
+    % Add config information directly to results (strip heuristics and raw in-memory matrices)
     tmp_config = config;
+    if isfield(tmp_config, 'custom_data')
+        tmp_config = rmfield(tmp_config, 'custom_data');
+    end
     if isfield(tmp_config, 'system')
          sys = tmp_config.system;
          fields_to_remove = {'target_memory', 'min_batch_size', 'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
@@ -274,12 +277,13 @@ function results = export_results(analysis_results, all_data, dataset_names, num
         json_text = jsonencode(json_export_data, 'PrettyPrint', true);
         
         % Write the JSON string to the file.
-        fid = fopen(json_filename, 'w');
+        fid = fopen(json_filename, 'w', 'n', 'UTF-8');
         if fid == -1
             error(lang.errors.file_open_error, json_filename); 
         end
         fprintf(fid, '%s', json_text);
         fclose(fid);
+        fid = -1;
         
         fprintf([lang.run_ranking.json_save_success '\n'], json_filename);
     

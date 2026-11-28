@@ -54,7 +54,7 @@ function [batch_size, num_batches] = get_batch_config(config, num_iterations, by
     target_memory = 200;
     if isfield(config, 'system') && isfield(config.system, 'target_memory')
         sys_mem = config.system.target_memory;
-        if ~isempty(sys_mem) && isnumeric(sys_mem)
+        if ~isempty(sys_mem) && isnumeric(sys_mem) && isfinite(sys_mem(1)) && sys_mem(1) > 0
             target_memory = sys_mem(1);
         end
     end

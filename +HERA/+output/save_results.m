@@ -99,14 +99,16 @@ function save_results(results, shared_info, metric_names)
 
     try
         % Attempt to open the file for writing
-        fid_results = fopen(csv_filename_results, 'w');
+        fid_results = fopen(csv_filename_results, 'w', 'n', 'UTF-8');
         if fid_results == -1
             error(lang.errors.file_open_error, csv_filename_results); 
         end
 
-        % Write header to CSV
-        fprintf(fid_results, '%s\n', strjoin(header_parts, ','));
+        % Write quoted header to CSV
+        header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header_parts, 'UniformOutput', false);
+        fprintf(fid_results, '%s\n', strjoin(header_quoted, ','));
         fclose(fid_results);
+        fid_results = -1;
         
         % Write data rows to CSV using writetable
         % table_data is already a cell array of strings. 

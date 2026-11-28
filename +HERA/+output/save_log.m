@@ -63,7 +63,7 @@ function save_log(results, thresholds, config, shared_info)
 
     try
         % Attempt to open the log file in write mode
-        fid_log = fopen(csv_filename_log, 'w');
+        fid_log = fopen(csv_filename_log, 'w', 'n', 'UTF-8');
         if fid_log == -1
             error(lang.errors.file_open_error, csv_filename_log); 
         end
@@ -88,6 +88,7 @@ function save_log(results, thresholds, config, shared_info)
         % Write the generated CSV header to the log file
         fprintf(fid_log, '%s\n', csv_header);
         fclose(fid_log); % Close it so writetable can append later
+        fid_log = -1;
 
         % Pre-allocate a cell array to hold all log data before writing to file.
         % This allows sorting the entire log before outputting it.
@@ -491,10 +492,11 @@ function save_log(results, thresholds, config, shared_info)
             % Print a final separating line to the console.
             fprintf('%s\n', repmat('-', 1, strlength(header_line)));
             
-            % Accelerated file writing using writetable
-            export_cell_array = cell(size(sorted_log_data, 1), num_log_cols);
+            % Accelerated file writing using writetable (exclude internal sort_key column to match header)
+            num_export_cols = numel(header_parts_log);
+            export_cell_array = cell(size(sorted_log_data, 1), num_export_cols);
             for i = 1:size(sorted_log_data, 1)
-                row_data = sorted_log_data(i, 1:(end-1)); % original data
+                row_data = sorted_log_data(i, 1:num_export_cols); % original data without sort_key
                 for j = 1:numel(row_data)
                     cell_content = row_data{j};
                     if isnumeric(cell_content)
@@ -510,7 +512,7 @@ function save_log(results, thresholds, config, shared_info)
                 end
             end
             
-            var_names = arrayfun(@(x) sprintf('Var%d', x), 1:num_log_cols, 'UniformOutput', false);
+            var_names = arrayfun(@(x) sprintf('Var%d', x), 1:num_export_cols, 'UniformOutput', false);
             log_table = cell2table(export_cell_array, 'VariableNames', var_names);
             
             writetable(log_table, csv_filename_log, 'Delimiter', ',', 'WriteMode', 'Append', 'WriteVariableNames', false, 'QuoteStrings', true);

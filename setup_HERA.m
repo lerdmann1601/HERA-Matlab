@@ -23,8 +23,13 @@ function setup_HERA()
 
     % 3. Save the path (optional, user might not have write permissions)
     try
-        savepath;
-        fprintf(' -> HERA added to path and saved permanently.\n');
+        save_status = savepath();
+        if save_status == 0
+            fprintf(' -> HERA added to path and saved permanently.\n');
+        else
+            fprintf(' -> HERA added to path for this session.\n');
+            fprintf('    (Could not save path permanently. You may need to run this again next time.)\n');
+        end
     catch
         fprintf(' -> HERA added to path for this session.\n');
         fprintf('    (Could not save path permanently. You may need to run this again next time.)\n');

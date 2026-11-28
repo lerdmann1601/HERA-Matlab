@@ -51,16 +51,25 @@ function [userInput, setupData] = setup_environment(userInput)
     end
 
     % Validate Metric Names (Critical: Cannot be defaulted)
-    if ~isfield(userInput, 'metric_names')
+    if ~isfield(userInput, 'metric_names') || isempty(userInput.metric_names)
         error(lang.errors.metric_names_missing);
     end
     num_metrics = numel(userInput.metric_names);
+    if num_metrics < 1 || num_metrics > 3
+        error('HERA:InvalidInput', 'HERA supports between 1 and 3 metrics, got %d.', num_metrics);
+    end
 
     % Use Utils helper for deep merge of defaults (ensures nested structs like 'system' are merged)
     userInput = HERA.start.Utils.fill_defaults(userInput, defaults);
 
     % Sanitize configuration (handles string-to-number conversion for JSON or manual input)
     userInput = HERA.start.Utils.clean_struct(userInput);
+
+    % Normalize 1-metric mode defaults (sensitivity analysis and multi-metric modes are invalid for 1 metric)
+    if num_metrics == 1
+        userInput.ranking_mode = 'M1';
+        userInput.run_sensitivity_analysis = false;
+    end
 
     % Automatic Target Memory Calculation
     % If target_memory is empty (default), calculate it based on system RAM
@@ -114,11 +123,11 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput.alphas = repmat(userInput.alphas(1), 1, num_metrics);
     end
 
-    % Ensure Permutations exist
+    % Ensure Permutations exist (Row 1 is always the primary hierarchy [1, 2, ..., M])
     if isempty(userInput.selected_permutations)
-        if userInput.run_sensitivity_analysis
-            % Full permutations for sensitivity analysis
-            userInput.selected_permutations = perms(1:num_metrics);
+        if userInput.run_sensitivity_analysis && num_metrics > 1
+            % Full permutations for sensitivity analysis with primary order in row 1
+            userInput.selected_permutations = flipud(perms(1:num_metrics));
         else
             % Only primary hierarchy if sensitivity is disabled
             userInput.selected_permutations = 1:num_metrics;
@@ -200,6 +209,8 @@ function [userInput, setupData] = setup_environment(userInput)
     log_path = fullfile(output_dir, log_filename);
     [~, base_name, ~] = fileparts(log_filename);
     diary(char(log_path));
+    setup_succeeded = false;
+    cleanup_setup_diary = onCleanup(@() close_diary_on_failure(setup_succeeded));
     
     % Determine execution mode to suppress interactive console pauses in batch/developer runs
     is_in_memory = isfield(userInput, 'custom_data') && ~isempty(userInput.custom_data);
@@ -238,21 +249,25 @@ function [userInput, setupData] = setup_environment(userInput)
             end
         end
         
-        % Remove redundant internal config struct before saving
+        % Remove redundant internal config struct and in-memory raw matrices before saving
         if isfield(userInputToSave, 'config')
             userInputToSave = rmfield(userInputToSave, 'config');
+        end
+        if isfield(userInputToSave, 'custom_data')
+            userInputToSave = rmfield(userInputToSave, 'custom_data');
         end
         
         data_to_save = struct('userInput', userInputToSave);
         json_text = jsonencode(data_to_save, 'PrettyPrint', true);     
         
-        fid = fopen(config_path, 'w'); 
+        fid = fopen(config_path, 'w', 'n', 'UTF-8'); 
         if fid == -1
             error(lang.errors.file_open_error, config_path); 
         end
         
         fprintf(fid, '%s', json_text); 
-        fclose(fid); 
+        fclose(fid);
+        fid = -1;
     catch ME
         if exist('fid', 'var') && fid ~= -1
             fclose(fid); 
@@ -338,6 +353,7 @@ function [userInput, setupData] = setup_environment(userInput)
     config.timestamp = char(timestamp_folder);
     
     %% 3. Reproducibility Setup
+    orig_stream = RandStream.getGlobalStream();
     s = []; % Initialize the random stream variable.
     if userInput.reproducible
         % Use a fixed seed for reproducible results.
@@ -424,7 +440,15 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.lang = lang;
     setupData.config = config;
     setupData.s = s;
+    setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
     setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions
+    setup_succeeded = true;
 
+end
+
+function close_diary_on_failure(succeeded)
+    if ~succeeded
+        diary('off');
+    end
 end

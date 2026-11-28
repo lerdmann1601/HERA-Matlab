@@ -186,9 +186,10 @@ if ~isdeployed
     end
 end
 
-% Check if the function is called with the 'userInput' struct.
+% Check if the function is called directly with a 'userInput' struct.
 if nargin == 1 && isstruct(varargin{1})
-    userInput = varargin{1};
+    run_ranking(varargin{1});
+    return;
 else
     % Parse optional command-line arguments using a local helper with arguments block
     args = parse_args(varargin{:});
@@ -215,11 +216,12 @@ else
                     % These cannot be determined non-interactively if missing.
                     if isempty(userInput.folderPath) || isempty(userInput.metric_names) || isempty(userInput.output_dir) || isempty(userInput.ranking_mode)
                         fprintf(['\n' lang.errors.missing_critical_batch '\n']);
-                        error(lang.errors.batch_config_incomplete);
+                        error('HERA:StartRanking:IncompleteConfig', '%s', lang.errors.batch_config_incomplete);
                     end
                     try
-                        files_check = dir(fullfile(userInput.folderPath, ['*', userInput.fileType]));
-                        available_metrics_check = cellfun(@(c) regexprep(c, userInput.fileType, ''), {files_check.name}, 'UniformOutput', false);
+                        files_check = dir(fullfile(userInput.folderPath, ['*', char(userInput.fileType)]));
+                        ext_pattern = [regexptranslate('escape', char(userInput.fileType)) '$'];
+                        available_metrics_check = cellfun(@(c) regexprep(c, ext_pattern, '', 'ignorecase'), {files_check.name}, 'UniformOutput', false);
                         userInput.available_metrics = available_metrics_check;
                     catch ME_term
                         fprintf([lang.errors.metrics_read_error '\n'], userInput.folderPath, ME_term.message);
@@ -228,22 +230,34 @@ else
                     fprintf([lang.start_ranking.batch_defaults_filled '\n']);
                     
                     % Sanitize configuration to ensure data integrity.
-                    % Also handles string-to-number conversion for manual entries.
+                    % Also handles string-to-number conversion for manual entries and marks non-interactive execution.
                     userInput = Utils.clean_struct(userInput);
+                    userInput.non_interactive = true;
                     
                     % Call the main analysis function with the complete configuration.
                     run_ranking(userInput);
                 else
                     % Error if the JSON file is not structured correctly.
                     fprintf([lang.errors.config_file_not_found '\n'], args.configFile);
+                    error('HERA:StartRanking:InvalidConfig', 'Configuration file "%s" does not contain a "userInput" field.', args.configFile);
                 end
             catch ME
-                % Catch and display any errors during file reading or parsing.
+                % Display error and propagate so batch/Python callers detect failure cleanly.
                 fprintf([lang.errors.load_error '\n'], ME.message);
+                if args.exitOnComplete
+                    quit(1);
+                else
+                    rethrow(ME);
+                end
             end
         else
             % Error if the specified file path is invalid.
             fprintf([lang.errors.config_file_not_found '\n'], args.configFile);
+            if args.exitOnComplete
+                quit(1);
+            else
+                error('HERA:StartRanking:ConfigNotFound', 'Configuration file not found: %s', args.configFile);
+            end
         end
         return; % Exit the script after non-interactive execution.
     end
@@ -255,6 +269,7 @@ else
         fprintf([lang.start_ranking.header_unit_test '\n']);
         fprintf('=======================\n');
         
+        last_error = [];
         try
             % Call the test suite. 
             % If logPath argument is provided, pass it through.
@@ -270,14 +285,20 @@ else
         catch ME
             % Handle and report any errors during testing
             fprintf(['\n' lang.start_ranking.unit_test_error '\n'], ME.message);
-            fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            if ~isempty(ME.stack)
+                fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            end
+            last_error = ME;
             exit_code = 1; % Error
         end
         
-        % Determine environment and exit accordingly
-        if isdeployed
-            % In compiled runtime: Quit application with status code
+        % Determine environment and exit accordingly (never call quit() when hosted by Python)
+        if args.exitOnComplete
+            % In compiled standalone runtime: Quit application with status code
             quit(exit_code);
+        elseif ~isempty(last_error)
+            % In MATLAB Editor or Python host: Propagate error to caller
+            rethrow(last_error);
         else
             % In MATLAB Editor: Just return to prevent running the main app
             return;
@@ -291,6 +312,7 @@ else
         fprintf([lang.start_ranking.header_convergence '\n']);
         fprintf('=======================\n');
         
+        last_error = [];
         try
             % Call the analysis function.
             % convergence argument can be "true" (default path), "true" + logPath, OR a path to a .json file.
@@ -307,14 +329,20 @@ else
         catch ME
             % Handle and report any errors during analysis
             fprintf(['\n' lang.start_ranking.convergence_error '\n'], ME.message);
-            fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            if ~isempty(ME.stack)
+                fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            end
+            last_error = ME;
             exit_code = 1; % Error
         end
         
-        % Determine environment and exit accordingly
-        if isdeployed
-            % In compiled runtime: Quit application with status code
+        % Determine environment and exit accordingly (never call quit() when hosted by Python)
+        if args.exitOnComplete
+            % In compiled standalone runtime: Quit application with status code
             quit(exit_code);
+        elseif ~isempty(last_error)
+            % In MATLAB Editor or Python host: Propagate error to caller
+            rethrow(last_error);
         else
             % In MATLAB Editor: Just return to prevent running the main app
             return;
@@ -486,7 +514,7 @@ while true
         if strcmp(ME.identifier, 'HERA:UserExit')
             fprintf('\n%s\n', ME.message);
             return;
-        elseif isdeployed && nargin == 0 && (contains(lower(ME.identifier), 'input') || contains(lower(ME.message), 'input'))
+        elseif args.exitOnComplete && nargin == 0 && (contains(lower(ME.identifier), 'input') || contains(lower(ME.message), 'input'))
             % Intercept errors caused by input() failing in non-interactive streams without arguments
             fprintf('\n%s\n', lang.errors.non_interactive_missing_args);
             quit(1);
@@ -504,7 +532,19 @@ function args = parse_args(options)
         options.runtest (1,1) string = ""
         options.logPath (1,1) string = ""
         options.convergence (1,1) string = ""
-        options.sims (1,1) double = 15
+        options.sims = 15
+        options.exitOnComplete (1,1) logical = isdeployed
+    end
+    if ischar(options.sims) || isstring(options.sims)
+        parsed_sims = str2double(options.sims);
+        if isnan(parsed_sims) || ~isfinite(parsed_sims) || parsed_sims < 1 || parsed_sims ~= floor(parsed_sims)
+            error('HERA:StartRanking:InvalidSims', 'Invalid ''sims'' value: %s (expected positive integer).', string(options.sims));
+        end
+        options.sims = parsed_sims;
+    elseif ~isnumeric(options.sims) || ~isscalar(options.sims) || isnan(options.sims) || ~isfinite(options.sims) || options.sims < 1
+        error('HERA:StartRanking:InvalidSims', 'Invalid ''sims'' value (expected positive integer).');
+    else
+        options.sims = double(options.sims);
     end
     args = options;
 end

@@ -64,8 +64,9 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
                 fprintf('%s\n', error_msg);
             end
         end
-        % Extract metric names from the filenames.
-        available_metrics = cellfun(@(c) regexprep(c, userInput.fileType, ''), {files.name}, 'UniformOutput', false);
+        % Extract metric names from the filenames using exact escaped suffix matching.
+        ext_pattern = [regexptranslate('escape', char(userInput.fileType)) '$'];
+        available_metrics = cellfun(@(c) regexprep(c, ext_pattern, '', 'ignorecase'), {files.name}, 'UniformOutput', false);
         userInput.available_metrics = available_metrics;
         fprintf('\n%s\n', lang.prompts.found_metrics);
         % Display the available metrics to the user.
@@ -164,12 +165,13 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
         end
         
         if userInput.run_sensitivity_analysis % This is only true if num_metrics > 1
-            % In standard mode, automatically include all possible permutations.
+            % In standard mode, automatically include all possible permutations with primary hierarchy in row 1.
             if strcmpi(main_choice, lang.general.standard_char) 
-                all_perms = perms(order_choice);
-                userInput.selected_permutations = all_perms;
+                all_perms = flipud(perms(order_choice));
+                all_perms(ismember(all_perms, order_choice, 'rows'), :) = [];
+                userInput.selected_permutations = [order_choice; all_perms];
             else % In manual mode, let the user select which permutations to test.
-                all_perms = perms(order_choice);
+                all_perms = flipud(perms(order_choice));
                 % Exclude the primary hierarchy from the list of alternatives.
                 all_perms(ismember(all_perms, order_choice, 'rows'), :) = [];
                 fprintf('%s\n', lang.prompts.select_permutations);

@@ -125,7 +125,8 @@ function Summary(userInput, configLoadedFromFile, lang)
             % Re-read metric names from the folder to verify files and display permutations consistently.
             try
                 files_check = dir(fullfile(userInput.folderPath, ['*', userInput.fileType]));
-                available_metrics_check = cellfun(@(c) regexprep(c, userInput.fileType, ''), {files_check.name}, 'UniformOutput', false);
+                ext_pattern = [regexptranslate('escape', char(userInput.fileType)) '$'];
+                available_metrics_check = cellfun(@(c) regexprep(c, ext_pattern, '', 'ignorecase'), {files_check.name}, 'UniformOutput', false);
                 if any(~ismember(userInput.metric_names, available_metrics_check)) || ...
                    any(userInput.selected_permutations(:) > numel(available_metrics_check))
                     error('HERA:Summary:FilesChanged', 'Metric files changed.');

@@ -10,23 +10,31 @@ function version_str = get_version()
 %
 %   If the Git command fails (e.g., Git not installed, not a repository, 
 %   or no tags found), it falls back to defined default version. 
-%   The fallback version is currently defined as 'v1.4.10'. 
+%   The fallback version is currently defined as 'v1.4.11'. 
 %   Please make sure to update this version if a new tag is created!
 %
 % Outputs:
-%   version_str - (char) The version string (e.g., 'v1.4.10').
+%   version_str - (char) The version string (e.g., 'v1.4.11').
 %
 % Author: Lukas von Erdmannsdorff
 
-    % Default fallback version used if dynamic retrieval fails
-    fallback_version = 'v1.4.10'; 
+    % Default fallback version used if dynamic retrieval fails or in deployed builds
+    fallback_version = 'v1.4.11';
+
+    % Deployed standalone/Python packages must never query git in the user's working directory
+    if isdeployed
+        version_str = fallback_version;
+        return;
+    end
 
     try
-        % Attempt to run git describe.
-        % We use '2>&1' to redirect stderr to stdout. 
-        % This prevents Git error messages (like "fatal: not a git repository") from appearing in the 
+        % Attempt to run git describe against the HERA installation directory (not user's pwd).
+        % We use '2>&1' to redirect stderr to stdout.
+        % This prevents Git error messages (like "fatal: not a git repository") from appearing in the
         % MATLAB Command Window and allows us to handle them logic-wise.
-        [status, cmdout] = system('git describe --tags --abbrev=0 2>&1');
+        hera_root = fileparts(fileparts(mfilename('fullpath')));
+        cmd = sprintf('git -C "%s" describe --tags --abbrev=0 2>&1', hera_root);
+        [status, cmdout] = system(cmd);
         
         % Check if the command was successful (status 0) and outcome is valid
         if status == 0 && ~isempty(cmdout)

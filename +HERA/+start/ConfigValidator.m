@@ -163,8 +163,8 @@ classdef ConfigValidator
             
             % Convert to number
             val = str2double(user_input);
-            % Basic validity check: Not NaN, Scalar, Non-negative (assumed requirement)
-            check_valid = ~isnan(val) && isscalar(val) && val >= 0;
+            % Basic validity check: Finite, Not NaN, Scalar, Non-negative
+            check_valid = ~isnan(val) && isfinite(val) && isscalar(val) && val >= 0;
             
             % Strict integer check if required
             if is_integer && check_valid
@@ -203,9 +203,9 @@ classdef ConfigValidator
                 return;
             end
             
-            % Otherwise, must be a positive integer
+            % Otherwise, must be a positive finite integer
             num_val = str2double(user_input);
-            if ~isnan(num_val) && isscalar(num_val) && num_val > 0 && (num_val == floor(num_val))
+            if ~isnan(num_val) && isfinite(num_val) && isscalar(num_val) && num_val > 0 && (num_val == floor(num_val))
                 value = num_val;
                 isValid = true;
             else
@@ -306,15 +306,18 @@ classdef ConfigValidator
             error_msg = '';
             value = [];
             
-            val = str2num(user_input); %#ok<ST2NM>
+            % Safe numeric vector parsing (avoids eval-based str2num)
+            tokens = regexp(strtrim(char(user_input)), '[\s,;]+', 'split');
+            tokens = tokens(~cellfun(@isempty, tokens));
+            val = str2double(tokens);
             
             % Validation checklist:
-            % 1. Not empty
+            % 1. Not empty and all finite integers
             % 2. Correct number of elements
-            % 3. No index out of bounds
-            % 4. No index less than 1
-            % 5. No duplicates (all unique)
-            if isempty(val) || numel(val) ~= num_metrics || max(val) > max_index ...
+            % 3. No index out of bounds or less than 1
+            % 4. No duplicates (all unique)
+            if isempty(val) || any(isnan(val)) || any(~isfinite(val)) || any(val ~= floor(val)) ...
+                || numel(val) ~= num_metrics || max(val) > max_index ...
                 || min(val) < 1 || numel(unique(val)) ~= num_metrics
                 error_msg = sprintf(lang.errors.invalid_metric_order_dynamic, num_metrics);
             else
@@ -364,11 +367,15 @@ classdef ConfigValidator
                 return;
             end
             
-            % Parse numeric indices
-            selected_indices = str2num(user_input); %#ok<ST2NM>
+            % Safe numeric index parsing (avoids eval-based str2num)
+            tokens = regexp(strtrim(char(user_input)), '[\s,;]+', 'split');
+            tokens = tokens(~cellfun(@isempty, tokens));
+            selected_indices = str2double(tokens);
             
-            % Check bounds
-            if ~isempty(selected_indices) && all(selected_indices >= 1) && all(selected_indices <= num_started_perms)
+            % Check bounds, finiteness, integer values, and uniqueness
+            if ~isempty(selected_indices) && all(isfinite(selected_indices)) && all(selected_indices == floor(selected_indices)) ...
+                && all(selected_indices >= 1) && all(selected_indices <= num_started_perms) ...
+                && numel(unique(selected_indices)) == numel(selected_indices)
                 value = selected_indices;
                 isValid = true;
             else

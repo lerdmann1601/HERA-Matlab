@@ -122,29 +122,29 @@ function results = run_ranking(userInput)
 
     %% 1-4. Initialization and Setup
     % Call submodule for Steps 1-4
-    import HERA.*
-    
-    tic; % Start a timer to measure the total execution time.
     % Note: setup_environment calls HERA.run.setup_environment if we didn't import HERA.run.
     % We will assume HERA.run package is accessible via HERA.run.* or import.
     % Since run is a package under HERA, we can use HERA.run.<func>.
+    import HERA.*
     
+    % Pre-initialize output so aborts never trigger MATLAB:unassignedOutputs
+    results = [];
+    
+    tic; % Start a timer to measure the total execution time.
     [userInput, setupData] = HERA.run.setup_environment(userInput);
     
-    % Ensure resources (diary) is cleaned up automatically when this function exits.
-    % setup_environment enables the diary. We must ensure it closes.
-    cleanupObj = onCleanup(@() diary('off'));
+    % Ensure resources (diary and global RandStream) are cleaned up automatically when this function exits.
+    % setup_environment enables the diary and may replace the global RandStream. We must ensure both are restored.
+    cleanupObj = onCleanup(@() cleanup_run_resources(setupData.orig_stream));
 
     %% 5. Load and Validate Data
     % Call the data loading function to import and validate the metric data.
     % This function is dynamic and handles 1, 2, or 3 metrics.
     [is_data_valid, all_data, dataset_names, num_probanden, num_datasets, pair_idx_all] = load_data(userInput, setupData.lang);
     
-    % Abort if data validation fails.
+    % Abort if data validation fails (preserve any pre-existing parallel pool).
     if ~is_data_valid
-        diary off;
-        delete(gcp('nocreate')); % Close parallel pool on error.
-        return;
+        error('HERA:RunRanking:InvalidData', 'Data loading or validation failed. See log output for details.');
     end
     
     %% 5b. Define Styles based on User Input
@@ -172,6 +172,16 @@ function results = run_ranking(userInput)
             fprintf('%s\n', setupData.lang.run_ranking.cite_request{:});
         else
             fprintf('%s\n', setupData.lang.run_ranking.cite_request);
+        end
+    end
+end
+
+function cleanup_run_resources(orig_stream)
+    diary('off');
+    if ~isempty(orig_stream)
+        try
+            RandStream.setGlobalStream(orig_stream);
+        catch
         end
     end
 end

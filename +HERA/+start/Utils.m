@@ -56,9 +56,11 @@ classdef Utils
                 
                 % Case 3: If a field exists but is empty, we decide whether to fill it.
                 elseif isempty(loadedInput.(fieldName))
-                     % Define a list of "dynamic" fields that should NOT be auto-filled if they are empty.
-                     % These fields usually require specific user input (paths, file types, specific choices).
-                     is_dynamic_path = any(strcmpi(fieldName, {'output_dir', 'folderPath', 'metric_names', 'fileType', 'selected_permutations', 'ranking_mode', 'manual_B_thr', 'manual_B_ci', 'manual_B_rank'})); 
+                     % Define a list of "dynamic" / sentinel fields that should NOT be auto-filled if explicitly empty.
+                     % Includes paths/selections as well as Simple-mode sentinels (smoothing_window, convergence_streak_needed).
+                     is_dynamic_path = any(strcmpi(fieldName, {'output_dir', 'folderPath', 'metric_names', 'fileType', ...
+                         'selected_permutations', 'ranking_mode', 'manual_B_thr', 'manual_B_ci', 'manual_B_rank', ...
+                         'smoothing_window', 'convergence_streak_needed'}));
                      
                      % Only fill with default if it is NOT a dynamic path field.
                      if ~is_dynamic_path

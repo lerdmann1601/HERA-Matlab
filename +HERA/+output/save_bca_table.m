@@ -54,14 +54,14 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
             a_r = a_r_all(:, metric_idx);
 
             table_data = cell(4, numel(header_parts));
-            table_data(1, :) = {lang.bca.correction_factors.bias_delta, sprintf('%+.3f', median(z0_d)), sprintf('%+.3f', ...
-                mean(z0_d)), sprintf('%+.3f', min(z0_d)), sprintf('%+.3f', max(z0_d))};
-            table_data(2, :) = {lang.bca.correction_factors.skew_delta, sprintf('%+.3f', median(a_d)), sprintf('%+.3f', ...
-                mean(a_d)), sprintf('%+.3f', min(a_d)), sprintf('%+.3f', max(a_d))};
-            table_data(3, :) = {lang.bca.correction_factors.bias_rel, sprintf('%+.3f', median(z0_r)), sprintf('%+.3f', ...
-                mean(z0_r)), sprintf('%+.3f', min(z0_r)), sprintf('%+.3f', max(z0_r))};
-            table_data(4, :) = {lang.bca.correction_factors.skew_rel, sprintf('%+.3f', median(a_r)), sprintf('%+.3f', ...
-                mean(a_r)), sprintf('%+.3f', min(a_r)), sprintf('%+.3f', max(a_r))};
+            table_data(1, :) = {lang.bca.correction_factors.bias_delta, sprintf('%+.3f', median(z0_d, 'omitnan')), sprintf('%+.3f', ...
+                mean(z0_d, 'omitnan')), sprintf('%+.3f', min(z0_d, [], 'omitnan')), sprintf('%+.3f', max(z0_d, [], 'omitnan'))};
+            table_data(2, :) = {lang.bca.correction_factors.skew_delta, sprintf('%+.3f', median(a_d, 'omitnan')), sprintf('%+.3f', ...
+                mean(a_d, 'omitnan')), sprintf('%+.3f', min(a_d, [], 'omitnan')), sprintf('%+.3f', max(a_d, [], 'omitnan'))};
+            table_data(3, :) = {lang.bca.correction_factors.bias_rel, sprintf('%+.3f', median(z0_r, 'omitnan')), sprintf('%+.3f', ...
+                mean(z0_r, 'omitnan')), sprintf('%+.3f', min(z0_r, [], 'omitnan')), sprintf('%+.3f', max(z0_r, [], 'omitnan'))};
+            table_data(4, :) = {lang.bca.correction_factors.skew_rel, sprintf('%+.3f', median(a_r, 'omitnan')), sprintf('%+.3f', ...
+                mean(a_r, 'omitnan')), sprintf('%+.3f', min(a_r, [], 'omitnan')), sprintf('%+.3f', max(a_r, [], 'omitnan'))};
 
             % Calculate dynamic column widths based on content.
             col_widths = cellfun(@strlength, header_parts);
@@ -99,7 +99,7 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
 
     try
         % Attempt to open file for writing
-        fileID = fopen(csv_filename, 'w');
+        fileID = fopen(csv_filename, 'w', 'n', 'UTF-8');
         if fileID == -1
             error(lang.errors.file_open_error, csv_filename); 
         end
@@ -108,9 +108,11 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
         header = {'Metric', lang.csv.headers.effect_size, lang.csv.headers.correction_factor, ...
                   lang.csv.headers.median, lang.csv.headers.mean, ...
                   lang.csv.headers.min, lang.csv.headers.max};
-        % Write the header using comma delimiter (matching the numeric rows below) and close file
-        fprintf(fileID, '%s\n', strjoin(header, ','));
+        % Write the quoted header using comma delimiter (matching the numeric rows below) and close file
+        header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header, 'UniformOutput', false);
+        fprintf(fileID, '%s\n', strjoin(header_quoted, ','));
         fclose(fileID);
+        fileID = -1;
         
         % Pre-allocate cell array for string formatting
         num_rows = numel(metric_names) * 4;
@@ -129,19 +131,19 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
             
             % Save rows to cell array with explicit sign formatting
             export_cells(row_idx, :) = {metric_name, 'Cliff''s Delta', lang.bca.correction_factors.bias, ...
-                sprintf('%+.3f', median(z0_d)), sprintf('%+.3f', mean(z0_d)), sprintf('%+.3f', min(z0_d)), sprintf('%+.3f', max(z0_d))};
+                sprintf('%+.3f', median(z0_d, 'omitnan')), sprintf('%+.3f', mean(z0_d, 'omitnan')), sprintf('%+.3f', min(z0_d, [], 'omitnan')), sprintf('%+.3f', max(z0_d, [], 'omitnan'))};
             row_idx = row_idx + 1;
             
             export_cells(row_idx, :) = {metric_name, 'Cliff''s Delta', lang.bca.correction_factors.skew, ...
-                sprintf('%+.3f', median(a_d)), sprintf('%+.3f', mean(a_d)), sprintf('%+.3f', min(a_d)), sprintf('%+.3f', max(a_d))};
+                sprintf('%+.3f', median(a_d, 'omitnan')), sprintf('%+.3f', mean(a_d, 'omitnan')), sprintf('%+.3f', min(a_d, [], 'omitnan')), sprintf('%+.3f', max(a_d, [], 'omitnan'))};
             row_idx = row_idx + 1;
             
             export_cells(row_idx, :) = {metric_name, 'Relative Difference', lang.bca.correction_factors.bias, ...
-                sprintf('%+.3f', median(z0_r)), sprintf('%+.3f', mean(z0_r)), sprintf('%+.3f', min(z0_r)), sprintf('%+.3f', max(z0_r))};
+                sprintf('%+.3f', median(z0_r, 'omitnan')), sprintf('%+.3f', mean(z0_r, 'omitnan')), sprintf('%+.3f', min(z0_r, [], 'omitnan')), sprintf('%+.3f', max(z0_r, [], 'omitnan'))};
             row_idx = row_idx + 1;
             
             export_cells(row_idx, :) = {metric_name, 'Relative Difference', lang.bca.correction_factors.skew, ...
-                sprintf('%+.3f', median(a_r)), sprintf('%+.3f', mean(a_r)), sprintf('%+.3f', min(a_r)), sprintf('%+.3f', max(a_r))};
+                sprintf('%+.3f', median(a_r, 'omitnan')), sprintf('%+.3f', mean(a_r, 'omitnan')), sprintf('%+.3f', min(a_r, [], 'omitnan')), sprintf('%+.3f', max(a_r, [], 'omitnan'))};
             row_idx = row_idx + 1;
         end
         
