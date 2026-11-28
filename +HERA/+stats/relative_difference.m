@@ -19,6 +19,12 @@ function rel_diff = relative_difference(x, y)
 %
 % Author: Lukas von Erdmannsdorff
 
+    % Guard against empty inputs (consistent with cliffs_delta returning NaN)
+    if isempty(x) || isempty(y)
+        rel_diff = NaN;
+        return;
+    end
+
     % Force column vectors if input is a simple row vector
     if isrow(x) && isvector(x), x = x(:); end
     if isrow(y) && isvector(y), y = y(:); end
@@ -34,6 +40,7 @@ function rel_diff = relative_difference(x, y)
     
     % Initialize result
     rel_diff = zeros(size(mx));
+    rel_diff(isnan(mx) | isnan(my)) = NaN;
     
     % Mask for valid (non-zero) denominators
     valid_mask = abs(sum_means) > zero_tol;

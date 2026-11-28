@@ -241,9 +241,9 @@ else
                 
                 % Pre-compute Jackknife + Acceleration.
                 if is_delta_pre
-                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'delta', jack_vec_limit);
+                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'delta', jack_vec_limit, delta_mat_limit);
                 else
-                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'rel', jack_vec_limit);
+                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'rel', jack_vec_limit, delta_mat_limit);
                 end
                  col_a(k_pre) = a_val;
             end
@@ -284,9 +284,9 @@ else
                 
                 % Pre-compute Jackknife + Acceleration (using updated API).
                 if is_delta_pre
-                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'delta', jack_vec_limit);
+                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'delta', jack_vec_limit, delta_mat_limit);
                 else
-                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'rel', jack_vec_limit);
+                   [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'rel', jack_vec_limit, delta_mat_limit);
                 end
                 precalc_a(k_pre, m_pre) = a_val;
             end
@@ -334,6 +334,17 @@ else
                 
                 % Check for NaNs once per pair (checking original data once is enough)
                 has_nans = any(isnan(data_x_orig)) || any(isnan(data_y_orig));
+                if has_nans
+                    % Pairwise pre-filtering before resampling (consistent with Phase 3)
+                    valid_mask = ~isnan(data_x_orig) & ~isnan(data_y_orig);
+                    data_x_boot = data_x_orig(valid_mask);
+                    data_y_boot = data_y_orig(valid_mask);
+                    n_boot = sum(valid_mask);
+                else
+                    data_x_boot = data_x_orig;
+                    data_y_boot = data_y_orig;
+                    n_boot = num_probanden;
+                end
             
                 % Retrieve pre-calculated 'a'
                 a = precalc_a(k, metric_idx);
@@ -342,6 +353,11 @@ else
                 % Access effect size using dynamic index
                 if is_delta, theta_hat = p_d_vals_all(k, actual_metric_idx);
                 else, theta_hat = p_rel_vals_all(k, actual_metric_idx); end
+                
+                if n_boot < 2 || isnan(theta_hat)
+                    stability_all_pairs(k) = NaN;
+                    continue;
+                end
                 
                 ci_widths_trial = zeros(double(int32(round(cfg_ci.n_trials))), 1);
                 
@@ -357,9 +373,9 @@ else
                 % Dynamic batch sizing
                 bytes_per_double = 8;
                 bytes_per_int = 4;
-                bytes_per_sample = (num_probanden * bytes_per_int) + ...      % Bootstrap indices
-                                   (num_probanden * 2 * bytes_per_double) + ... % Temp boot_x/boot_y
-                                   bytes_per_double;                            % boot_stats result
+                bytes_per_sample = (n_boot * bytes_per_int) + ...      % Bootstrap indices
+                                   (n_boot * 2 * bytes_per_double) + ... % Temp boot_x/boot_y
+                                   bytes_per_double;                     % boot_stats result
                 
                 % Use helper to determine batch size
                 [BATCH_SIZE_PAR, num_batches_par] = HERA.run.get_batch_config(config, B_ci_current, bytes_per_sample);
@@ -379,35 +395,17 @@ else
                          end_idx_loc = min(b_loc * BATCH_SIZE_PAR, B_ci_current);
                          current_n_loc = end_idx_loc - start_idx_loc + 1;
                     
-                         % Generate bootstrap indices for this batch [N x Batch]
-                         boot_indices = randi(s_worker, num_probanden, [num_probanden, current_n_loc], 'int32');
+                         % Generate bootstrap indices for this batch [n_boot x Batch]
+                         boot_indices = randi(s_worker, n_boot, [n_boot, current_n_loc], 'int32');
                          
-                         % Direct indexing 
-                         boot_x = data_x_orig(boot_indices);
-                         boot_y = data_y_orig(boot_indices);
+                         % Direct indexing on pairwise-clean data (bit-identical fast path)
+                         boot_x = data_x_boot(boot_indices);
+                         boot_y = data_y_boot(boot_indices);
                          
-                         % --- Robust Handling of Missing Data (NaN) ---
-                         if ~has_nans
-                             % FAST PATH: No NaNs present.
-                             if is_delta
-                                 batch_res = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
-                             else
-                                 batch_res = HERA.stats.relative_difference(boot_x, boot_y);
-                             end
+                         if is_delta
+                             batch_res = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
                          else
-                             % ROBUST PATH: NaNs present.
-                             batch_res = zeros(1, current_n_loc);
-                             for b_sub = 1:current_n_loc
-                                 bx = boot_x(:, b_sub); 
-                                 by = boot_y(:, b_sub);
-                                 valid = ~isnan(bx) & ~isnan(by);
-    
-                                 if is_delta
-                                     batch_res(b_sub) = HERA.stats.cliffs_delta(bx(valid), by(valid), delta_mat_limit);
-                                 else
-                                     batch_res(b_sub) = HERA.stats.relative_difference(bx(valid), by(valid));
-                                 end
-                             end
+                             batch_res = HERA.stats.relative_difference(boot_x, boot_y);
                          end
                          
                          boot_stats(start_idx_loc:end_idx_loc) = batch_res;
@@ -420,18 +418,32 @@ else
                     if ~isfinite(z0), z0 = 0; end 
     
                     % Calculate BCa correction factors (a for acceleration):
-                    % If a1 or a2 evaluate to NaN (e.g., due to division by zero),
-                    % fall back entirely to standard, unadjusted percentile quantiles.
+                    % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite
+                    % values, or inverted quantiles by falling back to standard percentiles.
                     z1 = norminv(alpha_level / 2); z2 = norminv(1 - alpha_level / 2);
-                    a1 = normcdf(z0 + (z0 + z1) / (1 - a * (z0 + z1)));
-                    a2 = normcdf(z0 + (z0 + z2) / (1 - a * (z0 + z2)));
-                    if isnan(a1), a1 = alpha_level / 2; end 
-                    if isnan(a2), a2 = 1 - alpha_level / 2; end
+                    denom1 = 1 - a * (z0 + z1);
+                    denom2 = 1 - a * (z0 + z2);
+                    if denom1 <= 0 || ~isfinite(denom1)
+                        a1 = alpha_level / 2;
+                    else
+                        a1 = normcdf(z0 + (z0 + z1) / denom1);
+                    end
+                    if denom2 <= 0 || ~isfinite(denom2)
+                        a2 = 1 - alpha_level / 2;
+                    else
+                        a2 = normcdf(z0 + (z0 + z2) / denom2);
+                    end
+                    if isnan(a1) || isnan(a2) || a1 > a2
+                        a1 = alpha_level / 2;
+                        a2 = 1 - alpha_level / 2;
+                    end
                     
                     % Read confidence interval from the sorted bootstrap distribution and save the width.
                     sorted_boots = sort(boot_stats);
-                    ci_lower = sorted_boots(max(1, floor(B_ci_current * a1)));
-                    ci_upper = sorted_boots(min(B_ci_current, ceil(B_ci_current * a2)));
+                    idx_lo = min(B_ci_current, max(1, floor(B_ci_current * a1)));
+                    idx_hi = min(B_ci_current, max(1, ceil(B_ci_current * a2)));
+                    ci_lower = sorted_boots(idx_lo);
+                    ci_upper = sorted_boots(idx_hi);
                     ci_widths_trial(t) = ci_upper - ci_lower;
                 end
                 
@@ -544,7 +556,7 @@ else
     h_fig_bca_global = gobjects(0); 
     h_fig_bca_detailed = gobjects(0);
 
-    if isfield(config, 'create_reports') && config.create_reports && ~quiet_mode
+    if isfield(config, 'create_reports') && config.create_reports
         [h_fig_bca_global, h_fig_bca_detailed] = HERA.plot.bca_convergence(...
             B_tested_vector_ci, overall_stability_ci_plotted, stability_matrix_ci(:, :, 1:final_i_ci), ...
             selected_B_ci, config, metric_names, graphics_dir, styles, lang, elbow_indices);
@@ -652,8 +664,8 @@ for metric_idx = 1:num_metrics
                 pair_theta_hat_r(k) = sliced_rel_vals(k);
             elseif pair_n_valid(k) == 2
                 % Fallback for edge case n_valid == 2 (skipped in Section 1).
-                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit);
-                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit);
+                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit, delta_mat_limit);
+                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit, delta_mat_limit);
                 pair_theta_hat_d(k) = sliced_d_vals(k);
                 pair_theta_hat_r(k) = sliced_rel_vals(k);
             end
@@ -680,8 +692,8 @@ for metric_idx = 1:num_metrics
             
             if pair_n_valid(k) >= 2
                 % Pre-compute Jackknife + Acceleration (using updated API).
-                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit);
-                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit);
+                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit, delta_mat_limit);
+                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit, delta_mat_limit);
                 
                 % Store original effect sizes.
                 pair_theta_hat_d(k) = sliced_d_vals(k);
@@ -710,8 +722,8 @@ for metric_idx = 1:num_metrics
             
             if pair_n_valid(k) >= 2
                 % Pre-compute Jackknife + Acceleration (using updated API).
-                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit);
-                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit);
+                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit, delta_mat_limit);
+                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit, delta_mat_limit);
                 
                 % Store original effect sizes.
                 pair_theta_hat_d(k) = sliced_d_vals(k);
@@ -827,15 +839,29 @@ for metric_idx = 1:num_metrics
         z0_d = norminv(sum(boot_d < theta_hat_d) / B_ci);
         if ~isfinite(z0_d), z0_d = 0; end
         
-        a1_d = normcdf(z0_d + (z0_d + z1) / (1 - a_d * (z0_d + z1)));
-        a2_d = normcdf(z0_d + (z0_d + z2) / (1 - a_d * (z0_d + z2)));
+        denom1_d = 1 - a_d * (z0_d + z1);
+        denom2_d = 1 - a_d * (z0_d + z2);
+        if denom1_d <= 0 || ~isfinite(denom1_d)
+            a1_d = alpha_level / 2;
+        else
+            a1_d = normcdf(z0_d + (z0_d + z1) / denom1_d);
+        end
+        if denom2_d <= 0 || ~isfinite(denom2_d)
+            a2_d = 1 - alpha_level / 2;
+        else
+            a2_d = normcdf(z0_d + (z0_d + z2) / denom2_d);
+        end
         
-        % If a1_d or a2_d evaluate to NaN -> Fallback to standard percentiles.
-        if isnan(a1_d), a1_d = alpha_level / 2; end
-        if isnan(a2_d), a2_d = 1 - alpha_level / 2; end
+        % If a1_d/a2_d are NaN or inverted -> Fallback to standard percentiles.
+        if isnan(a1_d) || isnan(a2_d) || a1_d > a2_d
+            a1_d = alpha_level / 2;
+            a2_d = 1 - alpha_level / 2;
+        end
         
         sorted_d = sort(boot_d);
-        temp_ci_d(k, :) = [sorted_d(max(1, floor(B_ci * a1_d))), sorted_d(min(B_ci, ceil(B_ci * a2_d)))];
+        idx_lo_d = min(B_ci, max(1, floor(B_ci * a1_d)));
+        idx_hi_d = min(B_ci, max(1, ceil(B_ci * a2_d)));
+        temp_ci_d(k, :) = [sorted_d(idx_lo_d), sorted_d(idx_hi_d)];
         temp_z0_d(k) = z0_d;
         temp_a_d(k) = a_d;
         
@@ -844,14 +870,28 @@ for metric_idx = 1:num_metrics
         z0_r = norminv(sum(boot_r < theta_hat_r) / B_ci);
         if ~isfinite(z0_r), z0_r = 0; end
         
-        a1_r = normcdf(z0_r + (z0_r + z1) / (1 - a_r * (z0_r + z1)));
-        a2_r = normcdf(z0_r + (z0_r + z2) / (1 - a_r * (z0_r + z2)));
+        denom1_r = 1 - a_r * (z0_r + z1);
+        denom2_r = 1 - a_r * (z0_r + z2);
+        if denom1_r <= 0 || ~isfinite(denom1_r)
+            a1_r = alpha_level / 2;
+        else
+            a1_r = normcdf(z0_r + (z0_r + z1) / denom1_r);
+        end
+        if denom2_r <= 0 || ~isfinite(denom2_r)
+            a2_r = 1 - alpha_level / 2;
+        else
+            a2_r = normcdf(z0_r + (z0_r + z2) / denom2_r);
+        end
         
-        % If a1_r or a2_r evaluate to NaN -> Fallback to standard percentiles.
-        if isnan(a1_r), a1_r = alpha_level / 2; end
-        if isnan(a2_r), a2_r = 1 - alpha_level / 2; end
+        % If a1_r/a2_r are NaN or inverted -> Fallback to standard percentiles.
+        if isnan(a1_r) || isnan(a2_r) || a1_r > a2_r
+            a1_r = alpha_level / 2;
+            a2_r = 1 - alpha_level / 2;
+        end
         sorted_r = sort(boot_r);
-        temp_ci_r(k, :) = [sorted_r(max(1, floor(B_ci * a1_r))), sorted_r(min(B_ci, ceil(B_ci * a2_r)))];
+        idx_lo_r = min(B_ci, max(1, floor(B_ci * a1_r)));
+        idx_hi_r = min(B_ci, max(1, ceil(B_ci * a2_r)));
+        temp_ci_r(k, :) = [sorted_r(idx_lo_r), sorted_r(idx_hi_r)];
         temp_z0_r(k) = z0_r;
         temp_a_r(k) = a_r;
     end
@@ -876,7 +916,7 @@ h_fig_hist_z0 = gobjects(0);
 h_fig_hist_a = gobjects(0); 
 h_fig_hist_widths = gobjects(0);
 
-if isfield(config, 'create_reports') && config.create_reports && ~quiet_mode
+if isfield(config, 'create_reports') && config.create_reports
     [h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths] = HERA.plot.bca_distributions(...
         z0_d_all, a_d_all, z0_r_all, a_r_all, ci_d_all, ci_r_all, metric_names, styles, lang, graphics_dir, ts, B_ci);
 end

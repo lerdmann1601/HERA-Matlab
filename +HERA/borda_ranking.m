@@ -46,7 +46,11 @@ end
     max_possible_points = (num_datasets - 1) * num_perms;
     
     % Calculate the final "consensus score" as a percentage
-    borda_score = (total_points / max_possible_points) * 100;
+    if max_possible_points == 0
+        borda_score = repmat(100, num_datasets, 1);
+    else
+        borda_score = (total_points / max_possible_points) * 100;
+    end
     
     % Final ranking based on the score
     [~, sorted_indices] = sort(borda_score, 'descend');

@@ -200,7 +200,7 @@ for metric_idx = 1:num_metrics
                         swap_count = swap_count + 1;
                         pairwise_swaps(swap_count, :) = [i, j, sorted_p(k), d_val, r_val];
                     end
-                else % d_val < 0 means j is better than i.
+                elseif d_val < 0 % d_val < 0 means j is better than i (d_val == 0 is neutral).
                     sig_matrix(j, i) = true;
                     if nargout >= 6
                         swap_count = swap_count + 1;
@@ -330,7 +330,7 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
         end
     end
     
-    if iteration_count >= max_iterations
+    if changed && iteration_count >= max_iterations
         % Cycle Detection:
         % If the sorting loop does not converge (cycle), revert to the stable ranking 
         % from the previous stage to ensure determinism.
@@ -448,7 +448,7 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
         end
     end
     
-    if iteration_count >= max_iterations
+    if changed && iteration_count >= max_iterations
         % Cycle Detection:
         % If the sorting loop does not converge (cycle), revert to the stable ranking 
         % from the previous stage to ensure determinism.

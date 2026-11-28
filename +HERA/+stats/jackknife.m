@@ -1,8 +1,8 @@
-function [vals, a] = jackknife(x, y, metric_type, vec_limit)
+function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
 % JACKKNIFE - Calculates Jackknife statistics for Cliff's Delta or Relative Difference.
 %
 % Syntax:
-%   [vals, a] = HERA.stats.jackknife(x, y, metric_type, [vec_limit])
+%   [vals, a] = HERA.stats.jackknife(x, y, metric_type, [vec_limit], [delta_mat_limit])
 %
 % Description:
 %   Computes the Jackknife (leave-one-out) statistics for a given metric.
@@ -70,16 +70,20 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit)
     if nargin < 4 || isempty(vec_limit)
         vec_limit = 150;
     end
+    if nargin < 5 || isempty(delta_mat_limit)
+        delta_mat_limit = [];
+    end
     MAX_VECTORIZED_SAMPLE_SIZE = vec_limit;
     
     % Check for NaN presence in source data
     has_nans = any(isnan(x)) || any(isnan(y));
     
-    if N > MAX_VECTORIZED_SAMPLE_SIZE || has_nans
+    if N > MAX_VECTORIZED_SAMPLE_SIZE || has_nans || N <= 2
         %% Method A: Original Loop-Based Approach (O(N^2) - O(N^3))
         % Preferred for:
         % 1. Large samples (N > 150): Avoids O(N^3) memory allocation of matrix method.
         % 2. Data with NaNs: Pairwise exclusion requires variable sample sizes per iteration.
+        % 3. Edge case N <= 2: Prevents (1 x 2) row-vector collapse in vectorized effect-size calls.
         
         for n = 1:N
             % Leave-one-out indexing
@@ -103,7 +107,11 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit)
             % Check if sufficient data remains
             if ~isempty(jx_valid)
                 if is_delta
-                    vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid);
+                    if isempty(delta_mat_limit)
+                        vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid);
+                    else
+                        vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid, delta_mat_limit);
+                    end
                 else
                     vals(n) = HERA.stats.relative_difference(jx_valid, jy_valid);
                 end
@@ -132,7 +140,11 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit)
         % Call effect size function with matrix inputs (vectorized mode)
         % The function handles N x B matrices and returns 1 x N output.
         if is_delta
-            vals = HERA.stats.cliffs_delta(x_loo, y_loo);
+            if isempty(delta_mat_limit)
+                vals = HERA.stats.cliffs_delta(x_loo, y_loo);
+            else
+                vals = HERA.stats.cliffs_delta(x_loo, y_loo, delta_mat_limit);
+            end
         else
             vals = HERA.stats.relative_difference(x_loo, y_loo);
         end

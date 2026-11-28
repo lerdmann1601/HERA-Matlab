@@ -49,6 +49,11 @@ end
     num_pairs = size(pair_idx_all, 1);
     power_matrices = cell(1, num_metrics);
     quiet_mode = isfield(config, 'quiet_mode') && config.quiet_mode;
+    if isfield(config, 'system') && isfield(config.system, 'delta_mat_limit') && ~isempty(config.system.delta_mat_limit)
+        delta_mat_limit = config.system.delta_mat_limit;
+    else
+        delta_mat_limit = 30000;
+    end
     
     if ~quiet_mode
         fprintf(['  ' lang.power.bootstrap_info '\n'], num_simulations);
@@ -105,7 +110,7 @@ end
                     current_p_values(k) = signrank(boot_x, boot_y);
                     
                     % Effect Sizes
-                    current_d_vals(k) = HERA.stats.cliffs_delta(boot_x, boot_y);
+                    current_d_vals(k) = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
                     current_r_vals(k) = HERA.stats.relative_difference(boot_x, boot_y);
                 else
                     current_p_values(k) = 1.0; % No significance if no data

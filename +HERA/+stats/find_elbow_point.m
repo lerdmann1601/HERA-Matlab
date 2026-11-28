@@ -61,7 +61,30 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
 
     %% 2. Vectorized Normalization (Min-Max Scaling)
     % We normalize columns independently to [0, 1] range to make distance geometric.
-    
+    % Guard against Inf / NaN values (e.g., degenerate stability curves where med == 0 && iqr > 0)
+    % without altering finite curves.
+    all_nonfinite = false(1, size(Y, 2));
+    if any(~isfinite(Y), 'all')
+        for c = 1:size(Y, 2)
+            col = Y(:, c);
+            if any(~isfinite(col))
+                fin_mask = isfinite(col);
+                if ~any(fin_mask)
+                    all_nonfinite(c) = true;
+                    Y(:, c) = 0;
+                else
+                    max_fin = max(col(fin_mask));
+                    min_fin = min(col(fin_mask));
+                    span_fin = max(1, max_fin - min_fin);
+                    col(isinf(col) & col > 0) = max_fin + span_fin;
+                    col(isinf(col) & col < 0) = min_fin - span_fin;
+                    col(isnan(col)) = max_fin + span_fin;
+                    Y(:, c) = col;
+                end
+            end
+        end
+    end
+
     min_vals = min(Y, [], 1);
     max_vals = max(Y, [], 1);
     ranges   = max_vals - min_vals;
@@ -115,6 +138,8 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
     
     % Correction for flat lines: If curve was flat, force index 1
     elbow_indices(is_flat) = 1;
+    % Conservative fallback for completely non-finite curves: select maximum B
+    elbow_indices(all_nonfinite) = size(Y, 1);
     
     % Determine the conservative global B (Maximum of all elbows)
     % We wait until the SLOWEST metric has stabilized.

@@ -57,8 +57,9 @@ function [is_converged, stats] = check_convergence(stability_history, config)
         window = cfg.smoothing_window;
         streak_needed = cfg.convergence_streak_needed;
         
-        % Only proceed if enough data points exist (Warmup + Window)
-        if n >= warmup + window
+        % Only proceed if enough data points exist (at least 2 points and Warmup + Window)
+        min_check_idx = max(2, warmup + window);
+        if n >= min_check_idx
             
         
             %% Robust Convergence Logic (Vectorized Trailing Window)
@@ -84,7 +85,7 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             % We need at least 'streak_needed' comparisons.
             % e.g. if streak=3, we need pairs: (n, n-1), (n-1, n-2), (n-2, n-3).
             
-            check_indices = n : -1 : max(warmup + window, n - streak_needed + 1);
+            check_indices = n : -1 : max(min_check_idx, n - streak_needed + 1);
             
             if isempty(check_indices)
                 stats.streak = 0;
@@ -96,7 +97,7 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             prev_vals = smoothed_full(check_indices - 1);
             
             % 3. Calculate Relative Improvements (Vectorized)
-            %    Handle zeros and infinities element-wise.
+            %    Handle zeros, NaNs, and infinities element-wise.
             
             % Pre-allocate
             rel_imps = zeros(size(curr_vals));
@@ -114,6 +115,7 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             rel_imps(prev_vals == 0 & curr_vals == 0) = 0;
             rel_imps(prev_vals == 0 & curr_vals ~= 0) = -1.0; % High change
             rel_imps(isinf(curr_vals) | isinf(prev_vals)) = 1.0; % Infinite -> unstable
+            rel_imps(isnan(curr_vals) | isnan(prev_vals)) = 1.0; % Missing data -> unstable (matches simple mode)
             
             % 4. Check Tolerance
             is_stable = abs(rel_imps) < cfg.convergence_tolerance;
@@ -176,21 +178,17 @@ function rel_imp = calculate_relative_improvement(prev, curr)
         % If data is missing, assume unstable/high change (100%) to force continuation
         rel_imp = 1.0;
     elseif isinf(curr)
-        % If current became infinite (instability), return -1.0 (worsened)
+        % If current is infinite (including Inf -> Inf), treat as unstable (worsened)
         rel_imp = -1.0;
+    elseif isinf(prev)
+        % From infinite to finite is 100% improvement
+        rel_imp = 1.0;
     elseif prev == 0
         % Prevent division by zero
         if curr == 0
             rel_imp = 0; % No change
         else
             rel_imp = -1.0; % From zero to non-zero is technically infinite worsening
-        end
-    elseif isinf(prev)
-        % From infinite to something else?
-        if isinf(curr)
-            rel_imp = 0; % Still infinite, no change
-        else
-            rel_imp = 1.0; % From infinite to finite is 100% improvement
         end
     else
         % Standard relative improvement calculation: (Old - New) / Old
