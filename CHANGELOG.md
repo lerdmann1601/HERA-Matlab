@@ -4,8 +4,29 @@ All notable changes to this project will be documented in this file.
 
 > [!WARNING]
 > For the time being, only the latest version is actively supported.
-> Previous versions (including all versions prior to 1.4.10) are considered legacy.
+> Previous versions (including all versions prior to 1.4.11) are considered legacy.
 > Corresponding GitHub releases may have been removed, but the code remains accessible via Git tags for reproducibility.
+
+---
+
+## [1.4.11] - 2026-11-28
+
+### Added
+
+* **Expanded MATLAB & Python Unit Test Suites:** Added dedicated Python interface unit tests (`tests/python/test_python_interface.py`) covering PyPI packaging, type stubs, wrapper marshaling, and runtime discovery, and expanded MATLAB tests in `StatsTests.m`, `SystemTests.m`, and `UnitTests.m` for statistical edge cases, data validation, and CLI/config handling.
+* **PEP 561 Typing & Ergonomics:** Added `py.typed` marker (`deploy/python_assets/py.typed`), Python context manager support (`__enter__`/`__exit__`) in `runtime_wrapper.py`, and the `HERA_NO_UPDATE_CHECK` opt-out environment variable in `+HERA/+start/check_updates.m`.
+
+### Changed
+
+* **Semantic Update Check & Deployed Version Handling:** Upgraded `+HERA/+start/check_updates.m` to semantic version comparison (only notifying when a newer release exists) and updated `+HERA/get_version.m` so deployed standalone/Python builds use the embedded version directly without invoking Git in the user's working directory.
+* **Python Wrapper, Runtime Installer & Benchmark Workflow:** Hardened `runtime_wrapper.py` conversion for homogeneous numeric sequences and nullable Pandas dtypes while preserving cell-array config keys, refined `install_runtime.py` runtime lookup across platforms, and updated `data/utils/run_workflow.py` to reuse a single MCR handle across iterations with explicit opt-in (`HERA_AUTO_INSTALL=1`) for package auto-installation.
+
+### Fixed
+
+* **Statistical & Convergence Edge Cases:** Hardened BCa confidence intervals (`calculate_bca_ci.m`) with pairwise NaN pre-filtering and safe percentile fallbacks on pole crossings or inverted quantiles, and guarded `check_convergence.m`, `find_elbow_point.m`, `jackknife.m`, `relative_difference.m`, `borda_ranking.m`, `calculate_ranking.m`, `calculate_thresholds.m`, and `power_analysis.m` against `NaN`/`Inf`, empty inputs, and small-sample (`N <= 2`) edge cases.
+* **Data Validation, Config Preservation & Export Parity:** Improved mixed-type cell parsing, subject ID consistency validation, and string-scalar path handling in `load_data.m`, preserved user configurations across CLI/batch entry points (`start_ranking.m`, `run_ranking.m`, `ConfigValidator.m`, `setup_environment.m`, `setup_HERA.m`), and aligned CSV/JSON/log export parity across `+HERA/+output/`.
+* **Plot Crashes, Borda Scaling & Theme Ordering:** Fixed Borda consensus bubble axis scaling (`borda_consensus.m`), ordered theme- and colorblind-aware styles (including an Okabe-Ito Sankey palette) after color overrides in `design.m`, guarded against invalid/empty figure handles and degenerate distributions across `+HERA/+plot/` and `generate_plots.m`, and stabilized quiet report generation.
+* **CI/CD Packaging, Docs Admonitions & Simulation Suite:** Fixed `MLM_LICENSE_TOKEN` and `MATLAB_Compiler_SDK` workflow dependencies (`build_release.yml`), `prepare_pypi.py` packaging assets, `run_HERA_Runtime.sh` regex patching in `deploy/build_HERA_matlab.m`, and MkDocs admonition indentation (`deploy_docs.yml`); corrected `simulation/engine.py` repository root resolution, `reporting.py` cohort stratification (regenerating benchmark summary CSVs), Efron's Dice data, and strict cycle assertions in `+HERA/+test/+cases/` and `+HERA/+analysis/+convergence/simulate.m`.
 
 ---
 
@@ -243,6 +264,7 @@ All notable changes to this project will be documented in this file.
 
 * **Initial Release of the HERA MATLAB Runtime for MacOS.**
 
+[1.4.11]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.10...v1.4.11
 [1.4.10]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.9...v1.4.10
 [1.4.9]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.8...v1.4.9
 [1.4.8]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.7...v1.4.8
