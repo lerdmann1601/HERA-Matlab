@@ -428,7 +428,10 @@ while true
                         % Wrap the userInput struct in another struct to match the loading format.
                         % Remove internal system heuristics and redundant config struct before saving
                         userInputToSave = userInput;
-                        heuristic_fields = {'target_memory', 'min_batch_size', 'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
+                        % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
+                        heuristic_fields = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
+                                            'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
+                                            'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
                         if isfield(userInputToSave, 'system')
                             for hf = heuristic_fields
                                 if isfield(userInputToSave.system, hf{1})

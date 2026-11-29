@@ -5,7 +5,10 @@ function power_results = power_analysis(all_data, config, thresholds, num_proban
 %   power_results = power_analysis(all_data, config, thresholds, num_probanden, num_simulations, pair_idx_all, s, lang)
 %
 % Description:
-%   This function estimates the statistical power for each pairwise comparison to detect a "win" (significant p-value AND exceeding the effect size thresholds).
+%   This function estimates the two-sided empirical statistical power for each pairwise
+%   comparison to detect a "win" (Holm-Bonferroni significant two-sided Wilcoxon test
+%   AND exceeding both effect size thresholds). The resulting symmetric pair power is
+%   paired with the observed win/loss direction in downstream tables and matrices.
 %
 % Workflow (per metric):
 %   1.  Bootstrap Simulation Loop (Parallelized):
@@ -64,6 +67,7 @@ end
         error('HERA:PowerAnalysis:InvalidSimulations', 'Number of simulations is Empty, NaN or Inf. Please check configuration.');
     end % Should be a theoretical Problem therefore not in en.json...
     num_simulations = double(int32(round(num_simulations)));
+    parfor_limit = HERA.run.get_parfor_limit(config);
 
     for m = 1:num_metrics
         % Initialize win counters for all unique pairwise comparisons k = (i,j)
@@ -74,9 +78,9 @@ end
         d_thr = thresholds.d_thresh(m);
         r_thr = thresholds.rel_thresh(m);
         
-        % Parallelize the Simulations.
+        % Parallelize the Simulations (respecting config.num_workers).
         % This is necessary because Holm-Bonferroni requires all pairs to be calculated together.
-        parfor sim = 1:num_simulations
+        parfor (sim = 1:num_simulations, parfor_limit)
             s_worker = s; % Worker-specific stream for reproducibility
             % Each simulation draws from its own independent substream within a metric; across metrics,
             % reusing Substream = sim implements Common Random Numbers (paired bootstrap resampling).

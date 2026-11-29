@@ -86,8 +86,8 @@ function [userInput, setupData] = setup_environment(userInput)
         if has_mem && ~isempty(manual_mem) && ~is_auto
              fprintf([lang.run_ranking.ram_manual '\n'], manual_mem);
         else
-            % Auto calculation
-            [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory();
+            % Auto calculation (respects custom mem_per_gb_ram / min_target_memory if configured)
+            [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory(userInput);
             userInput.system.target_memory = calc_mem;
             
             if isnan(ram_gb)
@@ -100,7 +100,7 @@ function [userInput, setupData] = setup_environment(userInput)
         end
     else
          % Should not happen if defaults are loaded correctly, but safe fallback
-         [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory();
+         [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory(userInput);
          userInput.system.target_memory = calc_mem;
          if isnan(ram_gb)
              fprintf([lang.run_ranking.ram_fallback '\n'], ram_status, calc_mem);
@@ -238,7 +238,10 @@ function [userInput, setupData] = setup_environment(userInput)
     config_path = fullfile(output_dir, "configuration.json"); 
     try
         userInputToSave = userInput;
-        heuristic_fields = {'target_memory', 'min_batch_size', 'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
+        % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
+        heuristic_fields = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
+                            'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
+                            'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
         
         % Clean root system struct
         if isfield(userInputToSave, 'system')
@@ -354,17 +357,24 @@ function [userInput, setupData] = setup_environment(userInput)
     
     %% 3. Reproducibility Setup
     orig_stream = RandStream.getGlobalStream();
-    s = []; % Initialize the random stream variable.
+    % Create four independent substream-capable streams (Thresholds, BCa, Ranking, Power)
+    % to guarantee stage isolation without cross-stage substream collisions.
     if userInput.reproducible
         % Use a fixed seed for reproducible results.
-        s = RandStream('mlfg6331_64', 'Seed', userInput.seed);
+        streams_cell = RandStream.create('mlfg6331_64', 'NumStreams', 4, 'Seed', userInput.seed, 'CellOutput', true);
         fprintf(['\n' lang.run_ranking.rng_reproducible '\n'], userInput.seed);
     else
         % Use a shuffled seed for non-deterministic results.
-        s = RandStream('mlfg6331_64', 'Seed', 'shuffle');
+        streams_cell = RandStream.create('mlfg6331_64', 'NumStreams', 4, 'Seed', 'shuffle', 'CellOutput', true);
         fprintf(['\n' lang.run_ranking.rng_shuffle '\n']);
     end
-    RandStream.setGlobalStream(s); % Set the configured stream as the global default.
+    s = streams_cell{1};
+    stage_streams = struct( ...
+        'thresholds', streams_cell{1}, ...
+        'bca',        streams_cell{2}, ...
+        'ranks',      streams_cell{3}, ...
+        'power',      streams_cell{4});
+    RandStream.setGlobalStream(s); % Set the primary stream as the global default.
 
     %% 4. Parallel Processing Initialization
     % Determine intended number of workers
@@ -440,6 +450,7 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.lang = lang;
     setupData.config = config;
     setupData.s = s;
+    setupData.stage_streams = stage_streams;
     setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
     setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions

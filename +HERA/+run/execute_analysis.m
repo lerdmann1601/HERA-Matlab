@@ -35,6 +35,16 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
     csv_dir = setupData.csv_dir;
     s = setupData.s;
     base_name = setupData.base_name;
+
+    % Resolve independent per-stage RNG streams (fallback to single stream for custom callers)
+    if isfield(setupData, 'stage_streams') && isstruct(setupData.stage_streams)
+        s_thr   = setupData.stage_streams.thresholds;
+        s_bca   = setupData.stage_streams.bca;
+        s_rank  = setupData.stage_streams.ranks;
+        s_power = setupData.stage_streams.power;
+    else
+        s_thr = s; s_bca = s; s_rank = s; s_power = s;
+    end
     
     metric_names = config.metric_names;
 
@@ -43,14 +53,14 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
     fprintf(['\n' lang.run_ranking.calc_thresholds '\n']);
     [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_vals_all, pair_idx_all, selected_B, stability_data_thr, ...
         h_fig_thr_global, h_fig_thr_detailed, h_fig_hist_thr, h_fig_hist_raw] = ...
-         calculate_thresholds(all_data, num_probanden, config, graphics_dir, config.manual_B_thr, s, styles, lang);
+         calculate_thresholds(all_data, num_probanden, config, graphics_dir, config.manual_B_thr, s_thr, styles, lang);
 
     % Calculate the Bias-Corrected and accelerated (BCa) confidence intervals.
     fprintf(['\n' lang.run_ranking.calc_bca '\n']);
     [selected_B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stability_data_ci, h_fig_bca_global, h_fig_bca_detailed, ...
         h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths] = ...
         calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, ...
-            num_probanden, config, metric_names, graphics_dir, csv_dir, config.manual_B_ci, s, styles, lang, base_name);
+            num_probanden, config, metric_names, graphics_dir, csv_dir, config.manual_B_ci, s_bca, styles, lang, base_name);
 
     % Bundle results into structs for clean passing to other functions.
     effect_sizes = struct('d_vals_all', d_vals_all, 'rel_vals_all', rel_vals_all);
@@ -121,13 +131,13 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
     fprintf(['\n' lang.run_ranking.bootstrap_ranks '\n']);
     [final_bootstrap_ranks, selected_B_rank, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank] = ...
         bootstrap_ranking(all_data, thresholds, config, dataset_names, final_rank, pair_idx_all, num_probanden, graphics_dir, csv_dir,...
-        config.manual_B_rank, s, styles, lang, base_name);
+        config.manual_B_rank, s_rank, styles, lang, base_name);
 
     %% 10. Power Analysis
     % If enabled, perform a post-hoc, non-parametric power analysis.
     if userInput.run_power_analysis
         fprintf(['\n' lang.run_ranking.calc_power '\n']);
-        power_results = power_analysis(all_data, config, thresholds, num_probanden, userInput.power_simulations, pair_idx_all, s, lang);
+        power_results = power_analysis(all_data, config, thresholds, num_probanden, userInput.power_simulations, pair_idx_all, s_power, lang);
     else
         power_results = []; % Set to empty if not performed.
     end

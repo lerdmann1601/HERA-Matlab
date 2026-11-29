@@ -118,10 +118,6 @@ for i = 1:(num_datasets - 1)
 end
 
 %% 2. SEM-based minimum threshold as a lower bound
-% Determines the t-distribution value for the given confidence level.
-degrees_of_freedom = max(1, num_probanden - 1);
-multiplier = tinv(1 - alpha_level / 2, degrees_of_freedom); % t-value for the confidence interval.
-
 % Calculates a dynamic, minimum relative threshold based on the standard error of the mean (SEM).
 min_rel_dynamic = zeros(1, num_metrics); 
 for metric_idx = 1:num_metrics 
@@ -131,6 +127,16 @@ for metric_idx = 1:num_metrics
     % Important: The sample size (n) must be determined individually for each column.
     n_per_dataset = sum(~isnan(data_matrix), 1); 
     sems = std(data_matrix, 0, 1, 'omitnan') ./ sqrt(n_per_dataset);
+    
+    % Determines effective degrees of freedom from the median valid sample size (consistent with median SEM).
+    % On complete data, median_valid_n == num_probanden (identical to num_probanden - 1).
+    valid_counts = n_per_dataset(n_per_dataset > 0);
+    if isempty(valid_counts)
+        degrees_of_freedom = max(1, num_probanden - 1);
+    else
+        degrees_of_freedom = max(1, round(median(valid_counts)) - 1);
+    end
+    multiplier = tinv(1 - alpha_level / 2, degrees_of_freedom); % t-value for the confidence interval.
     
     % Uses the median of the SEMs for robustness and ignores NaN values.
     median_sem = median(sems, 'omitnan'); 
@@ -241,17 +247,7 @@ else
         
         % --- Parallel Worker Limit ---
         % Limits the number of workers if config.num_workers is set, otherwise utilizes the full pool.
-        pool = gcp('nocreate');
-        current_pool_size = Inf;
-        if ~isempty(pool), try, current_pool_size = pool.NumWorkers; catch, end; end
-
-        if isfield(config, 'num_workers') && isnumeric(config.num_workers) && config.num_workers > 0
-            parfor_limit = min(current_pool_size, config.num_workers);
-        else
-            parfor_limit = current_pool_size;
-        end
-        % Ensure parfor_limit is finite (fallback to large number to allow parallel pool)
-        if isinf(parfor_limit), parfor_limit = 500; end
+        parfor_limit = HERA.run.get_parfor_limit(config);
         
         % Data Preparation for all effect types (minimizing broadcast overhead)
         % vals_cell and n_vals_vec are already prepared above.
@@ -290,13 +286,13 @@ else
             % --- Inner Parallel Loop (Trials) ---
             % Parallelizes the bootstrap trials to ensure maximum core utilization.
             n_trials_int = double(int32(round(cfg_thr.n_trials)));
-            parfor_limit = double(int32(round(parfor_limit)));
+            trial_stride = max(1000, n_trials_int + 10);
             thr_trials = zeros(n_trials_int, 1);
             
             parfor (t = 1:n_trials_int, parfor_limit)
                 % RNG: Deterministic substream based on EffectType and Trial index.
                 s_worker = s;
-                s_worker.Substream = (m - 1) * 1000 + t;
+                s_worker.Substream = (m - 1) * trial_stride + t;
                 
                 % Initialize accumulation vector
                 bootstat = zeros(1, B_current);
@@ -454,8 +450,27 @@ d_thresh = zeros(1, num_metrics);
 rel_thresh = zeros(1, num_metrics); 
 all_bootstat_d = cell(1, num_metrics); 
 all_bootstat_rel = cell(1, num_metrics);
+parfor_limit_final = HERA.run.get_parfor_limit(config);
+
+% Determine base offset and disjoint substream strides (independent of num_batches / hardware)
+if isfield(config, 'bootstrap_seed_offset') && ~isempty(config.bootstrap_seed_offset)
+    base_offset = double(config.bootstrap_seed_offset);
+else
+    base_offset = 1000;
+end
+n_trials_thr = 25;
+if isfield(config, 'bootstrap_thresholds') && isfield(config.bootstrap_thresholds, 'n_trials') ...
+        && ~isempty(config.bootstrap_thresholds.n_trials)
+    n_trials_thr = double(config.bootstrap_thresholds.n_trials);
+end
+phase1_span = 2 * num_metrics * max(1000, round(n_trials_thr) + 10);
+chunk_stride = 100000;
 
 for metric_idx = 1:num_metrics
+    % Substream base offsets for this metric (fixed across all batch sizes and machines)
+    offset_d = base_offset + phase1_span + (metric_idx - 1) * 2 * chunk_stride;
+    offset_rel = offset_d + chunk_stride;
+
     % --- Cliff's Delta ---
     d_vals_metric_raw = d_vals_all(:, metric_idx);
     d_vals_metric_abs = abs(d_vals_metric_raw(~isnan(d_vals_metric_raw)));
@@ -468,34 +483,21 @@ for metric_idx = 1:num_metrics
         bytes_per_int = 4;
         bytes_per_sample = (n_data_d * bytes_per_int) + ...    % Bootstrap indices
                            (n_data_d * bytes_per_double) + ... % Temp data matrix
-                           bytes_per_double;                 % Median result
+                           bytes_per_double;                   % Median result
         
-        % Use helper to determine batch size (Final Phase)
-        [BATCH_SIZE, num_batches] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample);
+        % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase)
+        [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample);
         
-        % Determine base offset from config or fallback to 1000
-        if isfield(config, 'bootstrap_seed_offset') && ~isempty(config.bootstrap_seed_offset)
-            base_offset = config.bootstrap_seed_offset;
-        else
-            base_offset = 1000;
-        end
-        
-        % Substream offset for this metric.
-        offset_d = base_offset + (metric_idx - 1) * 2 * (num_batches + 10);
-        
-        % Parallel bootstrap computation.
+        % Parallel bootstrap computation with hardware-independent chunked RNG.
         results_cell_d = cell(1, num_batches);
         
-        parfor b = 1:num_batches
-            s_par = s;
-            s_par.Substream = offset_d + b;
-            
+        parfor (b = 1:num_batches, parfor_limit_final)
             start_idx = (b - 1) * BATCH_SIZE + 1;
             end_idx = min(b * BATCH_SIZE, selected_B);
             current_n = end_idx - start_idx + 1;
             
-            % Generate indices.
-            indices = randi(s_par, n_data_d, [n_data_d, current_n], 'int32');
+            % Generate bit-identical chunked indices independent of BATCH_SIZE / num_workers.
+            indices = HERA.run.draw_chunked_indices(s, offset_d, n_data_d, start_idx, current_n, rng_chunk_size);
             
             % Compute bootstrap statistic.
             results_cell_d{b} = median(d_vals_metric_abs(indices), 1);
@@ -521,27 +523,21 @@ for metric_idx = 1:num_metrics
         bytes_per_int = 4;
         bytes_per_sample = (n_data_rel * bytes_per_int) + ...    % Bootstrap indices
                            (n_data_rel * bytes_per_double) + ... % Temp data matrix
-                           bytes_per_double;                   % Median result
+                           bytes_per_double;                     % Median result
         
-        % Use helper to determine batch size (Final Phase)
-        [BATCH_SIZE, num_batches] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample);
+        % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase)
+        [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample);
         
-        % Substream offset (shifted from Delta).
-        offset_rel = offset_d + (num_batches + 10);
-        
-        % Parallel bootstrap computation.
+        % Parallel bootstrap computation with hardware-independent chunked RNG.
         results_cell_rel = cell(1, num_batches);
         
-        parfor b = 1:num_batches
-            s_par = s;
-            s_par.Substream = offset_rel + b;
-            
+        parfor (b = 1:num_batches, parfor_limit_final)
             start_idx = (b - 1) * BATCH_SIZE + 1;
             end_idx = min(b * BATCH_SIZE, selected_B);
             current_n = end_idx - start_idx + 1;
             
-            % Generate indices.
-            indices = randi(s_par, n_data_rel, [n_data_rel, current_n], 'int32');
+            % Generate bit-identical chunked indices independent of BATCH_SIZE / num_workers.
+            indices = HERA.run.draw_chunked_indices(s, offset_rel, n_data_rel, start_idx, current_n, rng_chunk_size);
             
             % Compute bootstrap statistic.
             results_cell_rel{b} = median(rel_vals_metric(indices), 1);

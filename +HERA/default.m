@@ -47,16 +47,22 @@ defaults.power_simulations = 10000;
 defaults.min_data_completeness = 0.80;
 
 %% System Configuration
-% Target memory per chunk/batch (MB). Only used if passed to HERA by config.
+% Target memory per batch slot (MB). Empty = automatic detection via HERA.run.get_target_memory.
 defaults.system.target_memory = [];
+defaults.system.mem_per_gb_ram = 25;               % Heuristic factor (MB per GB detected RAM)
+defaults.system.min_target_memory = 200;           % Safety floor for automatic target memory (MB)
 
-% Performance Heuristics (Hardware dependent)
-% These values control the hybrid algorithm switching (Serial vs. Vectorized vs. Parallel)
-% defined in HERA.calculate_bca_ci, HERA.stats.jackknife and HERA.stats.cliffs_delta.
-defaults.system.jack_parfor_thr = 300;     % Min N to trigger parallel execution
-defaults.system.jack_vec_limit = 150;      % Max N for vectorized Jackknife
-defaults.system.delta_mat_limit = 30000;   % Max N*M product for matrix Cliff's Delta
-defaults.system.min_batch_size = 100;      % Min batch size for parfor
+% Performance & Batching Heuristics (Hardware dependent / customizable)
+% These values control hybrid algorithm switching (Serial vs. Vectorized vs. Parallel)
+% and hardware-independent chunked RNG across HERA.calculate_thresholds, HERA.calculate_bca_ci,
+% HERA.bootstrap_ranking, HERA.stats.jackknife, and HERA.stats.cliffs_delta.
+defaults.system.jack_parfor_thr = 300;             % Min N to trigger parallel execution
+defaults.system.jack_vec_limit = 150;              % Max N for vectorized Jackknife
+defaults.system.delta_mat_limit = 30000;           % Max N*M product for matrix Cliff's Delta
+defaults.system.min_batch_size = 100;              % Preferred minimum batch size for parfor efficiency
+defaults.system.max_batch_size = 50000;            % Upper cap on batch size to limit worker memory/overhead
+defaults.system.rng_chunk_size = 50;               % Fixed logical RNG chunk size for hardware-independent reproducibility
+defaults.system.respect_ram_over_min_batch = true; % Allow batch_size < min_batch_size if RAM budget requires it
 
 %% Bootstrap Configuration
 % Base random seed offset for all bootstrap operations.

@@ -93,7 +93,10 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     end
     if isfield(tmp_config, 'system')
          sys = tmp_config.system;
-         fields_to_remove = {'target_memory', 'min_batch_size', 'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
+         % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
+         fields_to_remove = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
+                             'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
+                             'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
          for f = fields_to_remove
              if isfield(sys, f{1}), sys = rmfield(sys, f{1}); end
          end
