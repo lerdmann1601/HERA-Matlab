@@ -45,11 +45,13 @@ clc
     end
     addpath(projectRoot);
     
-    % Define and create the output directory.
+    % Define and cleanly recreate the output directory to prevent stale artifacts
     outputDir = fullfile(projectRoot, 'deploy', 'output', 'matlab');
-    if ~exist(outputDir, 'dir')
-        mkdir(outputDir);
+    if exist(outputDir, 'dir')
+        fprintf('Cleaning previous build directory: %s\n', outputDir);
+        rmdir(outputDir, 's');
     end
+    mkdir(outputDir);
 
     % Define Main File
     mainFile = fullfile(projectRoot, '+HERA', 'start_ranking.m');

@@ -26,7 +26,7 @@ To run HERA with a configuration file (for a single reproducible run, automated 
 ## Full Configuration Example (JSON)
 
 This example shows **all** JSON configuration parameters, using `2000`, `10000`, and `500` as the recommended manual defaults for `manual_B_*` (note that `HERA.default()` initializes `manual_B_*` as `[]` to enable Auto-Convergence by default; see the Parameter Dictionary below for programmatic/in-memory options such as `custom_data`, `dataset_names`, `create_csvs`, and `quiet_mode`).
-Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. Note that internal runtime tuning heuristics inside `system` (`target_memory`, `jack_parfor_thr`, `jack_vec_limit`, `delta_mat_limit`, `min_batch_size`) are intentionally stripped from the exported `configuration.json` and `results.config.system` after initialization.
+Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. Note that hardware-only runtime tuning heuristics inside `system` (`target_memory`, `mem_per_gb_ram`, `min_target_memory`, `min_batch_size`, `max_batch_size`, `respect_ram_over_min_batch`, `jack_parfor_thr`, `jack_vec_limit`, `delta_mat_limit`) do not affect numerical results and are intentionally stripped from the exported `configuration.json` and `results.config.system` after initialization, whereas `system.rng_chunk_size` is preserved to guarantee exact cross-hardware RNG reproducibility.
 
 ```json
 {
@@ -52,10 +52,15 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 
     "system": {
       "target_memory": "auto",
+      "mem_per_gb_ram": 25,
+      "min_target_memory": 200,
       "jack_parfor_thr": 300,
       "jack_vec_limit": 150,
       "delta_mat_limit": 30000,
-      "min_batch_size": 100
+      "min_batch_size": 100,
+      "max_batch_size": 50000,
+      "rng_chunk_size": 50,
+      "respect_ram_over_min_batch": true
     },
 
     "manual_B_thr": 2000,
@@ -126,11 +131,16 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 | | `seed` | int | `123` | RNG seed value. |
 | | `bootstrap_seed_offset` | int | `1000` | Base random seed offset for parallel bootstrap operations. Prevents RNG substream collisions. |
 | | `num_workers` | int/str | `"auto"` | Number of parallel workers. `"auto"` uses `parcluster('local').NumWorkers`. |
-| | `system.target_memory` | int/str | `"auto"` | Target memory per chunk (MB). Computed from RAM when `"auto"`; stripped from saved `configuration.json` / `results.config.system`. |
-| | `system.jack_parfor_thr` | int | `300` | Min $n$ to trigger parallel execution (stripped from saved `configuration.json` / `results.config.system`). |
-| | `system.jack_vec_limit` | int | `150` | Max $n$ for vectorized Jackknife calculations (stripped from saved `configuration.json` / `results.config.system`). |
-| | `system.delta_mat_limit` | int | `30000` | Max $n_x \cdot n_y$ product for matrix-based Cliff's Delta (stripped from saved `configuration.json` / `results.config.system`). |
-| | `system.min_batch_size` | int | `100` | Min batch size for parallel processing (stripped from saved `configuration.json` / `results.config.system`). |
+| | `system.target_memory` | int/str | `"auto"` | Target memory per batch slot (MB). Computed from RAM/cgroup limit when `"auto"` (`RAM_GB * mem_per_gb_ram`, floored at `min_target_memory`). Stripped from saved configs; does not affect numerical outputs. |
+| | `system.mem_per_gb_ram` | double | `25` | Auto-memory scaling heuristic (MB allocated per GB of detected system/container RAM). Stripped from saved configs. |
+| | `system.min_target_memory` | double | `200` | Safety floor for automatic `target_memory` calculation (MB). Stripped from saved configs. |
+| | `system.jack_parfor_thr` | int | `300` | Min $n$ to trigger parallel Jackknife execution. Stripped from saved configs. |
+| | `system.jack_vec_limit` | int | `150` | Max $n$ for vectorized Jackknife calculations. Stripped from saved configs. |
+| | `system.delta_mat_limit` | int | `30000` | Max $n_x \cdot n_y$ product for matrix-based Cliff's Delta. Stripped from saved configs. |
+| | `system.min_batch_size` | int | `100` | Preferred minimum physical batch size for `parfor` efficiency. Stripped from saved configs. |
+| | `system.max_batch_size` | int | `50000` | Hard upper cap on physical batch size per worker. Stripped from saved configs. |
+| | `system.respect_ram_over_min_batch` | bool | `true` | Allow physical `batch_size` to shrink below `min_batch_size` when required to stay within `target_memory` (OOM guard). Stripped from saved configs. |
+| | `system.rng_chunk_size` | int | `50` | Fixed logical RNG chunk size decoupling random substreams from hardware RAM batching and worker count, guaranteeing bit-identical results across hardware profiles. Preserved in saved `configuration.json` and `results.config.system`. |
 | **Output & Graphics** | `create_reports` | bool | `true` | Generate PDF reports and high-res plots (including convergence plots). If `false`, no plots are saved. |
 | | `plot_theme` | string | `"light"` | `"light"`, `"dark"`, `"colourblind light"`, or `"colourblind dark"`. |
 | | `create_csvs` | bool | `~quiet_mode` | Write intermediate BCa/Bootstrap CSV tables in `calculate_bca_ci` and `bootstrap_ranking` (defaults to `true` unless `quiet_mode` is `true`). |

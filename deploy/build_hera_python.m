@@ -45,11 +45,13 @@ if ~exist(fullfile(projectRoot, '+HERA'), 'dir')
 end
 addpath(projectRoot);
 
-% Define and create the output directory.
+% Define and cleanly recreate the output directory to prevent stale artifacts
 outputDir = fullfile(projectRoot, 'deploy', 'output', 'python');
-if ~exist(outputDir, 'dir')
-    mkdir(outputDir);
+if exist(outputDir, 'dir')
+    fprintf('Cleaning previous build directory: %s\n', outputDir);
+    rmdir(outputDir, 's');
 end
+mkdir(outputDir);
 
 % Define Package Name (This becomes the python import name)
 pkgName = 'hera_matlab';

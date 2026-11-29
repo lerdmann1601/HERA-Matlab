@@ -14,8 +14,8 @@ The algorithm operates by incrementally expanding the computational effort until
 
 Before applying any convergence criteria, HERA quantifies the global stability of the bootstrap estimates. The calculation differs depending on the analysis phase:
 
-* **Thresholds**: Stability is measured using the *Robust Coefficient of Quartile Variation (RCQV)* across the independent trials.
-* **BCa Confidence Intervals**: HERA employs a *two-stage aggregation* for robust estimation. First, the RCQV is calculated for the CI width of each individual pairwise comparison across trials. Then, the *median of these stability values* across all pairs is taken to represent the overall metric stability.
+* **Thresholds**: Stability is measured using the *Robust Coefficient of Quartile Variation (RCQV)* across the independent trials, defined in HERA as the $\text{IQR}/\text{Median}$ ratio (distinct from the textbook quartile coefficient of dispersion $(Q_3 - Q_1)/(Q_3 + Q_1)$).
+* **BCa Confidence Intervals**: HERA employs a *two-stage aggregation* for robust estimation. First, the RCQV ($\text{IQR}/\text{Median}$ ratio) is calculated for the CI width of each individual pairwise comparison across trials. Then, the *median of these stability values* across all pairs is taken to represent the overall metric stability.
 * **Rankings**: Since ranks are discrete, the *Interquartile Range (IQR)* of the rank confidence interval widths is used directly to monitor fluctuations.
 * **Global Aggregation**: Element-level stability values are aggregated into a global indicator. For Thresholds and BCa, HERA uses the *arithmetic mean* to ensure global precision. For Rankings, it uses the *maximum* value to enforce worst-case robustness.
 

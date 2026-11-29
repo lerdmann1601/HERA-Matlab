@@ -249,14 +249,25 @@ opts.ToolboxFiles(contains(opts.ToolboxFiles, fullfile('data', 'results')) | ...
                   contains(opts.ToolboxFiles, fullfile('data', 'utils'))) = [];
 
 % Set Toolbox Image (for File Exchange and Add-On Explorer thumbnail)
-logoSrc = fullfile(projectRoot, 'release', 'hera_logo_submission.png');
-if exist(logoSrc, 'file')
+% Prefer the repository-tracked asset under deploy/dependencies, falling back to release/
+logoCandidates = { ...
+    fullfile(projectRoot, 'deploy', 'dependencies', 'hera_logo.png'), ...
+    fullfile(projectRoot, 'release', 'hera_logo_submission.png') ...
+};
+logoSrc = '';
+for k = 1:numel(logoCandidates)
+    if exist(logoCandidates{k}, 'file')
+        logoSrc = logoCandidates{k};
+        break;
+    end
+end
+if ~isempty(logoSrc)
     logoDst = fullfile(stagingDir, 'hera_logo_submission.png');
     copyfile(logoSrc, logoDst);
     opts.ToolboxImageFile = logoDst;
     fprintf('Configured Toolbox Image: %s\n', logoSrc);
 else
-    fprintf('Warning: Toolbox logo image not found at: %s\n', logoSrc);
+    fprintf('Warning: Toolbox logo image not found in deploy/dependencies or release/.\n');
 end
 
 % MATLAB Path Setup

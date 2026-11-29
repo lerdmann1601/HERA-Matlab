@@ -115,32 +115,34 @@ This eliminates the need for manual conversion in both directions.
 import hera_matlab
 import numpy as np
 
-# Initialize
-hera = hera_matlab.initialize()
+# Initialize using context manager (automatically terminates package handle on exit)
+with hera_matlab.initialize() as hera:
+    # Option 1: Using NumPy Arrays
+    data_m1 = np.array([[0.1, 0.5], [0.2, 0.4]])
+    data_m2 = np.array([[1.0, 3.0], [1.2, 2.9]])
 
-# Option 1: Using NumPy Arrays
-data_m1 = np.array([[0.1, 0.5], [0.2, 0.4]])
-data_m2 = np.array([[1.0, 3.0], [1.2, 2.9]])
+    # (Option 2: Pandas DataFrames are also supported)
 
-# (Option 2: Pandas DataFrames are also supported)
+    config = {
+        'custom_data': [data_m1, data_m2],
+        'metric_names': ['Throughput', 'Accuracy'],
+        'dataset_names': ['Method A', 'Method B'],
+        'ranking_mode': 'M1_M2',
+        'output_dir': 'hera_numpy_results'
+    }
 
-config = {
-    'custom_data': [data_m1, data_m2],
-    'metric_names': ['Throughput', 'Accuracy'],
-    'dataset_names': ['Method A', 'Method B'],
-    'ranking_mode': 'M1_M2',
-    'output_dir': 'hera_numpy_results'
-}
-
-# The wrapper automatically converts the data before calling MATLAB
-results = hera.run_ranking(config, nargout=1)
+    # The wrapper automatically converts the data before calling MATLAB
+    results = hera.run_ranking(config, nargout=1)
 
 print(f"Final Ranks: {results['final_rank']}")
 ```
 
 > [!NOTE]
-> Explicit termination (`hera.terminate()`) is optional in scripts, as the package handles cleanup automatically.
-> However, it is recommended for interactive sessions (e.g., Jupyter) to free up resources immediately.
+> **Runtime Lifecycle, Thread Safety & Offline Mode:**
+> * **Context Manager & Cleanup**: Using `with hera_matlab.initialize() as hera:` (or calling `hera.terminate()`) cleanly releases the package handle; explicit cleanup is recommended in interactive sessions (e.g., Jupyter).
+> * **Irreversibility of `terminate_runtime()`**: Calling the global `hera_matlab.terminate_runtime()` shuts down the embedded MATLAB Runtime for the entire Python process; it **cannot** be re-initialized in the same process.
+> * **Thread Safety**: The MATLAB Runtime is not thread-safe for concurrent calls from multiple Python threads. Invoke `hera` from a single thread per process, and use Python's `multiprocessing` module if you need parallel process-level execution.
+> * **Air-Gapped / HPC Environments**: Set the environment variable `HERA_NO_UPDATE_CHECK=1` (or `check_updates: False` in `config`) to disable automatic startup version checks.
 
 See [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Results_Structure_Reference) for a complete list of available fields
 

@@ -165,7 +165,7 @@ For configuration parameter specifications and templates, see [Configuration & P
 
 #### 2. Run Verification Unit Tests
 
-Execute the comprehensive 57-test validation suite to verify algorithmic integrity on your system:
+Execute the comprehensive 60-test validation suite to verify algorithmic integrity on your system:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true`
   *Or simply:* `/Applications/HERA_Runtime/application/HERA_Launcher.command runtest true`

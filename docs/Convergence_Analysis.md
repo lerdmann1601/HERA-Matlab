@@ -79,7 +79,7 @@ We compared the outcomes of the Robust Mode against "Gold Standard" reference va
 
 The goal was to analyze the pooled *distribution of errors* (deviation from reference) to ensure that the convergence method yields results that are not just stable, but also practically in line with high-precision reference benchmarks in a variety of data distributions and sample size scenarios.
 
-The results confirmed that the Robust Mode produces estimates with negligible deviation from reference values across all simulated scenarios. For BCa and Ranking, relative errors were typically well below 5%. For Cliff's Delta thresholds, the pooled *median absolute deviation* was 0, with the *interquartile range (IQR)* typically below $0.02$, and 95% of the pooled estimates ranged within an absolute deviation of $\pm 0.10$ from the reference.
+The results confirmed that the Robust Mode produces estimates with negligible deviation from reference values across all simulated scenarios. For BCa and Ranking, relative errors were typically well below 5%. For Cliff's Delta thresholds, the pooled *median signed deviation* (on the absolute $[0, 1]$ Cliff's Delta scale) was 0, with the *interquartile range (IQR)* typically below $0.02$, and 95% of the pooled estimates ranged within an absolute deviation of $\pm 0.10$ from the reference.
 
 This confirms that the averaged convergence criteria in HERA ensure high precision across all metrics.
 
@@ -100,8 +100,8 @@ The convergence analysis confirms that HERA's adaptive algorithm effectively det
 
 ### Stability Drivers
 
-* **Precision of Thresholds**: Precision is exceptionally high because thresholds are derived from the distribution of *medians*, which naturally strongly resists resampling fluctuations (pooled median absolute error was 0.00).
-* **Resistance of Ranks**: The minimal percentage error in Ranking results (pooled IQR of $[-0.2\%, +0.2\%]$) is largely due to the *discrete, ordinal nature of ranks*. Unlike continuous metrics, ranks only shift when differences cross distinct, quantized intervals, making them inherently resistant to minor bootstrap fluctuations.
+* **Precision of Thresholds**: Precision is exceptionally high because thresholds are derived from the distribution of *medians*, which naturally strongly resists resampling fluctuations (pooled median signed error was 0.00).
+* **Resistance of Ranks**: The minimal percentage error in Ranking results (pooled interquartile interval $[Q_1, Q_3]$ of $[-0.2\%, +0.2\%]$) is largely due to the *discrete, ordinal nature of ranks*. Unlike continuous metrics, ranks only shift when differences cross distinct, quantized intervals, making them inherently resistant to minor bootstrap fluctuations.
 
 ### Parameter Sensitivity
 
@@ -228,7 +228,7 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
      "N": 6,
      "selected_methods": ["thr", "bca", "rnk"],
      "selected_modes": ["Relaxed", "Default", "Strict"],
-     "num_scenarios": 8,                  // Shortcut (Used only if selected_scenarios is missing)
+     "num_scenarios": 8,
      "selected_scenarios": [1, 2, 3, 4, 5, 6, 7, 8], 
      "scenarios": [
          { "name": "Baseline-S",     "n": 25,  "Dist": "Normal",       "Base": 10.0, "Step": 0.75, "End": null, "Base2": null, "SD": 2.0 },
@@ -249,17 +249,17 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
 
      "modes": {
          "Relaxed": {
-              "thr": { "n": 15, "sm": 2, "st": 2, "tol": 0.01,  "start": 100, "step": 100, "end": 10000 },
+              "thr": { "n": 15, "sm": 2, "st": 2, "tol": 0.01,  "start": 100, "step": 100, "end": 15000 },
               "bca": { "n": 20, "sm": 2, "st": 2, "tol": 0.03,  "start": 100, "step": 200, "end": 20000 },
               "rnk": { "n": 10, "sm": 2, "st": 2, "tol": 0.005, "start": 50,  "step": 25,  "end": 2500 }
          },
          "Default": {
-              "thr": { "n": 25, "sm": 3, "st": 3, "tol": 0.01,  "start": 100, "step": 100, "end": 10000 },
+              "thr": { "n": 25, "sm": 3, "st": 3, "tol": 0.01,  "start": 100, "step": 100, "end": 15000 },
               "bca": { "n": 30, "sm": 3, "st": 3, "tol": 0.03,  "start": 100, "step": 200, "end": 20000 },
               "rnk": { "n": 15, "sm": 3, "st": 3, "tol": 0.005, "start": 50,  "step": 25,  "end": 2500 }
          },
          "Strict": {
-              "thr": { "n": 35, "sm": 4, "st": 4, "tol": 0.01,  "start": 100, "step": 100, "end": 10000 },
+              "thr": { "n": 35, "sm": 4, "st": 4, "tol": 0.01,  "start": 100, "step": 100, "end": 15000 },
               "bca": { "n": 40, "sm": 4, "st": 4, "tol": 0.03,  "start": 100, "step": 200, "end": 20000 },
               "rnk": { "n": 20, "sm": 4, "st": 4, "tol": 0.005, "start": 50,  "step": 25,  "end": 2500 }
          }
@@ -288,17 +288,19 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
 | | `scenarios` | array | `[...]` | Array of objects to customize core data scenarios. You can fully customize defaults or only overwrite specific fields. |
 | | `scenarios.name` | string | `-` | Name of the specific scenario. |
 | | `scenarios.n` | int | `-` | True sample size $n$ drawn per dataset (minimum 5). |
-| | `scenarios.Dist` | string | `-` | Probability Distribution (`Normal`, `Skewed`, `Likert`, `Bimodal`, `Small Effect`, `Large Effect`). |
+| | `scenarios.Dist` | string | `-` | Probability Distribution (`Normal`, `Skewed`, `Likert`, `Bimodal`, `Small Effect`, `Large Effect`, `Null`). |
 | | `scenarios.Base` | double | `-` | The starting mean ($\mu_0$) for the first candidate. |
 | | `scenarios.Step` | double | `-` | The mean gap increment ($\mu_{i+1} = \mu_i + \text{Step}$) for scaling datasets dynamically via $N$. Can be `null` if the distribution uses fixed boundaries (e.g., Likert). |
 | | `scenarios.End` | double | `null` | Max value boundary. Usually `null`, except when required by bounded distributions like Likert. |
 | | `scenarios.Base2` | double | `null` | Secondary Mean $\mu_2$. Usually `null`, except when rendering a mixed `Bimodal` distribution layout. |
 | | `scenarios.SD` | double | `-` | Standard Deviation / underlying noise ($\sigma$). |
+| | `scenarios.rho` | double | `0.0` | Optional paired within-subject correlation ($0 \le \rho < 1$) injected across candidates via a shared subject random effect. |
+| | `scenarios.nan_rate` | double | `0.0` | Optional MCAR missingness fraction ($0 \le \text{nan\_rate} < 0.5$) injected into generated matrices. |
 | **System** | `system.num_workers` | int/str | `"auto"` | Number of parallel workers (also accepted as top-level `num_workers`). `"auto"` uses `parcluster('local').NumWorkers` to utilize all local available cores. |
 | | `system.target_memory` | int/str | `"auto"` | Target memory per chunk (MB) (also accepted as top-level `target_memory`). Overrides dynamic RAM detection with fixed limit. Capping the memory footprint per parallel worker prevents out-of-memory errors during batch processing. If `"auto"`, HERA detects available RAM (reserves 25 MB per 1 GB) and automatically balances simultaneous simulations. |
 | **Seeds & RNG** | `simulation_seed` | int | `123` | Seeds the main study. Can be locked for strict reproduction. |
 | | `bootstrap_seed_offset` | int | `1000` | Keeps the internal evaluations structurally independent of the outer iterations. |
-| | `scenario_seed_offset` | int | `10000` | Ensures different tested scenarios don't overlap in their RNG seeds. HERA automatically scales this offset based on the number of simulations. |
+| | `scenario_seed_offset` | int | `10000` | Ensures different tested scenarios don't overlap in their RNG seeds. HERA automatically scales this offset based on the number of simulations (`max(10000, n_sims_per_cond * 3)`). |
 | | `reference_seed_offset` | int | `5000` | Establishes the gap between simulated data generated and reference calculations executed. |
 | | `reference_step_offset` | int | `1000` | Ensures that high-precision references for Thresholds, BCa, and Ranking are statistically independent by applying multipliers ($1 \cdot \text{offset}$, $2 \cdot \text{offset}$, $3 \cdot \text{offset}$) to the reference base seed. |
 | **Convergence Modes** | `modes` | struct | `-` | Specify profiles (`Relaxed`, `Default`, `Strict`). Missing properties fall back to package defaults. Each profile contains sub-objects for algorithms (`thr`, `bca`, `rnk`). |
@@ -308,7 +310,7 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
 | | `modes.[Profile].[Algo].tol` | double | `-` | Precision Tolerance: Allowed deviation for stability. Default: `0.01` (Thr), `0.03` (BCa), `0.005` (Rnk). |
 | | `modes.[Profile].[Algo].start` | int | `-` | Starting Iterator threshold (Min B). Default: `100` (Thr, BCa), `50` (Rnk). |
 | | `modes.[Profile].[Algo].step` | int | `-` | Step size: Amount of iterations executed between evaluations. Default: `100` (Thr), `200` (BCa), `25` (Rnk). |
-| | `modes.[Profile].[Algo].end` | int | `-` | End limit (Max B): Fallback point if convergence is not reached. Default: `10000` (Thr), `20000` (BCa), `2500` (Rnk). |
+| | `modes.[Profile].[Algo].end` | int | `-` | End limit (Max B): Fallback point if convergence is not reached. Default: `15000` (Thr), `20000` (BCa), `2500` (Rnk). |
 | **References** | `refs.thr` | int | `25000` | Iterations for the high-precision reference values ("The Truth") for Thresholds. |
 | | `refs.bca` | int | `50000` | Iterations for the high-precision reference values for BCa Confidence Intervals. |
 | | `refs.rnk` | int | `10000` | Iterations for the high-precision reference values for Ranking Stability. |

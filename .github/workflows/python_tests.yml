@@ -1,0 +1,47 @@
+name: Python Interface & Simulation Tests
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'deploy/python_assets/**'
+      - '.github/scripts/**'
+      - 'data/utils/**'
+      - 'tests/python/**'
+      - '.github/workflows/python_tests.yml'
+  pull_request:
+    paths:
+      - 'deploy/python_assets/**'
+      - '.github/scripts/**'
+      - 'data/utils/**'
+      - 'tests/python/**'
+      - '.github/workflows/python_tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: Python Unit Tests & Stub Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python test dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip3 install numpy pandas scipy matplotlib mypy
+
+      - name: Run Python unit tests
+        run: python3 -m unittest discover -s tests/python -v
+
+      - name: Validate Python typing stubs
+        run: mypy --ignore-missing-imports deploy/python_assets/__init__.pyi deploy/python_assets/runtime_wrapper.py
