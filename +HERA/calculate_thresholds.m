@@ -168,7 +168,8 @@ min_rel_thresh = min_rel_dynamic; % Assigns the result to the output variable.
 %   e) Fallback: Uses HERA.stats.find_elbow_point.
 %
 % RNG Strategy:
-%   - Deterministic substream assignment: (m - 1) * 1000 + trial_idx
+%   - Deterministic substream assignment: (m - 1) * trial_stride + trial_idx
+%     where trial_stride = max(1000, n_trials + 10) prevents cross-metric collisions.
 %   - Ensures reproducibility at the trial level independent of parallel execution order.
 %
 % Checks if a manual B value was passed.
@@ -437,13 +438,15 @@ end % End of the if/else block for manual vs automatic B-value logic
 % Calculates the final thresholds for Cliff's Delta and relative difference.
 %
 % Workflow:
-%   a) Memory-aware batch sizing: Splits B into chunks that fit in RAM.
-%   b) Parallel bootstrap over batches: Each batch gets its own RNG substream.
+%   a) Memory-aware batch sizing: Splits B into RAM-safe physical batches aligned to rng_chunk_size.
+%   b) Parallel bootstrap over batches: Draws indices via HERA.run.draw_chunked_indices so
+%      every bootstrap column maps to a fixed logical RNG chunk independent of batch size or worker count.
 %   c) Aggregation: Flattens batch results and calculates the lower CI bound as threshold.
 %
 % RNG Strategy:
-%   - Unique substream per (metric, effect_type, batch): offset_d + b or offset_rel + b
-%   - Offsets are calculated to prevent collisions between metrics and effect types.
+%   - Fixed substream per (metric, effect_type, logical_chunk): offset_d + chunk_id or offset_rel + chunk_id
+%   - Offsets use phase1_span and fixed chunk_stride (100000), ensuring disjoint streams
+%     across phases, metrics, and effect types with hardware-independent bit-identity.
 %
 % Initialization of the output variables.
 d_thresh = zeros(1, num_metrics); 

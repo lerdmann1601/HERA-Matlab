@@ -124,7 +124,8 @@ if ~isfield(config, 'create_csvs'), write_csv = ~quiet_mode; end % Default for b
 %   e) Fallback: If no convergence, uses HERA.stats.find_elbow_point.
 %
 % RNG Strategy:
-%   - Deterministic substream assignment: (metric_idx - 1) * 1000 + trial_idx
+%   - Deterministic substream assignment: (metric_idx - 1) * trial_stride + trial_idx
+%     where trial_stride = max(1000, n_trials + 10) prevents cross-metric collisions.
 %   - Ensures reproducibility at the trial level independent of parallel execution order.
 %
 % Initialization of parameters from the configuration structure.
@@ -573,15 +574,17 @@ end
 %
 % Workflow:
 %   a) Pre-compute deterministic components: Jackknife and acceleration factor 'a'
-%      are calculated once per pair (serial, reproducible, independent of B).
-%   b) Memory-aware batch sizing: Splits B into chunks that fit in RAM.
-%   c) Parallel bootstrap over batches: Each (metric, batch) gets a unique RNG substream.
+%      are calculated once per pair (reproducible, independent of B).
+%   b) Memory-aware batch sizing: Splits B into RAM-safe physical batches aligned to rng_chunk_size.
+%   c) Parallel bootstrap over batches: Draws indices via HERA.run.draw_chunked_indices so
+%      every bootstrap column maps to a fixed logical RNG chunk independent of batch size or worker count.
 %   d) Aggregation: Combines batch results and calculates BCa intervals serially.
 %
 % RNG Strategy:
-%   - Unique substream per (metric, batch): metric_offset + b
-%   - metric_offset = OFFSET_BASE_CI + (metric_idx - 1) * (num_batches + 100)
-%   - The +100 buffer prevents collisions even if num_batches varies between metrics.
+%   - Fixed substream per (metric, pair, logical_chunk): pair_offset + chunk_id
+%   - metric_base_offset = OFFSET_BASE_CI + phase1_span_ci + (metric_idx - 1) * num_pairs * chunk_stride_ci
+%   - Fixed chunk_stride_ci (100000) decouples substreams from num_batches and guarantees
+%     hardware-independent bit-identity across all batch sizes and worker counts.
 %
 % Initialization of the output matrices.
 ci_d_all = NaN(num_pairs, 2, num_metrics);

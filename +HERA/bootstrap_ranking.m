@@ -394,14 +394,16 @@ end
 % Generates the final rank distribution using the optimally determined B value.
 %
 % Workflow:
-%   a) Memory-aware batch sizing: Splits B into chunks that fit in RAM.
-%   b) Parallel bootstrap over batches: Each batch gets its own RNG substream.
+%   a) Memory-aware batch sizing: Splits B into RAM-safe physical batches aligned to rng_chunk_size.
+%   b) Parallel bootstrap over batches: Draws indices via HERA.run.draw_chunked_indices so
+%      every bootstrap column maps to a fixed logical RNG chunk independent of batch size or worker count.
 %   c) Fast/Robust path: Uses vectorized calculation if no NaNs, otherwise loop-based.
 %   d) Aggregation: Flattens batch results into the final [num_datasets x B] matrix.
 %
 % RNG Strategy:
-%   - Each batch gets a unique substream: OFFSET_BOOTSTRAP + b_idx
-%   - Offset ensures no overlap with Phase 1 (stability check uses substreams 1..n_trials).
+%   - Fixed substream per logical RNG chunk: OFFSET_BOOTSTRAP + chunk_id
+%   - OFFSET_BOOTSTRAP = base_offset + max(1000, n_trials + 10) guarantees zero overlap
+%     with Phase 1 (substreams 1..n_trials) and hardware-independent bit-identity.
 
 % Check for NaNs to decide on calculation strategy (Once before batch sizing and parfor)
 has_nans_all = false;
