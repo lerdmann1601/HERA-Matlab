@@ -19,7 +19,9 @@ function borda_results = borda_ranking(all_permutation_ranks, dataset_names)
 %   dataset_names         - Cell array with the names of the datasets.
 %
 % Outputs:
-%   borda_results         - Struct with the consensus score (`.score`), final rank (`.rank`), and the detailed rank distribution (`.rank_distribution`).
+%   borda_results         - Struct with the consensus score (`.score`), final rank (`.rank`),
+%                           exact tie diagnostics (`.has_ties`, `.tied_mask`), rank distribution
+%                           (`.rank_distribution`), and dataset names (`.dataset_names`).
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -52,10 +54,18 @@ end
         borda_score = (total_points / max_possible_points) * 100;
     end
     
-    % Final ranking based on the score
+    % Final ranking based on the score (exact ties preserve deterministic input order)
     [~, sorted_indices] = sort(borda_score, 'descend');
     final_borda_rank = zeros(num_datasets, 1);
     final_borda_rank(sorted_indices) = 1:num_datasets;
+
+    % Detect exact Borda score ties for transparent downstream reporting
+    rounded_scores = round(borda_score, 9);
+    tied_mask = false(num_datasets, 1);
+    for d = 1:num_datasets
+        tied_mask(d) = sum(rounded_scores == rounded_scores(d)) > 1;
+    end
+    has_ties = any(tied_mask);
 
     % Calculate rank distribution for the lollipop plot
     % Stores how often each dataset achieved each rank
@@ -76,6 +86,8 @@ end
     borda_results = struct();
     borda_results.score = borda_score;
     borda_results.rank = final_borda_rank;
+    borda_results.has_ties = has_ties;
+    borda_results.tied_mask = tied_mask;
     borda_results.rank_distribution = rank_distribution;
     borda_results.dataset_names = dataset_names;
 end

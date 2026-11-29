@@ -10,6 +10,13 @@ function rel_diff = relative_difference(x, y)
 %
 %   Formula: val = abs(mx - my) / abs(mean([mx, my]))
 %
+%   Note on Scale:
+%   Relative mean difference is defined for ratio-scale (non-negative) metrics.
+%   For signed or zero-centered interval-scale data where mean(x) + mean(y) == 0
+%   (within tolerance 1e-12), the function safely returns 0 to prevent division-by-zero
+%   blow-up. Shift signed interval metrics to a positive baseline if relative scale
+%   magnitudes are desired.
+%
 % Inputs:
 %   x - Column vector of the first sample.
 %   y - Column vector of the second sample.

@@ -225,6 +225,9 @@ for metric_idx = 1:num_metrics
 end
 
 %% 2. Initial Ranking based on Metric 1
+% Flag controlling whether detailed swap logs are collected (skipped in bootstrap hot-path).
+collect_details = (nargout >= 6);
+
 % Extracts the results for the first (primary) metric.
 sig_metric1_matrix = all_sig_matrices{1};
 
@@ -242,15 +245,33 @@ else
     end
 end
 
+% Build O(1) symmetric pair lookup matrix to avoid linear find() calls inside sorting loops.
+pair_lookup = zeros(num_datasets, num_datasets, 'int32');
+for p_idx = 1:m
+    u_idx = pair_idx_all(p_idx, 1);
+    v_idx = pair_idx_all(p_idx, 2);
+    pair_lookup(u_idx, v_idx) = p_idx;
+    pair_lookup(v_idx, u_idx) = p_idx;
+end
+
 % Counts the number of "wins" (significant comparisons won) for each dataset.
 metric1_wins = sum(sig_metric1_matrix, 2); 
-% Starts with the initial order 1, 2, 3, ...
-final_order = (1:num_datasets)';
 
-% Iterative sorting algorithm (Bubble-Sort variant) to create the initial ranking.
+% Canonical starting order sorted by (-wins, -mean) so tied-win Condorcet cycles
+% resolve deterministically independent of arbitrary input column order.
+safe_mean_m1 = mean_metric1;
+safe_mean_m1(isnan(safe_mean_m1)) = -Inf;
+[~, final_order] = sortrows([-metric1_wins, -safe_mean_m1], [1, 2]);
+
+% Iterative sorting algorithm (Bubble-Sort variant) to refine tied-win ordering via Cliff's Delta.
+d_vals_m1 = effect_sizes.d_vals_all(:, 1);
+d_epsilon = 1e-9;
 swapped = true;
-while swapped
+stage1_iter = 0;
+max_stage1_iters = num_datasets^2 + 100;
+while swapped && stage1_iter < max_stage1_iters
     swapped = false;
+    stage1_iter = stage1_iter + 1;
     % Iterates through the current ranking and compares adjacent datasets.
     for k = 1:(num_datasets - 1)
         i = final_order(k);     % Higher-ranked dataset.
@@ -262,21 +283,21 @@ while swapped
             should_swap = true;
         % Secondary criterion: If the number of wins is equal.
         elseif metric1_wins(i) == metric1_wins(j)
-            % Check stochastic dominance (Cliff's Delta).
-            idx1 = min(i, j); idx2 = max(i, j);
-            row_idx = find(pair_idx_all(:,1) == idx1 & pair_idx_all(:,2) == idx2, 1);            
-            if ~isempty(row_idx)
-                d_val = effect_sizes.d_vals_all(row_idx, 1);               
-                % Swap if j stochastically dominates i.
-                % Define epsilon for floating point comparison associated with zero
-                d_epsilon = 1e-9;
-                
+            % Check stochastic dominance (Cliff's Delta) via O(1) lookup.
+            row_idx = pair_lookup(i, j);
+            if row_idx > 0
+                d_val = d_vals_m1(row_idx);
+                if isnan(d_val)
+                    % Fallback to Metric 1 mean when pairwise Cliff's Delta is unavailable (all-NaN pair).
+                    if safe_mean_m1(j) > safe_mean_m1(i)
+                        should_swap = true;
+                    end
                 % Swap if j stochastically dominates i (beyond epsilon).
-                if (i == idx1 && d_val < -d_epsilon) || (j == idx1 && d_val > d_epsilon)
+                elseif (i == pair_idx_all(row_idx, 1) && d_val < -d_epsilon) || (j == pair_idx_all(row_idx, 1) && d_val > d_epsilon)
                     should_swap = true;
-                % Swap if Cliffs d is practically identical (within epsilon) but j has a higher mean.
-                elseif abs(d_val) <= d_epsilon && mean_metric1(j) > mean_metric1(i)
-                     should_swap = true;
+                % Swap if Cliff's d is practically identical (within epsilon) but j has a higher mean.
+                elseif abs(d_val) <= d_epsilon && safe_mean_m1(j) > safe_mean_m1(i)
+                    should_swap = true;
                 end
             end
         end
@@ -295,8 +316,12 @@ intermediate_orders.after_metric1 = final_order; % Stores the ranking after stag
 % This section only runs if the logic mode includes Metric 2 correction.
 if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M1_M2_M3'))
     sig_metric2_matrix = all_sig_matrices{2};
-    metric2_global_swaps = zeros(m, 2);
-    swap_count_metric2 = 0;
+    if collect_details
+        metric2_global_swaps = zeros(m, 2);
+        swap_count_metric2 = 0;
+    else
+        metric2_global_swaps = zeros(0, 2);
+    end
 
     % Backup state for Rollback safety
     backup_order_m2 = final_order;
@@ -318,9 +343,11 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
                 
                 % Swap if the lower-ranked dataset (d2) significantly beats the higher-ranked one (d1).
                 if sig_metric2_matrix(d2_idx, d1_idx)
-                    % Log the swap for output.
-                    swap_count_metric2 = swap_count_metric2 + 1;
-                    metric2_global_swaps(swap_count_metric2, :) = [d2_idx, d1_idx];
+                    if collect_details
+                        % Log the swap for output (skipped during bootstrap hot-path).
+                        swap_count_metric2 = swap_count_metric2 + 1;
+                        metric2_global_swaps(swap_count_metric2, :) = [d2_idx, d1_idx];
+                    end
                     
                     % Perform swap.
                     final_order([i, j]) = final_order([j, i]);
@@ -338,12 +365,16 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
             warning(lang.warnings.cycle_detected_m2);
         end
         final_order = backup_order_m2;
-        swap_count_metric2 = 0;
-        metric2_global_swaps = zeros(0, 2);
+        if collect_details
+            swap_count_metric2 = 0;
+            metric2_global_swaps = zeros(0, 2);
+        end
         cycle_detected_m2 = true;
     end
     
-    metric2_global_swaps = unique(metric2_global_swaps(1:swap_count_metric2, :), 'rows');
+    if collect_details
+        metric2_global_swaps = unique(metric2_global_swaps(1:swap_count_metric2, :), 'rows');
+    end
     intermediate_orders.after_metric2 = final_order; % Stores the ranking after stage 2.
 else
     % If logic 2 is skipped, pass the order from metric 1 and set logs to empty.
@@ -368,8 +399,10 @@ if num_metrics == 2 && strcmp(ranking_mode, 'M1_M3A')
     sig_metric1_neutrality_matrix = all_sig_matrices{1};
     sig_metric2_tiebreak_matrix = all_sig_matrices{2};
     
-    metric3_swaps_a = zeros(m, 2); % Log for swap logic A.
-    swap_count_metric3a = 0;
+    if collect_details
+        metric3_swaps_a = zeros(m, 2); % Log for swap logic A.
+        swap_count_metric3a = 0;
+    end
     has_moved = false(1, num_datasets); % Prevents a dataset from being moved multiple times.
     % Logic 1 (A): One-time swap if Metric 1 was neutral.
     for idx = 1:(num_datasets - 1)
@@ -382,20 +415,26 @@ if num_metrics == 2 && strcmp(ranking_mode, 'M1_M3A')
            sig_metric2_tiebreak_matrix(d2, d1) % Metric 2 (as tiebreaker) shows a significant win for the lower rank d2.
             
             final_order([idx, idx + 1]) = final_order([idx + 1, idx]);
-            swap_count_metric3a = swap_count_metric3a + 1;
-            metric3_swaps_a(swap_count_metric3a, :) = [d2, d1];
+            if collect_details
+                swap_count_metric3a = swap_count_metric3a + 1;
+                metric3_swaps_a(swap_count_metric3a, :) = [d2, d1];
+            end
             has_moved([d1, d2]) = true;
         end
     end
-    metric3_swaps_a = metric3_swaps_a(1:swap_count_metric3a, :);
+    if collect_details
+        metric3_swaps_a = metric3_swaps_a(1:swap_count_metric3a, :);
+    end
     % Logic 2 (B) is explicitly skipped in this mode.
     
 elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
     % Logic 3A and 3B using Metric 3 
     sig_metric2_neutrality_matrix = all_sig_matrices{2};
     sig_metric3_matrix = all_sig_matrices{3};
-    metric3_swaps_a = zeros(m, 2); % Log for swap logic A.
-    swap_count_metric3a = 0;
+    if collect_details
+        metric3_swaps_a = zeros(m, 2); % Log for swap logic A.
+        swap_count_metric3a = 0;
+    end
     has_moved = false(1, num_datasets); % Prevents a dataset from being moved multiple times.
     % Logic 1 (A): One-time swap if Metric 2 was neutral.
     for idx = 1:(num_datasets - 1)
@@ -408,16 +447,22 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
            sig_metric3_matrix(d2, d1) % Metric 3 shows a significant win for the lower rank d2.
             
             final_order([idx, idx + 1]) = final_order([idx + 1, idx]);
-            swap_count_metric3a = swap_count_metric3a + 1;
-            metric3_swaps_a(swap_count_metric3a, :) = [d2, d1];
+            if collect_details
+                swap_count_metric3a = swap_count_metric3a + 1;
+                metric3_swaps_a(swap_count_metric3a, :) = [d2, d1];
+            end
             has_moved([d1, d2]) = true;
         end
     end
-    metric3_swaps_a = metric3_swaps_a(1:swap_count_metric3a, :);
+    if collect_details
+        metric3_swaps_a = metric3_swaps_a(1:swap_count_metric3a, :);
+    end
     
     % Logic 2 (B): Iterative swap if Metric 1 AND 2 were neutral.
-    metric3_swaps_b = zeros(m, 2); % Log for swap logic B.
-    swap_count_metric3b = 0;
+    if collect_details
+        metric3_swaps_b = zeros(m, 2); % Log for swap logic B.
+        swap_count_metric3b = 0;
+    end
     
     % Backup state for Rollback safety
     backup_order_3b = final_order;
@@ -441,8 +486,10 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
             % If both are neutral and Metric 3 shows a significant difference.
             if metric1_neutral && metric2_neutral && sig_metric3_matrix(d2, d1)
                 final_order([k, k + 1]) = final_order([k + 1, k]);
-                swap_count_metric3b = swap_count_metric3b + 1;
-                metric3_swaps_b(swap_count_metric3b, :) = [d2, d1];
+                if collect_details
+                    swap_count_metric3b = swap_count_metric3b + 1;
+                    metric3_swaps_b(swap_count_metric3b, :) = [d2, d1];
+                end
                 changed = true;
             end
         end
@@ -456,12 +503,16 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
             warning(lang.warnings.cycle_detected_m3);
         end
         final_order = backup_order_3b;
-        swap_count_metric3b = 0;
-        metric3_swaps_b = zeros(0, 2);
+        if collect_details
+            swap_count_metric3b = 0;
+            metric3_swaps_b = zeros(0, 2);
+        end
         cycle_detected_m3b = true;
     end
     
-    metric3_swaps_b = unique(metric3_swaps_b(1:swap_count_metric3b, :), 'rows');
+    if collect_details
+        metric3_swaps_b = unique(metric3_swaps_b(1:swap_count_metric3b, :), 'rows');
+    end
 end
 % Always set the final intermediate order, even if M3 logic was skipped.
 intermediate_orders.after_metric3 = final_order;

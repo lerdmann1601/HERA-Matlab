@@ -500,8 +500,13 @@ function save_log(results, thresholds, config, shared_info)
                 for j = 1:numel(row_data)
                     cell_content = row_data{j};
                     if isnumeric(cell_content)
-                        % Apply specific formatting for numeric types.
-                        if any(j == [4, 5]), export_cell_array{i, j} = sprintf('%.4f', cell_content);
+                        % Apply specific formatting for numeric types (preserve precision for tiny non-zero p-values/alphas).
+                        if any(j == [4, 5])
+                            if isfinite(cell_content) && cell_content > 0 && cell_content < 1e-4
+                                export_cell_array{i, j} = sprintf('%.4e', cell_content);
+                            else
+                                export_cell_array{i, j} = sprintf('%.4f', cell_content);
+                            end
                         elseif any(j == [8, 9, 11]), export_cell_array{i, j} = sprintf('%.3f', cell_content);
                         elseif j == 6, export_cell_array{i, j} = sprintf('%+.3f', cell_content);
                         else, export_cell_array{i, j} = num2str(cell_content);

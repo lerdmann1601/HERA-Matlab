@@ -129,13 +129,14 @@ function results = run_ranking(userInput)
     
     % Pre-initialize output so aborts never trigger MATLAB:unassignedOutputs
     results = [];
+    existing_figs = findall(groot, 'Type', 'figure');
     
     tic; % Start a timer to measure the total execution time.
     [userInput, setupData] = HERA.run.setup_environment(userInput);
     
-    % Ensure resources (diary and global RandStream) are cleaned up automatically when this function exits.
+    % Ensure resources (diary, global RandStream, and any leaked invisible figures) are cleaned up automatically on exit.
     % setup_environment enables the diary and may replace the global RandStream. We must ensure both are restored.
-    cleanupObj = onCleanup(@() cleanup_run_resources(setupData.orig_stream));
+    cleanupObj = onCleanup(@() cleanup_run_resources(setupData.orig_stream, existing_figs));
 
     %% 5. Load and Validate Data
     % Call the data loading function to import and validate the metric data.
@@ -176,12 +177,24 @@ function results = run_ranking(userInput)
     end
 end
 
-function cleanup_run_resources(orig_stream)
+function cleanup_run_resources(orig_stream, existing_figs)
     diary('off');
     if ~isempty(orig_stream)
         try
             RandStream.setGlobalStream(orig_stream);
         catch
         end
+    end
+    % Close any invisible figures created during this run that remained open on early abort
+    try
+        current_figs = findall(groot, 'Type', 'figure');
+        new_figs = setdiff(current_figs, existing_figs);
+        for f_idx = 1:numel(new_figs)
+            f = new_figs(f_idx);
+            if isgraphics(f) && strcmpi(get(f, 'Visible'), 'off')
+                close(f);
+            end
+        end
+    catch
     end
 end
