@@ -1112,12 +1112,12 @@ def plot_effect_sensitivity(
     """
     ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df["Candidates"].values else df["Candidates"].iloc[0]
 
-    # Search for candidate_ranks.csv / candidate_ranks_<timestamp>.csv
+    # Search for latest candidate_ranks.csv / candidate_ranks_<timestamp>.csv
     csv_candidates = [rank_data_path] if rank_data_path else []
     for base in [output_path.parent, output_path.parent.parent, output_path.parent.parent / "CSVs", output_path.parent / "CSVs", DATA_DIR, DATA_DIR / "Simulation_Output", DATA_DIR / "Simulation_Output" / "CSVs"]:
         if base.exists():
-            csv_candidates.extend(sorted(base.glob("CSVs/candidate_ranks*.csv")))
-            csv_candidates.extend(sorted(base.glob("candidate_ranks*.csv")))
+            csv_candidates.extend(sorted(base.glob("CSVs/candidate_ranks*.csv"), reverse=True))
+            csv_candidates.extend(sorted(base.glob("candidate_ranks*.csv"), reverse=True))
     target_csv = None
     for p in csv_candidates:
         if p and Path(p).exists() and os.path.getsize(p) > 0:
@@ -1217,7 +1217,7 @@ def plot_effect_sensitivity(
 
                 ax_bot.set_title(f"(B{col_idx+1}) Assigned vs. True Rank: {eff_name} (Δ = {delta}%, d ≈ {d_val})", fontweight="bold", fontsize=10.5, loc="left")
                 ax_bot.set_xlabel(f"Ground-Truth Rank ($1 \\dots {N}$)", fontsize=10.5)
-                ax_bot.set_ylabel(r"Assigned Rank (Median $\pm$ IQR)", fontsize=10.5)
+                ax_bot.set_ylabel("Assigned Rank (Median, IQR [Q25–Q75])", fontsize=10.5)
                 ax_bot.set_xticks(range(1, N + 1))
                 ax_bot.set_yticks(range(1, N + 1))
                 ax_bot.set_xlim(0.4, N + 0.6)
@@ -1340,12 +1340,12 @@ def plot_correlation_sensitivity(
     """
     ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df["Candidates"].values else df["Candidates"].iloc[0]
 
-    # Search for candidate_ranks.csv / candidate_ranks_<timestamp>.csv
+    # Search for latest candidate_ranks.csv / candidate_ranks_<timestamp>.csv
     csv_candidates = [rank_data_path] if rank_data_path else []
     for base in [output_path.parent, output_path.parent.parent, output_path.parent.parent / "CSVs", output_path.parent / "CSVs", DATA_DIR, DATA_DIR / "Simulation_Output", DATA_DIR / "Simulation_Output" / "CSVs"]:
         if base.exists():
-            csv_candidates.extend(sorted(base.glob("CSVs/candidate_ranks*.csv")))
-            csv_candidates.extend(sorted(base.glob("candidate_ranks*.csv")))
+            csv_candidates.extend(sorted(base.glob("CSVs/candidate_ranks*.csv"), reverse=True))
+            csv_candidates.extend(sorted(base.glob("candidate_ranks*.csv"), reverse=True))
     target_csv = None
     for p in csv_candidates:
         if p and Path(p).exists() and os.path.getsize(p) > 0:
@@ -1444,7 +1444,7 @@ def plot_correlation_sensitivity(
 
                 ax_bot.set_title(f"(B{col_idx+1}) Assigned Rank vs. Ground Truth: {title_condition}", fontweight="bold", fontsize=11.0, loc="left")
                 ax_bot.set_xlabel(f"Ground-Truth Rank ($1 \\dots {N}$)", fontsize=10.5)
-                ax_bot.set_ylabel(r"Assigned Rank (Median $\pm$ IQR)", fontsize=10.5)
+                ax_bot.set_ylabel("Assigned Rank (Median, IQR [Q25–Q75])", fontsize=10.5)
                 ax_bot.set_xticks(range(1, N + 1))
                 ax_bot.set_yticks(range(1, N + 1))
                 ax_bot.set_xlim(0.4, N + 0.6)
@@ -1615,7 +1615,8 @@ def plot_compensatory_failure(
 def plot_candidate_rank_stability(
     output_path: Path, 
     rank_data_path: Optional[Path] = None, 
-    pdf_path: Optional[Path] = None
+    pdf_path: Optional[Path] = None,
+    noise_filter: Optional[float] = DEFAULT_NOISE
 ) -> None:
     """
     Plots Middle-Field Rank Stability across candidate scales using Non-Parametric Median and IQR.
@@ -1657,8 +1658,8 @@ def plot_candidate_rank_stability(
     ]
     for base in [output_path.parent, output_path.parent.parent]:
         if base.exists():
-            csv_candidates.extend(sorted(base.glob("CSVs/candidate_ranks*.csv")))
-            csv_candidates.extend(sorted(base.glob("candidate_ranks*.csv")))
+            csv_candidates.extend(sorted(base.glob("CSVs/candidate_ranks*.csv"), reverse=True))
+            csv_candidates.extend(sorted(base.glob("candidate_ranks*.csv"), reverse=True))
 
     target_csv = None
     for p in csv_candidates:
@@ -1681,15 +1682,17 @@ def plot_candidate_rank_stability(
         print("    [Notice] candidate_ranks.csv contains none of the target methods. Skipped Figure 10.")
         return
 
-    # Restrict to the baseline condition annotated in the subtitle (n=50, sigma=4%, Medium effect, rho=0.0)
+    # Restrict to the baseline condition when noise_filter is specified (or pool across all noise levels if None)
     req_cols = {"SampleSize", "Noise", "EffectMagnitude", "Correlation"}
     if req_cols.issubset(df_ranks.columns):
-        df_base = df_ranks[
+        mask = (
             (df_ranks["SampleSize"] == DEFAULT_SAMPLE_SIZE)
-            & (df_ranks["Noise"] == DEFAULT_NOISE)
             & (df_ranks["EffectMagnitude"] == DEFAULT_EFFECT)
             & (df_ranks["Correlation"] == DEFAULT_CORRELATION)
-        ]
+        )
+        if noise_filter is not None:
+            mask = mask & (df_ranks["Noise"] == noise_filter)
+        df_base = df_ranks[mask]
         if not df_base.empty:
             df_ranks = df_base
 
@@ -1791,7 +1794,7 @@ def plot_candidate_rank_stability(
 
         ax_bot.set_title(f"(B{col_idx+1}) Assigned Rank vs. Ground Truth (N = {N})", fontweight="bold", fontsize=11.5, loc="left")
         ax_bot.set_xlabel(f"Ground-Truth Rank ($1 \\dots {N}$)", fontsize=11)
-        ax_bot.set_ylabel("Assigned Rank (Median $\\pm$ IQR)", fontsize=11)
+        ax_bot.set_ylabel("Assigned Rank (Median, IQR [Q25–Q75])", fontsize=11)
         ax_bot.set_xticks(range(1, N + 1))
         ax_bot.set_yticks(range(1, N + 1))
         ax_bot.set_xlim(0.4, N + 0.6)
@@ -2893,7 +2896,7 @@ def main() -> None:
         default=None,
         help="Custom output directory for consolidated PDF reports (default: Reports/ inside simulation folder)"
     )
-    args, _ = parser.parse_known_args()
+    args = parser.parse_args()
 
     latest_res = None
     run_dir = None

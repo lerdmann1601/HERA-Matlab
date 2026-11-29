@@ -212,7 +212,11 @@ def main() -> None:
     except ImportError:
         import plot_results
     plots_dir.mkdir(parents=True, exist_ok=True)
-    plot_results.plot_candidate_rank_stability(plots_dir / "middle_field_rank_stability.png", out_csv)
+    plot_results.plot_candidate_rank_stability(
+        plots_dir / "middle_field_rank_stability.png",
+        out_csv,
+        noise_filter=None
+    )
     print(f"[Done] Figure 10 re-rendered with all 3 scales: {plots_dir / 'middle_field_rank_stability.png'}")
 
 if __name__ == "__main__":

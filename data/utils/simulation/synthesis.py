@@ -105,11 +105,11 @@ def get_ground_truth_means(
         "C5": [77.5, base_m2, base_m3],
     }
 
-    # Step size for descending baseline candidates C6 .. C_{N-1}
+    # Step size for descending baseline candidates C6 .. C_{N-1} spanning [m1_start, m1_end]
     num_middle = max(1, num_candidates - 6)
     m1_start = 76.0
     m1_end = 68.0
-    step = (m1_start - m1_end) / max(1, num_middle)
+    step = (m1_start - m1_end) / max(1, num_middle - 1) if num_middle > 1 else 0.0
 
     for i in range(6, num_candidates):
         means[f"C{i}"] = [round(m1_start - (i - 6) * step, 2), base_m2, base_m3]

@@ -285,6 +285,60 @@ class TestSimulationUtils(unittest.TestCase):
         cfg = wf.create_hera_config(Path("/tmp/in"), Path("/tmp/out"))
         self.assertEqual(cfg["userInput"]["ranking_mode"], run_workflow.RANKING_MODE)
 
+    def test_synthesis_baseline_gradient_spans_exact_endpoints(self):
+        from simulation.synthesis import get_ground_truth_means
+
+        means, true_order = get_ground_truth_means("Core Benchmark", 12, delta=2.0)
+        self.assertEqual(len(true_order), 12)
+        self.assertAlmostEqual(means["C6"][0], 76.0, places=6)
+        self.assertAlmostEqual(means["C11"][0], 68.0, places=6)
+        # Monotonically decreasing M1 across middle baseline gradient C6..C11
+        m1_mid = [means[f"C{i}"][0] for i in range(6, 12)]
+        self.assertTrue(all(a > b for a, b in zip(m1_mid, m1_mid[1:])))
+
+    def test_reporting_wilson_ci_and_ordinal_pi95_bounds(self):
+        from simulation.reporting import _compute_binary_rate_stats, compute_detailed_pooled_statistics
+
+        # Wilson score CI must be non-degenerate at 0% and 100% boundary rates
+        p0, _, lo0, hi0 = _compute_binary_rate_stats(np.zeros(20))
+        self.assertEqual(p0, 0.0)
+        self.assertEqual(lo0, 0.0)
+        self.assertGreater(hi0, 0.0)
+
+        p1, _, lo1, hi1 = _compute_binary_rate_stats(np.ones(20))
+        self.assertEqual(p1, 1.0)
+        self.assertLess(lo1, 1.0)
+        self.assertEqual(hi1, 1.0)
+
+        # Ordinal metrics in detailed pooled statistics include explicit PI95 bounds
+        rows = [
+            {
+                "Suite": "Core",
+                "Candidates": 12,
+                "SampleSize": 50,
+                "Noise": 4.0,
+                "EffectMagnitude": "Medium",
+                "Correlation": 0.0,
+                "Iteration": it,
+                "Method": "HERA",
+                "TopChoice": 1.0,
+                "CompleteRank": 1.0,
+                "KendallTau": 0.8 + 0.01 * it,
+                "SpearmanRho": 0.85 + 0.01 * it,
+                "FalseSuperiority": 0.0,
+                "CompensatoryError": 0.0,
+                "RankDisplacement": 0.1 * it,
+                "TopChoiceRankRegret": 0.0,
+            }
+            for it in range(10)
+        ]
+        det = compute_detailed_pooled_statistics(pd.DataFrame(rows))
+        self.assertIn("PI95_Lower", det.columns)
+        self.assertIn("PI95_Upper", det.columns)
+        tau_row = det[(det["Scenario"] == "Core_Grand_Pooled") & (det["Metric"] == "KendallTau")].iloc[0]
+        self.assertAlmostEqual(float(tau_row["PI95_Lower"]), float(tau_row["CI95_Lower"]), places=6)
+        self.assertAlmostEqual(float(tau_row["PI95_Upper"]), float(tau_row["CI95_Upper"]), places=6)
+
 
 if __name__ == "__main__":
     unittest.main()

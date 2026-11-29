@@ -305,7 +305,7 @@ def main() -> None:
         default=None,
         help="Optional scenario ID filter to execute specific conditions (e.g. --scenarios SC_001 SC_022 or 'SC_001,SC_022')"
     )
-    args, _ = parser.parse_known_args()
+    args = parser.parse_args()
     sim_iterations = args.iterations
     if sim_iterations <= 0:
         parser.error("--iterations must be a positive integer.")

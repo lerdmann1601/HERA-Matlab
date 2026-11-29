@@ -70,15 +70,22 @@ def append_results_to_csv(
 
 def _compute_binary_rate_stats(vals: np.ndarray) -> Tuple[float, float, float, float]:
     """
-    Computes mean rate, sample standard deviation, and clipped Wald 95% confidence bounds.
+    Computes mean rate, sample standard deviation, and Wilson score 95% confidence bounds.
+
+    Description:
+        Uses the Wilson score interval for binomial proportions so confidence intervals
+        remain well-calibrated and non-degenerate at boundary rates (0% and 100%).
     """
     n_obs = len(vals)
     p = float(np.mean(vals))
     std_val = float(np.std(vals, ddof=1)) if n_obs > 1 else 0.0
-    # Retain clipped Wald normal-approximation bounds for strict bit-identity with existing CSV outputs
-    se = float(np.sqrt(max(0.0, p * (1.0 - p)) / n_obs))
-    ci_low = float(max(0.0, p - 1.959963984540054 * se))
-    ci_high = float(min(1.0, p + 1.959963984540054 * se))
+    z = 1.959963984540054
+    z2 = z * z
+    denom = 1.0 + (z2 / n_obs)
+    center = (p + z2 / (2.0 * n_obs)) / denom
+    half_width = (z / denom) * float(np.sqrt((p * (1.0 - p) / n_obs) + (z2 / (4.0 * n_obs * n_obs))))
+    ci_low = float(max(0.0, center - half_width))
+    ci_high = float(min(1.0, center + half_width))
     return p, std_val, ci_low, ci_high
 
 
@@ -122,11 +129,11 @@ def _populate_group_metrics(
 
     Description:
         Enforces scale-appropriate statistical reporting aligned with HERA's +analysis standards:
-          - Binary indicator metrics (BINARY_METRIC_COLS): Mean rate, Std, and clipped Wald 95% confidence bounds
+          - Binary indicator metrics (BINARY_METRIC_COLS): Mean rate, Std, and Wilson score 95% confidence bounds
             (omitting degenerate 0/1 quantile columns).
           - Ordinal & rank metrics (ORDINAL_METRIC_COLS): Non-parametric Median, IQR, Q1, Q3,
-            95% empirical percentile interval (2.5th-97.5th, stored under CI95_Lower/CI95_Upper matching
-            calc_pooled_csv.m schema), Min, and Max (omitting parametric Mean/Std).
+            95% empirical percentile interval (2.5th-97.5th, exposed under PI95_Lower/PI95_Upper and
+            CI95_Lower/CI95_Upper for schema compatibility), Min, and Max (omitting parametric Mean/Std).
           - Empirical scenario effect checks (optional): Non-parametric Median and IQR of Observed_Median_Cliffs_d
             and pairwise M1/M2 medians for scenario calibration traceability.
 
@@ -166,6 +173,8 @@ def _populate_group_metrics(
         row[f"{m}_IQR"] = iqr_val
         row[f"{m}_Q1"] = q25
         row[f"{m}_Q3"] = q75
+        row[f"{m}_PI95_Lower"] = q2_5
+        row[f"{m}_PI95_Upper"] = q97_5
         row[f"{m}_CI95_Lower"] = q2_5
         row[f"{m}_CI95_Upper"] = q97_5
         row[f"{m}_Min"] = min_val
@@ -525,6 +534,8 @@ def compute_detailed_pooled_statistics(df_results: pd.DataFrame) -> pd.DataFrame
                         "Q3": np.nan,
                         "CI95_Lower": round(ci_low, 4),
                         "CI95_Upper": round(ci_high, 4),
+                        "PI95_Lower": np.nan,
+                        "PI95_Upper": np.nan,
                         "Min": np.nan,
                         "Max": np.nan
                     })
@@ -543,6 +554,8 @@ def compute_detailed_pooled_statistics(df_results: pd.DataFrame) -> pd.DataFrame
                         "Q3": round(q75, 4),
                         "CI95_Lower": round(q2_5, 4),
                         "CI95_Upper": round(q97_5, 4),
+                        "PI95_Lower": round(q2_5, 4),
+                        "PI95_Upper": round(q97_5, 4),
                         "Min": round(min_val, 4),
                         "Max": round(max_val, 4)
                     })

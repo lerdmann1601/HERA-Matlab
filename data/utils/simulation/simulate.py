@@ -344,12 +344,12 @@ def run_sliding_window_pipeline(
         log_step = 1
 
     interrupted = False
+    interrupt_logged = False
 
     def sig_handler(sig, frame):
-        """Handles external SIGINT/SIGTERM termination signals gracefully."""
+        """Handles external SIGINT/SIGTERM termination signals safely without calling logging locks."""
         nonlocal interrupted
         interrupted = True
-        logger.warning("\n[Interrupt] Received stop signal! Terminating worker pool and securing partial data...")
     original_sigint = signal.signal(signal.SIGINT, sig_handler)
     original_sigterm = signal.signal(signal.SIGTERM, sig_handler)
 
@@ -432,6 +432,9 @@ def run_sliding_window_pipeline(
             # Process tasks continuously as they complete (Zero Worker Idle Time)
             while active_futures:
                 if interrupted:
+                    if not interrupt_logged:
+                        interrupt_logged = True
+                        logger.warning("\n[Interrupt] Received stop signal! Terminating worker pool and securing partial data...")
                     for f in list(active_futures.keys()):
                         f.cancel()
                     break
