@@ -174,13 +174,17 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         % 1. Error Distribution (Boxplot)
         nexttile; hold on;
         d_plot = d_val.err;
+        n_clipped = 0;
+        clip_label = '';
         
-        % Dynamic scaling for absolute vs percentage
+        % Dynamic scaling for absolute vs percentage (annotate clipped extremes transparently)
         if contains(label_str, '(Abs)')
-            % Case 1: Absolute Error (Thresholds) -> Range [0, 1]
+            % Case 1: Absolute Error (Thresholds) -> Range [-1, 1]
             max_actual_err = max(abs(d_plot(abs(d_plot) < 1)), [], 'all', 'omitnan');
             if isempty(max_actual_err) || isnan(max_actual_err), max_actual_err = 0.05; end
             y_err_max = max(0.05, max_actual_err * 1.2); % Min scale ±0.05
+            n_clipped = sum(abs(d_plot(:)) > 1);
+            clip_label = '±1.0';
             d_plot(d_plot > 1) = 1; d_plot(d_plot < -1) = -1;
         else
             % Case 2: Percentage Error (BCa, Ranking) -> Range [-Inf, Inf]
@@ -188,6 +192,8 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
             max_actual_err = max(abs(d_plot(abs(d_plot) < 30)), [], 'all', 'omitnan');
             if isempty(max_actual_err) || isnan(max_actual_err), max_actual_err = 5.0; end
             y_err_max = max(5.0, max_actual_err * 1.2); % Min scale ±5%
+            n_clipped = sum(abs(d_plot(:)) > 50);
+            clip_label = '±50%';
             d_plot(d_plot > 50) = 50; d_plot(d_plot < -50) = -50; % Cap data display at 50%
         end
         
@@ -199,7 +205,11 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         end
         xticks(1:num_modes); xticklabels(modes);
         ylabel(label_str, 'FontWeight', 'bold', 'Color', 'k');
-        title('Error Distribution', 'Color', 'k', 'FontSize', 12);
+        if n_clipped > 0
+            title(sprintf('Error Distribution (%d clipped at %s)', n_clipped, clip_label), 'Color', 'k', 'FontSize', 12);
+        else
+            title('Error Distribution', 'Color', 'k', 'FontSize', 12);
+        end
         ylim([-y_err_max, y_err_max]);
         setup_axis();
         

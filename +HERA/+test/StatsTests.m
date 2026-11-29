@@ -208,56 +208,65 @@ classdef StatsTests < matlab.unittest.TestCase
             
             graphics_dir = testCase.tempDir;
             csv_dir = testCase.tempDir;
-            manual_B = 100; % Small fixed B
+            manual_B = 250; % Exceeds min_batch_size/rng_chunk_size so multi-batch splitting actually triggers
             
             % Shared RNG Stream
             s = RandStream('mlfg6331_64', 'Seed', 9999);
             base_name = 'BatchTest';
             
             % 2. Setup Configs
-            % cfg_batch: Target memory ~0 MB -> Forces Loops (Batch Size ~100)
+            % cfg_batch: Tiny target_memory + min_batch_size=50 -> Forces 5 batches (5 x 50)
             cfg_batch = HERA.default();
             cfg_batch.timestamp = '20250101_000000';
-            cfg_batch.system.target_memory = 0.000001; 
+            cfg_batch.create_reports = false;
+            cfg_batch.create_csvs = false;
+            cfg_batch.quiet_mode = true;
+            cfg_batch.num_workers = 1;
+            cfg_batch.system.target_memory = 0.000001;
+            cfg_batch.system.min_batch_size = 50;
+            cfg_batch.system.rng_chunk_size = 50;
+            cfg_batch.system.respect_ram_over_min_batch = false;
             cfg_batch.bootstrap_ci.n_trials = 2;
-            cfg_batch.bootstrap_ci.B_start = 5000; % Ensure B is large enough to trigger batching
-            cfg_batch.bootstrap_ci.B_end = 5000;
-            cfg_batch.metric_names = metric_names; % Sync metric names with data
+            cfg_batch.metric_names = metric_names;
             
-            % cfg_vec: Target memory 10 GB -> Forces Vectorized (Batch Size = B)
+            % cfg_vec: Target memory 10 GB + 4 workers -> Forces Single Batch (1 x 250)
             cfg_vec = cfg_batch;
+            cfg_vec.num_workers = 4;
             cfg_vec.system.target_memory = 10000;
+
+            % Verify that multi-batch splitting genuinely occurs for cfg_batch vs single-batch for cfg_vec
+            [~, nb_batch] = HERA.run.get_batch_config(cfg_batch, manual_B, 1024);
+            [~, nb_vec]   = HERA.run.get_batch_config(cfg_vec, manual_B, 1024);
+            testCase.verifyGreaterThan(nb_batch, int32(1), 'cfg_batch must exercise genuine multi-batch splitting');
+            testCase.verifyEqual(nb_vec, int32(1), 'cfg_vec must run in single-batch mode');
             
             % --- Test 1: calculate_thresholds ---
-            % Call twice, resetting stream in between
-            % Signature: [d_thresh, rel_thresh, ...] = calculate_thresholds(all_data, num_probanden, config, graphics_dir, manual_B, s, styles, lang)
-            
             s.reset();
-            T_batch = evalc(['[d_t_b, r_t_b] = HERA.calculate_thresholds(' ...
+            [~] = evalc(['[d_t_b, r_t_b] = HERA.calculate_thresholds(' ...
                 'all_data, n, cfg_batch, graphics_dir, manual_B, s, testCase.styles, testCase.lang);']);
             
             s.reset();
-            T_vec   = evalc(['[d_t_v, r_t_v] = HERA.calculate_thresholds(' ...
+            [~] = evalc(['[d_t_v, r_t_v] = HERA.calculate_thresholds(' ...
                 'all_data, n, cfg_vec, graphics_dir, manual_B, s, testCase.styles, testCase.lang);']);
             
-            % Compare scalars/vectors
-            testCase.verifyEqual(d_t_b, d_t_v, 'AbsTol', 1e-10, 'Thresholds (Delta) differ between Batch and Vector modes');
-            testCase.verifyEqual(r_t_b, r_t_v, 'AbsTol', 1e-10, 'Thresholds (Rel) differ between Batch and Vector modes');
+            % Exact bit-identity across hardware/RAM batch configurations
+            testCase.verifyEqual(d_t_b, d_t_v, 'AbsTol', 0, 'Thresholds (Delta) must be bit-identical across batch sizes');
+            testCase.verifyEqual(r_t_b, r_t_v, 'AbsTol', 0, 'Thresholds (Rel) must be bit-identical across batch sizes');
             
             % --- Test 2: calculate_bca_ci ---
-            % Signature: [B_ci, ci_d_all, ...] = calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_probanden, config, metric_names, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
             s.reset();
-            T_batch_bca = evalc(['[~, ci_batch, ~, z0_batch, a_batch] = HERA.calculate_bca_ci(' ...
+            [~] = evalc(['[~, ci_batch, ~, z0_batch, a_batch] = HERA.calculate_bca_ci(' ...
                  'all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ' ...
                  'cfg_batch, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
              
             s.reset();
-            T_vec_bca   = evalc(['[~, ci_vec, ~, z0_vec, a_vec] = HERA.calculate_bca_ci(' ...
+            [~] = evalc(['[~, ci_vec, ~, z0_vec, a_vec] = HERA.calculate_bca_ci(' ...
                  'all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ' ...
                  'cfg_vec, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
                  
-            testCase.verifyEqual(ci_batch, ci_vec, 'AbsTol', 1e-10, 'BCA CI differs between Batch and Vector modes');
-            testCase.verifyEqual(z0_batch, z0_vec, 'AbsTol', 1e-10, 'BCA z0 differs between Batch and Vector modes');
+            testCase.verifyEqual(ci_batch, ci_vec, 'AbsTol', 0, 'BCa CI must be bit-identical across batch sizes');
+            testCase.verifyEqual(z0_batch, z0_vec, 'AbsTol', 0, 'BCa z0 must be bit-identical across batch sizes');
+            testCase.verifyEqual(a_batch, a_vec, 'AbsTol', 0, 'BCa a must be bit-identical across batch sizes');
             
             % --- Test 3: bootstrap_ranking ---
             % Signature: [final_bootstrap_ranks, ...] = bootstrap_ranking(all_data, thresholds, config, dataset_names, final_rank, pair_idx_all, num_probanden, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
@@ -267,14 +276,14 @@ classdef StatsTests < matlab.unittest.TestCase
             dummy_thresh.rel_thresh = 0.5;
             
             s.reset();
-            T_batch_rank = evalc(['[rank_dist_b] = HERA.bootstrap_ranking(' ...
+            [~] = evalc(['[rank_dist_b] = HERA.bootstrap_ranking(' ...
                 'all_data_rank, dummy_thresh, cfg_batch, dataset_names, final_rank, pair_idx_rank, n, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
             
             s.reset();
-            T_vec_rank = evalc(['[rank_dist_v] = HERA.bootstrap_ranking(' ...
+            [~] = evalc(['[rank_dist_v] = HERA.bootstrap_ranking(' ...
                 'all_data_rank, dummy_thresh, cfg_vec, dataset_names, final_rank, pair_idx_rank, n, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
                 
-            testCase.verifyEqual(rank_dist_b, rank_dist_v, 'AbsTol', 1e-10, 'Ranking distribution differs');
+            testCase.verifyEqual(rank_dist_b, rank_dist_v, 'AbsTol', 0, 'Ranking distribution must be bit-identical across batch sizes');
         end
         
         function test_defaults_fallback(testCase)
@@ -453,6 +462,68 @@ classdef StatsTests < matlab.unittest.TestCase
             testCase.verifyTrue(swap_det.cycle_m2, 'Stage-2 non-adjacent cycle must be detected and trigger rollback');
             testCase.verifyFalse(swap_det.cycle_m3b, 'Stage-3B adjacent swaps on antisymmetric M3 must converge without false rollback');
             testCase.verifyEqual(sort(fr_cyc(:)), (1:3)', 'Final ranks must remain a valid permutation');
+        end
+
+        function test_draw_chunked_indices_invariance(testCase)
+            % Verify that draw_chunked_indices yields bit-identical columns across arbitrary batch sizes
+            
+            s = RandStream('mlfg6331_64', 'Seed', 777);
+            n_rows = 30;
+            total_B = 137;
+            chunk = 50;
+            offset = 5000;
+
+            % 1. Full single-batch draw
+            idx_full = HERA.run.draw_chunked_indices(s, offset, n_rows, 1, total_B, chunk);
+
+            % 2. Compare against aligned (50) and unaligned (17) multi-batch draws
+            for bs = [50, 17, 100]
+                idx_split = zeros(n_rows, total_B, 'int32');
+                col = 1;
+                while col <= total_B
+                    len = min(bs, total_B - col + 1);
+                    idx_split(:, col:(col + len - 1)) = HERA.run.draw_chunked_indices(s, offset, n_rows, col, len, chunk);
+                    col = col + len;
+                end
+                testCase.verifyEqual(idx_split, idx_full, sprintf('Batch size %d must be bit-identical to full draw', bs));
+            end
+        end
+
+        function test_ranking_hot_path_and_column_invariance(testCase)
+            % Verify that nargout < 6 hot-path matches full output and Stage-1 ties are column-order invariant
+            
+            % 1. Hot-path parity across M1_M2_M3
+            rng(101);
+            n = 30;
+            d_m1 = randn(n, 4) + [5, 4, 3, 2];
+            d_m2 = randn(n, 4) + [2, 6, 3, 2];
+            d_m3 = randn(n, 4) + [1, 1, 1, 8];
+            all_d = {d_m1, d_m2, d_m3};
+            pairs = nchoosek(1:4, 2);
+            eff = HERA.test.TestHelper.calculate_real_effects(all_d, 3);
+            thr = struct('d_thresh', [0.2, 0.2, 0.2], 'rel_thresh', [0.05, 0.05, 0.05]);
+            cfg = HERA.default();
+            cfg.ranking_mode = 'M1_M2_M3';
+            cfg.quiet_mode = true;
+            cfg.alphas = [0.05, 0.05, 0.05];
+
+            [ord_fast, rnk_fast] = HERA.calculate_ranking(all_d, eff, thr, cfg, {'A','B','C','D'}, pairs, testCase.lang);
+            [ord_full, rnk_full, ~, ~, ~, ~] = HERA.calculate_ranking(all_d, eff, thr, cfg, {'A','B','C','D'}, pairs, testCase.lang);
+            testCase.verifyEqual(ord_fast, ord_full, 'Fast path order must match detailed path');
+            testCase.verifyEqual(rnk_fast, rnk_full, 'Fast path ranks must match detailed path');
+
+            % 2. Column-permutation invariance under tied-win Stage-1 Condorcet cycle
+            m1_a = randn(n, 1) + 12;
+            m1_b = randn(n, 1) + 11;
+            m1_c = randn(n, 1) + 10;
+            eff1 = struct('d_vals_all', [0.2; -0.2; 0.2], 'rel_vals_all', [0.01; 0.01; 0.01]);
+            thr1 = struct('d_thresh', 0.9, 'rel_thresh', 0.9);
+            cfg1 = cfg; cfg1.ranking_mode = 'M1'; cfg1.alphas = 0.05;
+            [~, r1] = HERA.calculate_ranking({[m1_a, m1_b, m1_c]}, eff1, thr1, cfg1, {'A','B','C'}, [1 2; 1 3; 2 3], testCase.lang);
+            % Permute columns to [C, A, B] with matching antisymmetric d_vals
+            eff2 = struct('d_vals_all', [0.2; -0.2; 0.2], 'rel_vals_all', [0.01; 0.01; 0.01]);
+            [~, r2] = HERA.calculate_ranking({[m1_c, m1_a, m1_b]}, eff2, thr1, cfg1, {'C','A','B'}, [1 2; 1 3; 2 3], testCase.lang);
+            testCase.verifyEqual([r2(2); r2(3); r2(1)], r1(:), 'Stage-1 Condorcet tie-break must be invariant to column order');
         end
         
     end

@@ -450,12 +450,17 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
             close(to_close(isgraphics(to_close)));
 
             width = ci_d(1, 2) - ci_d(1, 1);
-            res_val = (width - sd.ref_bca_width) / max(abs(sd.ref_bca_width), 1e-6) * 100;
+            if abs(sd.ref_bca_width) > 1e-6
+                res_val = (width - sd.ref_bca_width) / abs(sd.ref_bca_width) * 100;
+            else
+                res_val = (width - sd.ref_bca_width) * 100;
+            end
             res_cost = conv_B;
             res_fail = ~stab_data.converged;
             
         elseif method_id == 3
-            % Ranking
+            % Ranking: Evaluate accuracy on the actual 95% rank CI width (matching bootstrap_ranking's
+            % convergence criterion), falling back to mean rank when reference CI width is zero.
             c = cfg; c.bootstrap_ranks = param;
             [boot_r, conv_B, stab_data, h1, h2] = ...
                 HERA.bootstrap_ranking(sd.all_data, sd.ref_thr_struct, c, sd.ds_names, sd.base_rank, sd.p_idx, sample_size, ...
@@ -465,8 +470,14 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
             to_close = [h1(:); h2(:)];
             close(to_close(isgraphics(to_close)));
 
-            mean_r = mean(boot_r(2, :));
-            res_val = (mean_r - sd.ref_rnk_mean) / max(abs(sd.ref_rnk_mean), 1e-6) * 100;
+            ci_bounds = quantile(boot_r, [0.025, 0.975], 2);
+            mean_ci_width = mean(ci_bounds(:, 2) - ci_bounds(:, 1));
+            if isfield(sd, 'ref_rnk_ci_width') && sd.ref_rnk_ci_width > 1e-6
+                res_val = (mean_ci_width - sd.ref_rnk_ci_width) / sd.ref_rnk_ci_width * 100;
+            else
+                mean_r = mean(boot_r(2, :));
+                res_val = (mean_r - sd.ref_rnk_mean) / max(abs(sd.ref_rnk_mean), 1e-6) * 100;
+            end
             res_cost = conv_B;
             res_fail = ~stab_data.converged;
         end
@@ -492,35 +503,54 @@ function s = init_storage(n, num_modes)
 end
 
 function d_all = generate_data_vectorized(sc, stream, N)
-    % Generates synthetic data based on the scenario configuration
+    % Generates synthetic data based on the scenario configuration.
+    % Supports optional paired subject-effect correlation (sc.rho in [0, 1))
+    % and MCAR missingness (sc.nan_rate in [0, 1)).
+    rho = 0.0;
+    if isfield(sc, 'rho') && ~isempty(sc.rho) && isnumeric(sc.rho) && isfinite(sc.rho)
+        rho = min(max(double(sc.rho), 0.0), 0.99);
+    end
+    nan_rate = 0.0;
+    if isfield(sc, 'nan_rate') && ~isempty(sc.nan_rate) && isnumeric(sc.nan_rate) && isfinite(sc.nan_rate)
+        nan_rate = min(max(double(sc.nan_rate), 0.0), 0.80);
+    end
+
+    % Draw standard normal matrix (optionally incorporating shared subject random effect)
+    function r_mat = draw_std_normal()
+        if rho > 0
+            z_subj = randn(stream, sc.n, 1);
+            r_mat = sqrt(rho) * z_subj + sqrt(1 - rho) * randn(stream, sc.n, N);
+        else
+            r_mat = randn(stream, sc.n, N);
+        end
+    end
+
     d_all = zeros(sc.n, N);
     switch sc.Dist
         case 'Normal'
             % Medium Effect (Calibrated for Cliff's Delta ~ 0.40)
             % Median Pairwise Difference approx 1.50 / SD 2.0 (Step 0.75)
             means = sc.Base + (0:N-1) * sc.Step;
-            r = randn(stream, sc.n, N);
-            d_all = means + sc.SD * r;
+            d_all = means + sc.SD * draw_std_normal();
+        case 'Null'
+            % Pure null scenario (identical population means across all candidates)
+            d_all = sc.Base + sc.SD * draw_std_normal();
         case 'Small Effect'
             % Small Effect (Calibrated for Cliff's Delta ~ 0.15)
             % Median Pairwise Difference approx 0.54 / SD 2.0 (Step 0.27)
             means = sc.Base + (0:N-1) * sc.Step;
-            r = randn(stream, sc.n, N);
-            d_all = means + sc.SD * r;
+            d_all = means + sc.SD * draw_std_normal();
         case 'Large Effect'
             % Large Effect (Calibrated for Cliff's Delta ~ 0.70)
             % Median Pairwise Difference approx 3.00 / SD 2.0 (Step 1.50)
             means = sc.Base + (0:N-1) * sc.Step;
-            r = randn(stream, sc.n, N);
-            d_all = means + sc.SD * r;
+            d_all = means + sc.SD * draw_std_normal();
         case 'Skewed'
             means = sc.Base + (0:N-1) * sc.Step;
-            r = randn(stream, sc.n, N);
-            d_all = exp(means + sc.SD * r);
+            d_all = exp(means + sc.SD * draw_std_normal());
         case 'Likert'
             centers = linspace(sc.Base, sc.End, N);
-            r = randn(stream, sc.n, N);
-            raw = centers + sc.SD * r;
+            raw = centers + sc.SD * draw_std_normal();
             d_all = min(7, max(1, round(raw)));
         case 'Bimodal'
             for k = 1:N
@@ -535,6 +565,12 @@ function d_all = generate_data_vectorized(sc, stream, N)
         otherwise
             error('HERA:Convergence:UnknownDistribution', ...
                   'Unknown scenario distribution type ''%s'' in convergence configuration.', string(sc.Dist));
+    end
+
+    % Apply optional MCAR missingness mask
+    if nan_rate > 0
+        nan_mask = rand(stream, sc.n, N) < nan_rate;
+        d_all(nan_mask) = NaN;
     end
 end
 
@@ -559,8 +595,12 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
         if ~exist(worker_temp_dir, 'dir'), mkdir(worker_temp_dir); end
     end
     
-    % Bit-Perfect Seeding Constraint
-    sim_seed = base_seed + (sc_idx-1)*scenario_seed_offset + s_idx;
+    % Bit-Perfect Seeding Constraint (decoupled from subset position via stable scenario ID)
+    sc_seed_idx = sc_idx;
+    if isfield(sc, 'id') && ~isempty(sc.id) && isnumeric(sc.id)
+        sc_seed_idx = sc.id;
+    end
+    sim_seed = base_seed + (sc_seed_idx - 1) * scenario_seed_offset + s_idx;
     ref_seed = sim_seed + reference_seed_offset;
     
     % Generate Data
@@ -570,12 +610,9 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
     p_idx_sim = nchoosek(1:N, 2);
     ds_names = cellstr("D" + (1:N));
     
-    % Calc Real Effects (Fast)
-    eff = HERA.test.TestHelper.calculate_real_effects(all_data, 1);
-    
     % Reference Calculations
     
-    % Ref: Thresholds
+    % Ref: Thresholds (also computes exact d_vals_all and rel_vals_all without +test coupling)
     ref_seed_thr = ref_seed + 1 * reference_step_offset;
     refStream = RandStream('mlfg6331_64', 'Seed', ref_seed_thr);
     if isstruct(refs.thr)
@@ -587,6 +624,7 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
     [ref_d_t, ref_r_t, ~, ~, d_vals_all, rel_vals_all, ~, ~, ~, h1, h2, h3, h4] = ...
         HERA.calculate_thresholds(all_data, sc.n, c_ref_thr, worker_temp_dir, man_thr, refStream, styles, lang);
     ref_thr_struct = struct('d_thresh', ref_d_t, 'rel_thresh', ref_r_t);
+    eff = struct('d_vals_all', d_vals_all, 'rel_vals_all', rel_vals_all);
     
     % Memory Management
     to_close = [h1(:); h2(:); h3(:); h4(:)];
@@ -633,14 +671,19 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
         boot_r_ref = [0 0; 0 0];
     end
     
+    % Compute reference rank CI width (aligned with bootstrap_ranking's convergence metric)
+    ref_ci_bounds = quantile(boot_r_ref, [0.025, 0.975], 2);
+    ref_rnk_ci_width = mean(ref_ci_bounds(:, 2) - ref_ci_bounds(:, 1));
+
     % Store Package
     sim_entry = struct(...
         'all_data', {all_data}, 'd_vals_all', d_vals_all, 'rel_vals_all', rel_vals_all, ...
         'p_idx', p_idx_sim, 'ds_names', {ds_names}, 'base_rank', base_rank, ...
         'ref_thr_struct', ref_thr_struct, 'ref_thr_d', ref_d_t(1), ...
         'ref_bca_width', ref_ci_d(1,2) - ref_ci_d(1,1), ...
-        'ref_rnk_mean', mean(boot_r_ref(2,:)), 'ref_seed', ref_seed, 'sim_seed', sim_seed, ...
-        'eff_median', median(abs(d_vals_all(:))), 'n', sc.n);
+        'ref_rnk_mean', mean(boot_r_ref(2,:)), 'ref_rnk_ci_width', ref_rnk_ci_width, ...
+        'ref_seed', ref_seed, 'sim_seed', sim_seed, ...
+        'eff_median', median(abs(d_vals_all(:)), 'omitnan'), 'n', sc.n);
 end
 
 %% Internal Helpers for Hybrid Execution

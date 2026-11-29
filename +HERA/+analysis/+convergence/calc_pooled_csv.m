@@ -16,7 +16,7 @@ function calc_pooled_csv(results, modes, out_dir, ts_str)
     end
     
     pooled_filename = fullfile(out_dir, sprintf('Pooled_Results_%s.csv', ts_str));
-    pooled_fid = fopen(pooled_filename, 'w');
+    pooled_fid = fopen(pooled_filename, 'w', 'n', 'UTF-8');
     
     if pooled_fid == -1
         warning('Could not create/open Pooled Results CSV: %s', pooled_filename);
@@ -26,17 +26,18 @@ function calc_pooled_csv(results, modes, out_dir, ts_str)
     fprintf(pooled_fid, 'Metric,Mode,Median_Error,IQR_Error,Error_Q1,Error_Q3,CI95_Lower,CI95_Upper,Min_Error,Max_Error,Median_Cost_B,IQR_Cost_B,Cost_Q1,Cost_Q3,Cost_CI95_Lower,Cost_CI95_Upper,Min_Cost,Max_Cost,Failure_Rate_Percent\n');
     fclose(pooled_fid);
     
+    % Check across ALL scenarios (not only results(1)) in case Scenario 1 failed completely
     metric_names = {};
     metric_fields = {};
-    if ~all(isnan(results(1).thr.err(:)))
+    if any(arrayfun(@(r) any(~isnan(r.thr.err(:))), results))
         metric_names{end+1} = 'Thresholds';
         metric_fields{end+1} = 'thr';
     end
-    if ~all(isnan(results(1).bca.err(:)))
+    if any(arrayfun(@(r) any(~isnan(r.bca.err(:))), results))
         metric_names{end+1} = 'BCa';
         metric_fields{end+1} = 'bca';
     end
-    if ~all(isnan(results(1).rnk.err(:)))
+    if any(arrayfun(@(r) any(~isnan(r.rnk.err(:))), results))
         metric_names{end+1} = 'Ranking';
         metric_fields{end+1} = 'rnk';
     end

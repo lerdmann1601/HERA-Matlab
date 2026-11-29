@@ -37,8 +37,10 @@ function passed = t09_ModeM1M3A(default_config, thresholds, n_subj, ~, lang)
     fprintf('[Test] Verifying M3A Tie-Break Logic (using M2 data).\n');
     fprintf('[Setup] M1: Neutral (A>B>C). M2: Strong C > B > A.\n');
     
-    % M1: Very close means (1.0 vs 0.98), large SD -> Neutral / No Signif. diff
-    m1_data = TestHelper.generate_exact_data(n_subj, [1.0 0.98, 0.0], 0.0);
+    % M1: All three pairs are neutral (RelDiff <= 0.02 < threshold 0.10), initial order A > B > C.
+    % Because C is also neutral vs A and B on M1, only the 1-move-per-dataset limit of Stage 3A
+    % stops C from swapping past A after (A, B) swap to [B, A, C].
+    m1_data = TestHelper.generate_exact_data(n_subj, [1.00, 0.99, 0.98], 0.0);
     
     % M2: Significant differences (C wins)
     m2_data = TestHelper.generate_exact_data(n_subj, [0, 10, 20], 1.0);

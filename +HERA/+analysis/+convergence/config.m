@@ -89,17 +89,17 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     end
     
     %% 2. Data Scenarios
-    % Define the 8 core scenarios with their scaling logic defaults.
-    % Base: Starting mean/offset, Step: Gap between means, SD: Noise.
+    % Define the 8 core scenarios with stable IDs and scaling logic defaults.
+    % Base: Starting mean/offset, Step: Gap between means, SD: Noise, rho: Paired subject correlation.
     sc_defs = [
-        struct('name', 'Baseline-S',    'n', 25,  'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0); 
-        struct('name', 'Baseline-M',    'n', 50,  'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0); 
-        struct('name', 'Baseline-L',    'n', 100, 'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0); 
-        struct('name', 'Skewness',      'n', 50,  'Dist', 'Skewed',       'Base', 2.0,  'Step', 0.1, 'End', NaN,  'Base2', NaN,  'SD', 0.4);
-        struct('name', 'Quantization',  'n', 50,  'Dist', 'Likert',       'Base', 3.0,  'Step', NaN, 'End', 5.0,  'Base2', NaN,  'SD', 1.5);
-        struct('name', 'Bimodality',    'n', 50,  'Dist', 'Bimodal',      'Base', 10.0, 'Step', 1.5, 'End', NaN,  'Base2', 15.0, 'SD', 1.0);
-        struct('name', 'Sensitivity',   'n', 50,  'Dist', 'Small Effect', 'Base', 10.0, 'Step', 0.27, 'End', NaN,  'Base2', NaN,  'SD', 2.0); 
-        struct('name', 'Discrimination','n', 50,  'Dist', 'Large Effect', 'Base', 10.0, 'Step', 1.50, 'End', NaN,  'Base2', NaN,  'SD', 2.0)  
+        struct('id', 1, 'name', 'Baseline-S',    'n', 25,  'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0, 'rho', 0.0, 'nan_rate', 0.0); 
+        struct('id', 2, 'name', 'Baseline-M',    'n', 50,  'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0, 'rho', 0.0, 'nan_rate', 0.0); 
+        struct('id', 3, 'name', 'Baseline-L',    'n', 100, 'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0, 'rho', 0.0, 'nan_rate', 0.0); 
+        struct('id', 4, 'name', 'Skewness',      'n', 50,  'Dist', 'Skewed',       'Base', 2.0,  'Step', 0.1,  'End', NaN,  'Base2', NaN,  'SD', 0.4, 'rho', 0.0, 'nan_rate', 0.0);
+        struct('id', 5, 'name', 'Quantization',  'n', 50,  'Dist', 'Likert',       'Base', 3.0,  'Step', NaN,  'End', 5.0,  'Base2', NaN,  'SD', 1.5, 'rho', 0.0, 'nan_rate', 0.0);
+        struct('id', 6, 'name', 'Bimodality',    'n', 50,  'Dist', 'Bimodal',      'Base', 10.0, 'Step', 1.5,  'End', NaN,  'Base2', 15.0, 'SD', 1.0, 'rho', 0.0, 'nan_rate', 0.0);
+        struct('id', 7, 'name', 'Sensitivity',   'n', 50,  'Dist', 'Small Effect', 'Base', 10.0, 'Step', 0.27, 'End', NaN,  'Base2', NaN,  'SD', 2.0, 'rho', 0.0, 'nan_rate', 0.0); 
+        struct('id', 8, 'name', 'Discrimination','n', 50,  'Dist', 'Large Effect', 'Base', 10.0, 'Step', 1.50, 'End', NaN,  'Base2', NaN,  'SD', 2.0, 'rho', 0.0, 'nan_rate', 0.0)  
     ];
     
     % Scenario Selection Logic ID
@@ -146,7 +146,7 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
                     if strcmp(f_ov{f}, 'Dist') && ~(ischar(ov.Dist) || isstring(ov.Dist))
                         error('HERA:Analysis:InvalidConfig', 'Scenario %d: "Dist" must be a string.', i);
                     end
-                    if ismember(f_ov{f}, {'Base','Step','End','Base2','SD'}) && ~isnumeric(ov.(f_ov{f}))
+                    if ismember(f_ov{f}, {'Base','Step','End','Base2','SD','rho','nan_rate'}) && ~isnumeric(ov.(f_ov{f}))
                         error('HERA:Analysis:InvalidConfig', 'Scenario %d: "%s" must be numeric.', i, f_ov{f});
                     end
                     % Preserve NaN for JSON null values (decoded as empty numeric [])
@@ -183,21 +183,27 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
             scenarios(i).name = def.name;
         end
         
+        scenarios(i).id = def.id;
         scenarios(i).n = def.n;
         scenarios(i).Dist = def.Dist;
         
         % Store scaling parameters and metadata for simulate.m/reports
-        scenarios(i).Base  = def.Base;
-        scenarios(i).Step  = def.Step;
-        scenarios(i).End   = def.End;
-        scenarios(i).Base2 = def.Base2;
-        scenarios(i).SD    = def.SD;
+        scenarios(i).Base     = def.Base;
+        scenarios(i).Step     = def.Step;
+        scenarios(i).End      = def.End;
+        scenarios(i).Base2    = def.Base2;
+        scenarios(i).SD       = def.SD;
+        scenarios(i).rho      = def.rho;
+        scenarios(i).nan_rate = def.nan_rate;
         
         % Generate dynamic DataSummary
         switch def.Dist
             case {'Normal', 'Large Effect', 'Small Effect'}
                 scenarios(i).DataSummary = sprintf('%d Datasets, Means %.1f-%.1f, SD = %.1f', ...
                     N, def.Base, def.Base + (N-1)*def.Step, def.SD);
+            case 'Null'
+                scenarios(i).DataSummary = sprintf('%d Datasets, Identical Means %.1f, SD = %.1f (Null)', ...
+                    N, def.Base, def.SD);
             case 'Skewed'
                 scenarios(i).DataSummary = sprintf('%d Datasets, Means %.1f-%.1f (Log), SD = %.1f (Log)', ...
                     N, def.Base, def.Base + (N-1)*def.Step, def.SD);
@@ -212,10 +218,10 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     end
     
     %% 3. Parameter Sets
-    % Thresholds
-    p_thr{1} = struct('n', 15, 'sm', 2, 'st', 2, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 10000); 
-    p_thr{2} = struct('n', 25, 'sm', 3, 'st', 3, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 10000); 
-    p_thr{3} = struct('n', 35, 'sm', 4, 'st', 4, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 10000); 
+    % Thresholds (aligned with HERA.default().bootstrap_thresholds.B_end = 15000)
+    p_thr{1} = struct('n', 15, 'sm', 2, 'st', 2, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 15000); 
+    p_thr{2} = struct('n', 25, 'sm', 3, 'st', 3, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 15000); 
+    p_thr{3} = struct('n', 35, 'sm', 4, 'st', 4, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 15000); 
     
     % BCa Confidence Intervals
     p_bca{1} = struct('n', 20, 'sm', 2, 'st', 2, 'tol', 0.03, 'start', 100, 'step', 200, 'end', 20000); 
@@ -324,7 +330,8 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
         cfg_base.bootstrap_seed_offset = customConfig.bootstrap_seed_offset;
     end
     
-    cfg_base.scenario_seed_offset = 10000;
+    % Scale scenario seed offset dynamically for large simulation counts to avoid collisions
+    cfg_base.scenario_seed_offset = max(10000, round(n_sims_per_cond) * 3);
     if isfield(customConfig, 'scenario_seed_offset') && isnumeric(customConfig.scenario_seed_offset)
         cfg_base.scenario_seed_offset = customConfig.scenario_seed_offset;
     end

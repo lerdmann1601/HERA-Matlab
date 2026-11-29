@@ -85,6 +85,17 @@ function passed = t02_HolmBonferroni(default_config, thresholds, n_subj, ~, lang
     % The helper returns alphas mapped to the input vector.
     alphas_match = max(abs(observed_alphas_vec - expected_alphas_vec)) < 1e-10;
 
+    % Validation 3: Analytical Step-Down Decision & NaN-Exclusion Check
+    % Known analytical case: p = [0.004, 0.014, 0.030, 0.200] with alpha = 0.05 (m = 4):
+    % Thresholds = [0.0125, 0.01667, 0.025, 0.05] -> reject #1 and #2, stop at #3 (0.030 > 0.025).
+    [sig_exact, adj_exact] = HERA.stats.holm_bonferroni([0.004, 0.014, 0.030, 0.200], 0.05);
+    exact_stepdown_ok = isequal(sig_exact(:)', [true, true, false, false]) && ...
+                        max(abs(adj_exact(:)' - [0.05/4, 0.05/3, 0.05/2, 0.05])) < 1e-12;
+    % NaN entry must be excluded from family size m (effective m = 2 -> thresholds 0.025, 0.05)
+    [sig_nan, adj_nan] = HERA.stats.holm_bonferroni([0.020, NaN, 0.040], 0.05);
+    nan_exclusion_ok = isequal(sig_nan(:)', [true, false, true]) && isnan(adj_nan(2)) && ...
+                       abs(adj_nan(1) - 0.025) < 1e-12;
+
     % Result Table 
     fprintf('\n[Result]\n');
     h_res = {'Metric', 'Value'}; 
@@ -95,11 +106,13 @@ function passed = t02_HolmBonferroni(default_config, thresholds, n_subj, ~, lang
         'Expected Min Alpha', sprintf('%.6f', expected_min_alpha);
         'Observed Min Alpha', sprintf('%.6f', min_alpha_observed);
         'Difference', sprintf('%.1e', abs(min_alpha_observed - expected_min_alpha));
-        'Full Vector Match', string(alphas_match)
+        'Full Vector Match', string(alphas_match);
+        'Exact Step-Down Check', string(exact_stepdown_ok);
+        'NaN Family-Size Exclusion', string(nan_exclusion_ok)
     };
     TestHelper.print_auto_table(h_res, table_data, d_align, h_align);
     
-    if abs(min_alpha_observed - expected_min_alpha) < 1e-6 && alphas_match
+    if abs(min_alpha_observed - expected_min_alpha) < 1e-6 && alphas_match && exact_stepdown_ok && nan_exclusion_ok
         fprintf('\n[Status] PASS: Correction correctly applied (Verified against HERA.stats.holm_bonferroni).\n');
         tests_passed = tests_passed + 1;
     else

@@ -43,11 +43,13 @@ function passed = t03_OutlierRobustness(default_config, thresholds, n_subj, ~, l
     d1_micro = ones(n_subj, 1) * 1.001;
     d2_micro = ones(n_subj, 1) * 1.000;
     
-    % Case 2: High RelDiff, but low Delta (Caused by a single massive outlier)
+    % Case 2: High RelDiff AND significant p-value, but low Cliff's Delta
+    % A tiny systematic shift (+0.01) yields p < 0.001, while one massive outlier inflates RelDiff >> 0.05,
+    % isolating the Cliff's Delta threshold (|d| < 0.20) as the sole failing criterion.
     rng(global_seed);
-    d3_noise = randn(n_subj, 1);
-    d4_outlier = d3_noise; 
-    d4_outlier(1) = 1000; % Massive Mean shift due to one value, Median unchanged
+    d3_noise = randn(n_subj, 1) + 10;
+    d4_outlier = d3_noise + 0.01;
+    d4_outlier(1) = 1000; % Massive Mean shift due to one value, stochastic dominance remains negligible
     
     data_robust = [d1_micro, d2_micro, d3_noise, d4_outlier];
     names_robust = {'Micro1', 'Micro2', 'Noise', 'Outlier'};
@@ -102,8 +104,10 @@ function passed = t03_OutlierRobustness(default_config, thresholds, n_subj, ~, l
     };
     TestHelper.print_auto_table(h_res, table_data, d_align, h_align);
     
-    % Validation
-    if ~win_micro && ~win_outlier
+    % Validation: Verify each case fails ONLY its intended threshold and yields no win
+    isolated_ok = (p_p1 < 0.01 && abs(d_p1) >= 0.20 && r_p1 < 0.05) && ...
+                  (p_p2 < 0.01 && abs(d_p2) < 0.20 && r_p2 >= 0.05);
+    if ~win_micro && ~win_outlier && isolated_ok
         fprintf('\n[Status] PASS: Partial criteria matches correctly rejected.\n');
         tests_passed = tests_passed + 1;
     else

@@ -28,7 +28,8 @@ function passed = t04_MathValidation(default_config, ~, ~, styles, lang)
     fprintf('[Test] Validation of mathematical corner cases (Zero Variance, SEM Logic, BCa Factors).\n');
     fprintf('[Setup] N=3 Candidates, n=20 Subjects, Fixed B=50.\n');
     
-    % Setup: Simple data for math check
+    % Setup: Deterministic data for mathematical validation
+    rng(123);
     % D1: Zero variance (all 0) -> Should trigger safety mechanisms (NaN protection)
     d1 = zeros(20, 3); 
     % D2: Small variance signal -> Should have normal thresholds

@@ -465,6 +465,46 @@ classdef UnitTests < matlab.unittest.TestCase
             
             testCase.verifyEqual(res.score, 100);
             testCase.verifyEqual(res.rank, 1);
+            testCase.verifyFalse(res.has_ties);
+        end
+
+        function test_batch_chunk_alignment_and_ram_safety(testCase)
+            % Case: Chunk-Aligned Batch Sizing and RAM-Safety Override
+            % Description: Verifies that get_batch_config aligns batches to rng_chunk_size,
+            %              respects max_batch_size, and enforces effective_memory when
+            %              respect_ram_over_min_batch is enabled.
+            
+            import HERA.run.get_batch_config
+            import HERA.run.get_target_memory
+            
+            % 1. Chunk alignment and max_batch_size override
+            cfg = struct();
+            cfg.num_workers = 1;
+            cfg.system.target_memory = 100;
+            cfg.system.rng_chunk_size = 50;
+            cfg.system.max_batch_size = 225;
+            [bs, nb, chunk] = get_batch_config(cfg, 1000, 100);
+            testCase.verifyEqual(chunk, 50);
+            testCase.verifyEqual(bs, 200, 'max_batch_size should align down to multiple of rng_chunk_size');
+            testCase.verifyEqual(nb, int32(5));
+
+            % 2. RAM-safe mode caps below min_batch_size when memory budget requires it
+            cfg_ram = struct();
+            cfg_ram.num_workers = 1;
+            cfg_ram.system.target_memory = 1; % 1 MB
+            cfg_ram.system.min_batch_size = 100;
+            cfg_ram.system.rng_chunk_size = 50;
+            cfg_ram.system.respect_ram_over_min_batch = true;
+            [bs_ram, ~] = get_batch_config(cfg_ram, 500, 100 * 1024); % ~10 items fit in 1 MB
+            testCase.verifyLessThanOrEqual(bs_ram, 10, 'RAM-safe mode must stay within effective_memory');
+            testCase.verifyGreaterThanOrEqual(bs_ram, 1);
+
+            % 3. Custom get_target_memory heuristic overrides
+            cfg_mem = struct();
+            cfg_mem.system.mem_per_gb_ram = 50;
+            cfg_mem.system.min_target_memory = 512;
+            [target_custom, ~, ~] = get_target_memory(cfg_mem);
+            testCase.verifyGreaterThanOrEqual(target_custom, 512);
         end
         
     end
