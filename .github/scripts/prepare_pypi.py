@@ -286,12 +286,15 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
     """)
 
     if "INJECTED METADATA START" in content:
-        # Re-run safe: replace previously injected block so metadata/version updates always take effect
+        # Re-run safe: preserve existing indentation when replacing previously injected metadata block
+        indent_match = re.search(r"^([ \t]*)# --- INJECTED METADATA START ---", content, flags=re.MULTILINE)
+        indent = indent_match.group(1) if indent_match else ""
         content = re.sub(
-            r"[ \t]*# --- INJECTED METADATA START ---[\s\S]*?setup\(\*\*setup_dict\)",
-            textwrap.indent(injection_code.rstrip("\n"), "    "),
+            r"^[ \t]*# --- INJECTED METADATA START ---[\s\S]*?setup\(\*\*setup_dict\)",
+            textwrap.indent(injection_code.rstrip("\n"), indent),
             content,
             count=1,
+            flags=re.MULTILINE,
         )
         setup_path.write_text(content, encoding="utf-8")
         print("  - Updated existing injected metadata block in setup.py.")

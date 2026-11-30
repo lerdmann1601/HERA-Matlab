@@ -102,7 +102,7 @@ class HeraSmartWrapper:
         """
         Delegates start_ranking to MATLAB Runtime after normalizing Path/scalar arguments.
         """
-        converted_args = []
+        converted_args: List[Any] = []
         for arg in args:
             if isinstance(arg, Path):
                 converted_args.append(str(arg))
@@ -185,10 +185,10 @@ class HeraSmartWrapper:
             if HAS_MATLAB and key not in _CELL_LIST_KEYS and _is_rectangular_numeric_seq(data):
                 try:
                     if isinstance(data[0], (list, tuple)):
-                        as_float = [[float(x) for x in row] for row in data]
-                    else:
-                        as_float = [float(x) for x in data]
-                    return matlab.double(as_float)
+                        as_float_2d: List[List[float]] = [[float(x) for x in row] for row in data]
+                        return matlab.double(as_float_2d)
+                    as_float_1d: List[float] = [float(x) for x in data]
+                    return matlab.double(as_float_1d)
                 except Exception:
                     pass
             return [self._convert_numpy_to_matlab(v) for v in data]

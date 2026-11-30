@@ -1805,11 +1805,26 @@ def plot_candidate_rank_stability(
 
     add_external_legend(fig, axes[0, 0], ncol=4, y_pos=-0.04)
     cand_str = ", ".join(map(str, desired_scales))
-    K = get_runs_per_point(df_ranks)
+    # Compute exact pooled trials per candidate point and accurate noise label for both filtered and pooled modes
+    if {"Candidates", "Method", "Candidate"}.issubset(df_ranks.columns) and not df_ranks.empty:
+        K = int(round(float(df_ranks.groupby(["Candidates", "Method", "Candidate"]).size().median())))
+    else:
+        K = get_runs_per_point(df_ranks)
+    if noise_filter is not None:
+        sigma_str = rf"\boldsymbol{{\sigma = {noise_filter:g}\%}}"
+    elif "Noise" in df_ranks.columns and not df_ranks["Noise"].dropna().empty:
+        unique_noises = sorted(df_ranks["Noise"].dropna().unique())
+        if len(unique_noises) == 1:
+            sigma_str = rf"\boldsymbol{{\sigma = {unique_noises[0]:g}\%}}"
+        else:
+            noise_vals = ", ".join(f"{n:g}" for n in unique_noises)
+            sigma_str = rf"\boldsymbol{{\sigma \in \{{{noise_vals}\}}\%}}"
+    else:
+        sigma_str = r"\boldsymbol{\sigma = \mathrm{pooled}}"
     fig.suptitle("Candidate-Level Rank Stability Across Scales", fontweight="bold", fontsize=13.5, y=0.985)
     fig.text(
         0.5, 0.950,
-        rf"$\mathbf{{N \in \{{{cand_str}\}}}}$, $\mathbf{{n = 50}}$, $\boldsymbol{{\sigma = 4\%}}$, $\boldsymbol{{\rho = 0.0}}$, $\mathbf{{K = {K}}}$ runs per point",
+        rf"$\mathbf{{N \in \{{{cand_str}\}}}}$, $\mathbf{{n = 50}}$, ${sigma_str}$, $\boldsymbol{{\rho = 0.0}}$, $\mathbf{{K = {K}}}$ runs per point",
         ha="center", va="top", fontsize=11.5, fontweight="bold", color="#222222"
     )
     plt.tight_layout(rect=[0, 0.05, 1, 0.91])
@@ -2103,11 +2118,17 @@ def plot_pooled_core_marginal_scales(
     fig.suptitle("Candidate Scalability and Sample Size Margins", fontweight="bold", fontsize=13.5, y=0.985)
     K = get_runs_per_point(df_core)
     n_noises = len(df_core["Noise"].dropna().unique()) if "Noise" in df_core.columns else 5
-    K_margin = K * max(1, n_noises)
+    n_cands_sample = len(df_sample["Candidates"].dropna().unique()) if "Candidates" in df_sample.columns else 3
+    K_top = K * max(1, n_noises)
+    K_bot = get_runs_per_point(df_sample) * max(1, n_cands_sample)
+    if K_top == K_bot:
+        subtitle_txt = rf"$\mathbf{{K = {K_top}}}$ runs per point"
+    else:
+        subtitle_txt = rf"$\mathbf{{K = {K_top}}}$ runs/point (A1–A2, pooled $\sigma$); $\mathbf{{K = {K_bot}}}$ runs/point (B1–B2, pooled $N$ at $\sigma = {DEFAULT_NOISE:g}\%$)"
     fig.text(
         0.5, 0.950,
-        rf"$\mathbf{{K = {K_margin}}}$ runs per point",
-        ha="center", va="top", fontsize=11.5, fontweight="bold", color="#222222"
+        subtitle_txt,
+        ha="center", va="top", fontsize=11.0, fontweight="bold", color="#222222"
     )
 
     # (A1) TopChoice vs Candidates N

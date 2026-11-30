@@ -12,11 +12,20 @@ Author:
     Lukas von Erdmannsdorff
 """
 
+import os
 import sys
 import time
 from pathlib import Path
 from typing import Tuple, List, Dict, Any
 from concurrent.futures import ProcessPoolExecutor, as_completed
+
+# Enforce single-threaded BLAS/OpenMP per worker process to prevent oversubscription when run standalone
+os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+
 import numpy as np
 import pandas as pd
 
@@ -74,7 +83,6 @@ def evaluate_single_trial(args: Tuple[int, float, int, int]) -> List[Dict[str, A
         Lukas von Erdmannsdorff
     """
     N, noise, iter_idx, seed = args
-    rng = np.random.default_rng(seed)
     
     # Isolate temporary directory per trial with unique UUID
     import uuid
@@ -88,6 +96,8 @@ def evaluate_single_trial(args: Tuple[int, float, int, int]) -> List[Dict[str, A
 
     for attempt in range(1, max_retries + 1):
         try:
+            # Re-initialize deterministic RNG inside retry loop so retries evaluate identical synthetic data
+            rng = np.random.default_rng(seed)
             if temp_dir.exists():
                 import shutil
                 shutil.rmtree(temp_dir, ignore_errors=True)
@@ -192,7 +202,8 @@ def main() -> None:
     completed = 0
     t0 = time.time()
     
-    with ProcessPoolExecutor(max_workers=num_workers) as pool:
+    import multiprocessing as mp
+    with ProcessPoolExecutor(max_workers=num_workers, mp_context=mp.get_context("spawn")) as pool:
         futures = [pool.submit(evaluate_single_trial, t) for t in tasks]
         for f in as_completed(futures):
             res = f.result()

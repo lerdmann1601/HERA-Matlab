@@ -221,6 +221,23 @@ class TestPreparePyPI(unittest.TestCase):
             self.assertEqual(proc2.returncode, 0, msg=proc2.stdout + proc2.stderr)
             self.assertIn('__version__ = "1.4.12"', (pkg / "__init__.py").read_text(encoding="utf-8"))
 
+            # Verify re-run preserves zero-indent top-level setup(**setup_dict) without IndentationError
+            (dist / "setup.py").write_text(
+                "from setuptools import setup\nsetup_dict = {'name': 'hera_matlab-R2025b', 'version': '25.2', 'package_data': {'hera_matlab': ['hera_matlab.ctf']}}\nsetup(**setup_dict)\n",
+                encoding="utf-8",
+            )
+            for tag in ("v1.5.0", "v1.5.1"):
+                env["GITHUB_REF_NAME"] = tag
+                p_top = subprocess.run(
+                    [sys.executable, str(REPO_ROOT / ".github" / "scripts" / "prepare_pypi.py"), str(dist)],
+                    cwd=td,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(p_top.returncode, 0, msg=p_top.stdout + p_top.stderr)
+                compile((dist / "setup.py").read_text(encoding="utf-8"), "setup.py", "exec")
+
 
 class TestSimulationUtils(unittest.TestCase):
     def test_suppress_stdout_stderr_preserves_exceptions(self):
