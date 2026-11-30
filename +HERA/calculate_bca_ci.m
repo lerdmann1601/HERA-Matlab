@@ -376,10 +376,10 @@ else
                 else
                     delta_3d_bytes = 0;
                 end
-                bytes_per_sample = (n_boot * bytes_per_int) + ...        % Bootstrap indices
-                    (n_boot * 2 * bytes_per_double) + ... % Temp boot_x/boot_y
-                    delta_3d_bytes + ...                  % 3D cliffs_delta workspace
-                    bytes_per_double;                     % boot_stats result
+                bytes_per_sample = (n_boot * bytes_per_int) + ... % Bootstrap indices
+                    (n_boot * 2 * bytes_per_double) + ...         % Temp boot_x/boot_y
+                    delta_3d_bytes + ...                          % 3D cliffs_delta workspace
+                    bytes_per_double;                             % boot_stats result
 
                 % Use helper to determine batch size
                 [BATCH_SIZE_PAR, num_batches_par] = HERA.run.get_batch_config(config, B_ci_current, bytes_per_sample);
@@ -760,10 +760,10 @@ for metric_idx = 1:num_metrics
     else
         delta_3d_bytes = 0;
     end
-    bytes_per_sample = (max_n_valid * bytes_per_int) + ...        % Bootstrap indices
-        (max_n_valid * 2 * bytes_per_double) + ... % Temp boot_x/boot_y
-        delta_3d_bytes + ...                       % 3D cliffs_delta workspace
-        bytes_per_double;                          % boot_stats result
+    bytes_per_sample = (max_n_valid * bytes_per_int) + ...  % Bootstrap indices
+        (max_n_valid * 2 * bytes_per_double) + ...          % Temp boot_x/boot_y
+        delta_3d_bytes + ...                                % 3D cliffs_delta workspace
+        bytes_per_double;                                   % boot_stats result
 
     [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, B_ci, bytes_per_sample);
 

@@ -195,7 +195,7 @@ else
         else
             delta_3d_bytes = 0;
         end
-        mem_per_iter_bytes = (n_subj_b * bytes_per_int) + ...                               % Bootstrap indices
+        mem_per_iter_bytes = (n_subj_b * bytes_per_int) + ...              % Bootstrap indices
             (n_subj_b * 2 * bytes_per_double) + ...                        % Temp boot_indices_block data
             delta_3d_bytes + ...                                           % 3D cliffs_delta workspace
             (size(pair_idx_all, 1) * num_metrics * 2 * bytes_per_double);  % Result matrix
@@ -428,7 +428,7 @@ if ~has_nans_all && (n_subj_b * n_subj_b < eff_delta_mat_limit)
 else
     delta_3d_bytes_final = 0;
 end
-mem_per_iter_bytes = (n_subj_b * bytes_per_int) + ...                               % Bootstrap indices
+mem_per_iter_bytes = (n_subj_b * bytes_per_int) + ...              % Bootstrap indices
     (n_subj_b * 2 * bytes_per_double) + ...                        % Temp boot_x/boot_y data
     delta_3d_bytes_final + ...                                     % 3D cliffs_delta workspace
     (size(pair_idx_all, 1) * num_metrics * 2 * bytes_per_double);  % Result matrix
