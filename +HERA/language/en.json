@@ -597,7 +597,8 @@
             "sankey_m2_tie": "After %s (Tie-break)",
             "sankey_m3_corr": "After %s (Correction)",
             "final_rank": "Final Rank (with %g%% CI and log-frequency of ranks)",
-            "borda_rank": "Normalized Borda Consensus Rank [%]"
+            "borda_rank": "Normalized Borda Consensus Rank [%]",
+            "borda_rank_dist": "Permutation Ranks (range and frequency)"
         },
         "ylabels": {
             "rel_frequency": "Relative Frequency",
