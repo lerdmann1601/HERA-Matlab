@@ -1,17 +1,18 @@
 # Automated Build (GitHub Actions)
 
 > [!NOTE]
-> The automated build workflow requires a valid MATLAB license to be configured
-> as a secret(`MATLAB_LICENSE`) in the repository settings.
-> I sadly can not provide a license for this respository.
+> The automated MATLAB build workflow requires a valid MATLAB license token to be configured
+> as a secret (`MLM_LICENSE_TOKEN`) in the repository settings.
+> I sadly cannot provide a license for this repository.
 > Student licenses may not support this feature.
+> *(Note: The lightweight Python unit-test and typing workflow `.github/workflows/python_tests.yml` runs automatically on pushes/PRs without requiring any MATLAB license.)*
 
-To enable GitHub Actions for building and testing, you need to provide a valid
-MATLAB license:
+To enable GitHub Actions for building and testing MATLAB artifacts, you need to provide a valid
+MATLAB license token:
 
 1. Go to your repository's *Settings* > *Secrets and variables* > *Actions*.
 2. Click *New repository secret*.
-3. Name the secret `MATLAB_LICENSE` and paste the contents of your license file.
+3. Name the secret `MLM_LICENSE_TOKEN` and paste your MathWorks licensing token.
 
 ## Running the Build
 
@@ -31,8 +32,8 @@ The workflow performs the following steps:
    code integrity.
 2. **Compilation**: Builds the standalone application for the target operating
    system (macOS/Linux/Windows) using the `deploy/build_HERA_matlab.m` script.
-3. **Toolbox Packaging**: Packages the code as a MATLAB Toolbox (`.mltbx`) using
-`package_HERA_toolbox.m`.
+3. **Toolbox Packaging**: Packages the OS-independent MATLAB Toolbox (`.mltbx`) once on `ubuntu-24.04` using
+   `package_HERA_toolbox.m` (avoiding concurrent release-asset upload races across OS matrix runners).
 4. **Python Build**: Compiles the Python interface using `build_hera_python.m`.
 5. **Artifact Upload**: Uploads the compiled installer, toolbox, and Python
    package as build artifacts, which can be downloaded from the GitHub Actions

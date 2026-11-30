@@ -40,7 +40,7 @@ HERA-Matlab/
 ├── deploy/                        % Build Scripts (Standalone App, Toolbox, PyPI)
 ├── docs/                          % Documentation & Guides
 ├── paper/                         % Paper Resources
-├── tests/                         % Unit Test & Analysis Reports
+├── tests/                         % Unit Test (MATLAB & Python) & Analysis Reports
 ├── setup_HERA.m                   % Path Setup Script
 ├── CHANGELOG.md                   % Version History
 ├── CITATION.cff                   % Citation Metadata

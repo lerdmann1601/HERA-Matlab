@@ -8,7 +8,7 @@
 | `d_val` | Cliff's Delta | Non-parametric effect size measuring the probability of one dataset outperforming another. Range: [-1, 1]. |
 | `r_val` | RelDiff | Percentage-based relative difference of the means between two datasets. |
 | `sig` | Significant | Logical `true` if `p_val <= alpha` (Holm-Bonferroni corrected). |
-| `rel` | Relevant | Logical `true` if `abs(d_val) >= d_thresh - 1e-9` AND `r_val >= rel_thresh - 1e-9` (includes a `1e-9` floating-point boundary tolerance on both effect-size thresholds). |
+| `rel` | Relevant | Logical `true` if `abs(d_val) > 1e-12`, `abs(d_val) >= d_thresh - 1e-9`, AND `r_val >= rel_thresh - 1e-9` (excludes floating-point noise around zero and includes a `1e-9` boundary tolerance on both effect-size thresholds). |
 
 ## Ranking Logic & Hierarchy
 
@@ -79,12 +79,14 @@ When running `results = HERA.run_ranking(...)`, the returned structure contains 
 | `borda_results.score` | `[N x 1]` | Normalized Borda consensus score (0-100%). |
 | `borda_results.rank_distribution` | `{N x 1}` | Cell array containing rank frequency matrices `[Rank, Count]` per dataset. |
 | `borda_results.dataset_names` | `{1 x N}` | Dataset names in the same order as provided in the analysis. |
-| `power_results.power_matrices` | `{1 x M}` | Cell array containing `[Pairs x 1]` vectors of empirical win probabilities (relative frequency of statistically significant and practically relevant wins under cluster bootstrap resampling) for each metric. |
+| `borda_results.has_ties` | bool | True if two or more datasets share an identical Borda consensus score. |
+| `borda_results.tied_mask` | `[N x 1]` | Logical mask marking datasets involved in an exact Borda score tie. |
+| `power_results.power_matrices` | `{1 x M}` | Cell array containing `[Pairs x 1]` vectors of two-sided empirical win probabilities (relative frequency of Holm-Bonferroni significant and practically relevant wins under cluster bootstrap resampling; unexecuted `NaN` pairs are excluded from the Holm-Bonferroni family size `m`) for each metric. |
 | `all_permutation_ranks` | `[N x Perms]` | Ranks for every metric permutation tested. |
 | `selected_permutations` | `[Perms x M]` | Indices of metrics for each permutation. |
 | **Metadata & Configuration** | | |
 | `dataset_names` | `{1 x N}` | Cell array of dataset names. |
-| `config` | struct | Cleaned configuration used for the analysis (all settings). |
+| `config` | struct | Cleaned configuration used for the analysis (hardware-only `system` heuristics stripped; `config.system.rng_chunk_size` preserved for exact cross-hardware RNG reproducibility). |
 | `meta.timestamp` | string | Global timestamp and unique run-ID. |
 | `meta.version` | string | HERA algorithmic version. |
 | `meta.n_datasets` | int | Number of datasets / algorithms (`N`). |

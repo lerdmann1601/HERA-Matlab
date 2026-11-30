@@ -16,8 +16,8 @@ This allows HERA to resolve trade-offs without collapsing multi-dimensional perf
 
 A candidate $A$ only "wins" over candidate $B$ if the difference satisfies three conjunctive criteria. If any criterion is not met, the comparison is considered *neutral*. Here, Cliff's Delta ($d$) and the Relative Mean Difference ($\text{RelDiff}$) complement Statistical Significance ($p$) to provide a dual-criteria assessment of **Stochastic Dominance** and **Practical Magnitude**. While the Wilcoxon signed-rank test evaluates within-pair differences, Cliff's Delta uses the independent-samples formulation across all cross-pairs as a conservative, orthogonal filter. This prevents "wins" driven by isolated outliers or consistent but practically trivial differences, ensuring that every win reflects both within-pair statistical significance and global distributional superiority.
 
-1. **Statistical Significance**: $p \leq \alpha_{\text{Holm}}$ (paired Wilcoxon signed-rank test with step-down Holm-Bonferroni correction).
-2. **Stochastic Dominance**: $|d| \geq \theta_d - \epsilon$ (Cliff's Delta, $d = P(X > Y) - P(Y > X)$, must meet or exceed the data-driven threshold within floating-point tolerance $\epsilon = 10^{-9}$).
+1. **Statistical Significance**: $p \leq \alpha_{\text{Holm}}$ (paired Wilcoxon signed-rank test with step-down Holm-Bonferroni correction; pairs with $< 2$ valid observations receive `NaN` and are excluded from the multiplicity family size $m$).
+2. **Stochastic Dominance**: $|d| > 10^{-12}$ and $|d| \geq \theta_d - \epsilon$ (Cliff's Delta, $d = P(X > Y) - P(Y > X)$, must be strictly non-zero beyond floating-point noise and meet or exceed the data-driven threshold within tolerance $\epsilon = 10^{-9}$).
 3. **Practical Magnitude**: $\text{RelDiff} \geq \theta_{\text{RelDiff}} - \epsilon$ (Relative Mean Difference must meet or exceed the threshold within the same floating-point tolerance $\epsilon = 10^{-9}$).
    The Relative Mean Difference ($\text{RelDiff}$) is defined for group means $\bar{x}$ and $\bar{y}$ as:
    $\text{RelDiff} = \frac{\vert\bar{x} - \bar{y}\vert}{\vert\frac{1}{2}(\bar{x} + \bar{y})\vert}$
@@ -40,7 +40,7 @@ For cases where the bootstrapped threshold for $\text{RelDiff}$ ($\theta_{\text{
 > **Safety Mechanism**: HERA implements specific numerical safeguards (`zero_tol = 1e-12`) to handle scenarios where mathematical singularities could occur:
 >
 > - **RelDiff Effect Size**: To prevent division by zero or floating-point noise inflation when the sum of the means of a compared pair is effectively zero ($|\bar{x} + \bar{y}| \leq 10^{-12}$, e.g., in z-transformed or zero-centered data), $\text{RelDiff}$ is conservatively set to $0$ for that pair, accepting a Type II error (preventing a win unless $\theta_{\text{RelDiff}} = 0$) to preserve metric integrity.
-> - **SEM-based Threshold**: The lower bound $\theta_{\text{SEM}}$ is explicitly deactivated (set to $0$) if the grand mean across all candidates is effectively zero ($|\bar{S}_{\text{total}}| \leq 10^{-12}$), and it vanishes naturally if the median of the candidate SEMs is zero (when the majority of candidates exhibit zero variance). In these cases, the algorithm conservatively falls back to the empirical bootstrap threshold ($\theta_{\text{RelDiff},b}$) to dictate the minimum relevance criterion for $\text{RelDiff}$ (and if all pairwise $\text{RelDiff}$ values are zero, the decision relies on $\theta_d$ and statistical significance).
+> - **SEM-based Threshold**: The lower bound $\theta_{\text{SEM}}$ is explicitly deactivated (set to $0$) if the grand mean across all candidates is effectively zero ($|\bar{S}_{\text{total}}| \leq 10^{-12}$) or if no candidate has $\ge 2$ valid observations (undefined `median_sem`), and it vanishes naturally if the median of the candidate SEMs is zero (when the majority of candidates exhibit zero variance). In these cases, the algorithm conservatively falls back to the empirical bootstrap threshold ($\theta_{\text{RelDiff},b}$) to dictate the minimum relevance criterion for $\text{RelDiff}$ (and if all pairwise $\text{RelDiff}$ values are zero, the decision relies on $\theta_d$ and statistical significance).
 
 ---
 
@@ -48,10 +48,10 @@ For cases where the bootstrapped threshold for $\text{RelDiff}$ ($\theta_{\text{
 
 ### Stage 1: Primary Baseline Ranking (Metric 1)
 
-Candidates are initially sorted in descending order by their *Win Count* ($w_i^{(1)}$) in Metric 1. Ties between adjacent candidates are resolved deterministically via a cascading hierarchy:
+Candidates are canonically initialized in descending order of *Win Count* ($w_i^{(1)}$) and primary mean (ensuring column-order-invariant resolution even under tied-win Condorcet cycles). Ties between adjacent candidates are then refined deterministically via a cascading hierarchy:
 
 - **Tie-Break A (Stochastic Dominance)**: If Win Counts are equal, the pairwise Cliff's Delta ($d$) between the adjacent tied candidates decides (requires $|d| > \epsilon$, with numerical tolerance $\epsilon = 10^{-9}$).
-- **Tie-Break B (Numerical Mean)**: If $|d| \leq \epsilon$, the raw mean value of Metric 1 serves as the final arbiter.
+- **Tie-Break B (Numerical Mean)**: If $|d| \leq \epsilon$ or pairwise $d$ is unavailable (`NaN`), the raw mean value of Metric 1 serves as the final arbiter.
 
 ### Stage 2: Compensatory Correction (Metric 2)
 
