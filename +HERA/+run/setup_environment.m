@@ -377,12 +377,14 @@ function [userInput, setupData] = setup_environment(userInput)
     RandStream.setGlobalStream(s); % Set the primary stream as the global default.
 
     %% 4. Parallel Processing Initialization
-    % Determine intended number of workers
-    if ischar(userInput.num_workers) && strcmp(userInput.num_workers, 'auto')
+    % Determine intended number of workers (accept both char 'auto' and MATLAB string "auto")
+    is_auto_workers = (ischar(userInput.num_workers) && strcmpi(strtrim(userInput.num_workers), 'auto')) || ...
+                      (isstring(userInput.num_workers) && isscalar(userInput.num_workers) && strcmpi(strtrim(userInput.num_workers), "auto"));
+    if is_auto_workers
         target_workers = max(1, parcluster('local').NumWorkers);
         is_auto = true;
     else
-        target_workers = userInput.num_workers;
+        target_workers = double(userInput.num_workers);
         is_auto = false;
     end
 

@@ -367,6 +367,20 @@ classdef StatsTests < matlab.unittest.TestCase
             testCase.verifyEqual(numel(vals_r), 2);
             testCase.verifyTrue(all(isfinite(vals_r)));
             testCase.verifyEqual(a_r, 0, 'AbsTol', 1e-12);
+
+            % 3. Constant-ratio data must yield exact a = 0 (no 1-ULP floating-point cancellation)
+            x_const = (1:30)';
+            y_const = 2 * x_const;
+            [~, a_const] = HERA.stats.jackknife(x_const, y_const, 'rel');
+            testCase.verifyEqual(a_const, 0, 'AbsTol', 1e-12, 'Constant-ratio jackknife acceleration must be zero');
+
+            % 4. Direct NaN-containing calls must exclude NaN rows without injecting full-sample copies
+            x_clean = [1.0; 2.5; 3.1; 4.8; 6.0; 7.2];
+            y_clean = [0.5; 1.2; 2.9; 3.0; 4.5; 5.1];
+            [v_clean, a_clean] = HERA.stats.jackknife(x_clean, y_clean, 'rel');
+            [v_nan, a_nan] = HERA.stats.jackknife([x_clean; NaN; 9.0], [y_clean; 1.0; NaN], 'rel');
+            testCase.verifyEqual(numel(v_nan), numel(v_clean), 'NaN rows must not inflate jackknife sample count');
+            testCase.verifyEqual(a_nan, a_clean, 'AbsTol', 1e-12, 'NaN rows must not bias jackknife acceleration');
         end
 
         function test_relative_difference_empty(testCase)
@@ -391,6 +405,11 @@ classdef StatsTests < matlab.unittest.TestCase
             [sel_B_all, idx_all] = HERA.stats.find_elbow_point(x, y_all_inf);
             testCase.verifyEqual(idx_all, numel(x), 'All-Inf curve should conservatively fall back to max B');
             testCase.verifyEqual(sel_B_all, x(end));
+
+            % 3. Single-point multi-curve matrix (e.g., B_start == B_end) must preserve curve count
+            [sel_B_one, idx_one] = HERA.stats.find_elbow_point(100, [0.1, 0.2, 0.3, 0.4]);
+            testCase.verifyEqual(sel_B_one, 100);
+            testCase.verifyEqual(idx_one, [1, 1, 1, 1]);
         end
 
         function test_bca_pole_and_nan_safety(testCase)
@@ -462,6 +481,25 @@ classdef StatsTests < matlab.unittest.TestCase
             testCase.verifyTrue(swap_det.cycle_m2, 'Stage-2 non-adjacent cycle must be detected and trigger rollback');
             testCase.verifyFalse(swap_det.cycle_m3b, 'Stage-3B adjacent swaps on antisymmetric M3 must converge without false rollback');
             testCase.verifyEqual(sort(fr_cyc(:)), (1:3)', 'Final ranks must remain a valid permutation');
+
+            % 3. Power analysis parity: exclude unexecuted (NaN) pairs from Holm-Bonferroni m and reject d_val == 0
+            cfg_pwr = HERA.default();
+            cfg_pwr.alphas = 0.05;
+            cfg_pwr.power_simulations = 40;
+            cfg_pwr.num_workers = 1;
+            cfg_pwr.quiet_mode = true;
+            d_strong_a = (1:20)';
+            d_strong_b = d_strong_a + 1.2;
+            d_all_nan = NaN(20, 1);
+            thr_pwr = struct('d_thresh', 0.1, 'rel_thresh', 0.01);
+            s_p1 = RandStream('mlfg6331_64', 'Seed', 55);
+            s_p2 = RandStream('mlfg6331_64', 'Seed', 55);
+            res_2 = HERA.power_analysis({[d_strong_a, d_strong_b]}, cfg_pwr, thr_pwr, 20, 40, [1, 2], s_p1, testCase.lang);
+            res_3 = HERA.power_analysis({[d_strong_a, d_strong_b, d_all_nan]}, cfg_pwr, thr_pwr, 20, 40, [1, 2; 1, 3; 2, 3], s_p2, testCase.lang);
+            testCase.verifyEqual(res_3.power_matrices{1}(1), res_2.power_matrices{1}(1), 'AbsTol', 1e-12, ...
+                'Unexecuted NaN pairs must not over-penalize Holm-Bonferroni power');
+            testCase.verifyEqual(res_3.power_matrices{1}(2), 0);
+            testCase.verifyEqual(res_3.power_matrices{1}(3), 0);
         end
 
         function test_draw_chunked_indices_invariance(testCase)

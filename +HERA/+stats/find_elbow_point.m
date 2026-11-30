@@ -37,6 +37,9 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
             % Fallback if lengths differ (rare edge case in HERA) no lang error message jet..
             error('HERA:Elbow:DimensionMismatch', 'Curve lengths in cell array must match X.');
         end
+    elseif n_points == 1 && ismatrix(y_values) && size(y_values, 1) == 1
+        % Preserve [1 x M] multi-curve orientation when only a single B-step exists (e.g., B_start == B_end)
+        Y = y_values;
     elseif ismatrix(y_values) && ~isvector(y_values)
         % Matrix: Auto-detect orientation
         [r, c] = size(y_values);
@@ -52,10 +55,18 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
         Y = y_values(:);
     end
     
-    % Check for empty or too short data
-    if size(Y, 1) < 2
-        selected_B = max(x_values);
-        elbow_indices = ones(1, size(Y, 2));
+    % Check for empty or too short data (guard both x_values and Y)
+    if n_points < 2 || size(Y, 1) < 2
+        if isempty(x_values)
+            selected_B = NaN;
+        else
+            selected_B = max(x_values);
+        end
+        if isempty(Y)
+            elbow_indices = zeros(1, 0);
+        else
+            elbow_indices = ones(1, size(Y, 2));
+        end
         return;
     end
 

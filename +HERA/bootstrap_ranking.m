@@ -134,12 +134,16 @@ ci_upper_bound = 1 - (alpha / 2);
 h_figs_rank = gobjects(0);
 h_fig_hist_rank = gobjects(0);
 
-% Check if a manual B-value was provided by the user.
-cfg_rank = config.bootstrap_ranks; % Always load config for n_trials reference
+% Safely load bootstrap_ranks config when available (optional in manual_B mode).
+if isfield(config, 'bootstrap_ranks') && isstruct(config.bootstrap_ranks)
+    cfg_rank = config.bootstrap_ranks;
+else
+    cfg_rank = struct();
+end
 
 if ~isempty(manual_B)
-    % If so, use the provided value and skip the dynamic search.
-    selected_B_final = manual_B;
+    % If so, use the provided value (normalized to positive integer) and skip the dynamic search.
+    selected_B_final = max(1, round(double(manual_B)));
     stability_data_rank = []; % No stability analysis performed
     if ~quiet_mode
         fprintf(['\n' lang.ranking.manual_b_info '\n'], selected_B_final);

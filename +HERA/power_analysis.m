@@ -117,7 +117,8 @@ end
                     current_d_vals(k) = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
                     current_r_vals(k) = HERA.stats.relative_difference(boot_x, boot_y);
                 else
-                    current_p_values(k) = 1.0; % No significance if no data
+                    % Exclude unexecuted pairs from Holm-Bonferroni family size m (consistent with calculate_ranking)
+                    current_p_values(k) = NaN;
                     valid_comparison(k) = false;
                 end
             end
@@ -128,14 +129,15 @@ end
             % 4. Check Win Conditions (Significance + Effect Size)
             % We accumulate wins for the specific pair index k
             current_wins = zeros(num_pairs, 1);
+            d_zero_tol = 1e-12; % Floating-point guard so near-zero Cliff's d never counts as a directional win
             
             for k = 1:num_pairs
                 if valid_comparison(k) && is_significant(k)
                     d_val = current_d_vals(k);
                     r_val = current_r_vals(k);
                     
-                    % Check Effect Size Thresholds
-                    if abs(d_val) >= (d_thr - 1e-9) && r_val >= (r_thr - 1e-9)
+                    % Check Effect Size Thresholds (non-zero Cliff's d + 1e-9 threshold epsilon matching calculate_ranking)
+                    if abs(d_val) > d_zero_tol && abs(d_val) >= (d_thr - 1e-9) && r_val >= (r_thr - 1e-9)
                          current_wins(k) = 1;
                     end
                 end

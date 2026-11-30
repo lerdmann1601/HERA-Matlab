@@ -44,15 +44,18 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
     % Input validation
     x = x(:); 
     y = y(:);
-    N = numel(x);
-    
-    if numel(y) ~= N
+    if numel(y) ~= numel(x)
         error('Input vectors must have the same length.');
     end
     
-    vals = zeros(N, 1);
+    % Apply pairwise exclusion once up front so NaN rows never inject
+    % full-sample copies into the leave-one-out replicates (biasing mean_jack and a).
+    valid_mask = ~isnan(x) & ~isnan(y);
+    x = x(valid_mask);
+    y = y(valid_mask);
+    N = numel(x);
     
-    % Determine metric type safely
+    % Determine metric type safely (validate even for degenerate small N)
     is_delta = false;
     if (ischar(metric_type) || isstring(metric_type))
         if strcmpi(metric_type, 'delta')
@@ -66,6 +69,17 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
          is_delta = logical(metric_type);
     end
     
+    % Safety fallback when fewer than 2 valid pairs remain (no non-empty leave-one-out sets)
+    if N < 2
+        vals = 0;
+        if nargout > 1
+            a = 0;
+        end
+        return;
+    end
+    
+    vals = zeros(N, 1);
+    
     % --- Hybrid Algorithm Selection ---
     if nargin < 4 || isempty(vec_limit)
         vec_limit = 150;
@@ -75,15 +89,11 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
     end
     MAX_VECTORIZED_SAMPLE_SIZE = vec_limit;
     
-    % Check for NaN presence in source data
-    has_nans = any(isnan(x)) || any(isnan(y));
-    
-    if N > MAX_VECTORIZED_SAMPLE_SIZE || has_nans || N <= 2
+    if N > MAX_VECTORIZED_SAMPLE_SIZE || N <= 2
         %% Method A: Original Loop-Based Approach (O(N^2) - O(N^3))
         % Preferred for:
         % 1. Large samples (N > 150): Avoids O(N^3) memory allocation of matrix method.
-        % 2. Data with NaNs: Pairwise exclusion requires variable sample sizes per iteration.
-        % 3. Edge case N <= 2: Prevents (1 x 2) row-vector collapse in vectorized effect-size calls.
+        % 2. Edge case N == 2: Prevents (1 x 2) row-vector collapse in vectorized effect-size calls.
         
         for n = 1:N
             % Leave-one-out indexing
@@ -91,32 +101,17 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
             idx = true(N, 1); 
             idx(n) = false;
             
-            jx = x(idx); 
-            jy = y(idx);
+            jx_valid = x(idx); 
+            jy_valid = y(idx);
             
-            % Robust handling of NaNs (Pairwise Exclusion)
-            if has_nans
-                valid = ~isnan(jx) & ~isnan(jy);
-                jx_valid = jx(valid); 
-                jy_valid = jy(valid);
-            else
-                jx_valid = jx;
-                jy_valid = jy;
-            end
-            
-            % Check if sufficient data remains
-            if ~isempty(jx_valid)
-                if is_delta
-                    if isempty(delta_mat_limit)
-                        vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid);
-                    else
-                        vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid, delta_mat_limit);
-                    end
+            if is_delta
+                if isempty(delta_mat_limit)
+                    vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid);
                 else
-                    vals(n) = HERA.stats.relative_difference(jx_valid, jy_valid);
+                    vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid, delta_mat_limit);
                 end
             else
-                vals(n) = NaN; % Determine behavior for empty set
+                vals(n) = HERA.stats.relative_difference(jx_valid, jy_valid);
             end
         end
         
@@ -163,18 +158,28 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
 
     % --- Optional: Calculate BCa Acceleration Factor (a) ---
     if nargout > 1
-        mean_jack = mean(vals);
-        a_num = sum((mean_jack - vals).^3);
-        a_den = 6 * (sum((mean_jack - vals).^2)).^(3/2);
-        
-        if a_den == 0
+        % For fewer than 3 replicates (e.g., N <= 2), the 3rd central moment is identically 0;
+        % returning 0 explicitly prevents IEEE-754 rounding noise from yielding spurious non-zero 'a'.
+        if numel(vals) < 3
             a = 0;
         else
-            a = a_num / a_den;
-        end
-        
-        if ~isfinite(a)
-            a = 0;
+            mean_jack = mean(vals);
+            diffs = mean_jack - vals;
+            sum_sq = sum(diffs.^2);
+            % Scale-relative zero-variance guard avoids 1-ULP catastrophic cancellation
+            % on constant-ratio datasets where all leave-one-out statistics are mathematically equal.
+            var_tol = (1e-12 * max(1, abs(mean_jack)))^2 * numel(vals);
+            
+            if sum_sq <= var_tol
+                a = 0;
+            else
+                a_num = sum(diffs.^3);
+                a_den = 6 * (sum_sq^(3/2));
+                a = a_num / a_den;
+                if ~isfinite(a)
+                    a = 0;
+                end
+            end
         end
     end
 end

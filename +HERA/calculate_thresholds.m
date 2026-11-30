@@ -128,9 +128,9 @@ for metric_idx = 1:num_metrics
     n_per_dataset = sum(~isnan(data_matrix), 1); 
     sems = std(data_matrix, 0, 1, 'omitnan') ./ sqrt(n_per_dataset);
     
-    % Determines effective degrees of freedom from the median valid sample size (consistent with median SEM).
+    % Determines effective degrees of freedom from columns with valid SEM (n >= 2).
     % On complete data, median_valid_n == num_probanden (identical to num_probanden - 1).
-    valid_counts = n_per_dataset(n_per_dataset > 0);
+    valid_counts = n_per_dataset(n_per_dataset >= 2);
     if isempty(valid_counts)
         degrees_of_freedom = max(1, num_probanden - 1);
     else
@@ -147,8 +147,8 @@ for metric_idx = 1:num_metrics
     zero_tol = 1e-12;
 
     % Protects against division by zero (or near-zero floating-point noise in zero-centered data)
-    % and handles cases where all data are NaN.
-    if abs(grand_mean) <= zero_tol || isnan(grand_mean)
+    % and handles cases where all data are NaN or no column has >= 2 valid observations (median_sem is NaN).
+    if abs(grand_mean) <= zero_tol || isnan(grand_mean) || isnan(median_sem)
         min_rel_dynamic(metric_idx) = 0;
     else
         min_rel_dynamic(metric_idx) = (multiplier * median_sem) / abs(grand_mean);
@@ -174,7 +174,7 @@ min_rel_thresh = min_rel_dynamic; % Assigns the result to the output variable.
 %
 % Checks if a manual B value was passed.
 if ~isempty(manual_B)
-    selected_B = manual_B;
+    selected_B = max(1, round(double(manual_B)));
     % Assign empty handles for the plot outputs that are skipped
     h_fig_thr_global = gobjects(0); 
     h_fig_thr_detailed = gobjects(0);

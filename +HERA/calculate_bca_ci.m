@@ -143,7 +143,7 @@ has_precalc_a = false;
 precalc_a = [];
 
 if ~isempty(manual_B)
-    B_ci = manual_B;
+    B_ci = max(1, round(double(manual_B)));
     % Assign empty handles for the plot outputs that are skipped
     h_fig_bca_global = gobjects(0);
     h_fig_bca_detailed = gobjects(0);

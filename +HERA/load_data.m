@@ -67,9 +67,9 @@ end
         try
             all_data = userInput.custom_data;
             
-            % Validate structure (must be non-empty cell array of real numeric 2D matrices without Inf and with >= 2 columns)
+            % Validate structure (must be non-empty cell array of real numeric 2D matrices without Inf, >= 2 rows and >= 2 columns)
             is_valid_cell = iscell(all_data) && ~isempty(all_data) && ...
-                all(cellfun(@(m) isnumeric(m) && isreal(m) && ismatrix(m) && size(m, 1) >= 1 && size(m, 2) >= 2 && ~any(isinf(m), 'all'), all_data));
+                all(cellfun(@(m) isnumeric(m) && isreal(m) && ismatrix(m) && size(m, 1) >= 2 && size(m, 2) >= 2 && ~any(isinf(m), 'all'), all_data));
             if ~is_valid_cell
                 error(lang.load_data.error_custom_data_format);
             end
@@ -152,6 +152,13 @@ end
                 raw_data = T{:, 2:end};
                 if size(raw_data, 2) < 2
                     error(lang.load_data.error_min_datasets, [metric_name, file_extension]);
+                end
+                if current_num_probanden < 2
+                    if isfield(lang.load_data, 'error_min_subjects')
+                        error(lang.load_data.error_min_subjects, [metric_name, file_extension]);
+                    else
+                        error('Error in file "%s": At least 2 subjects (rows) are required for statistical analysis.', [metric_name, file_extension]);
+                    end
                 end
                 % Handle cases where data might be loaded as a cell array (e.g., mixed types or empty cells)
                 if iscell(raw_data)
