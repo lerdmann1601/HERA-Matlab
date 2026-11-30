@@ -1,0 +1,42 @@
+================================================================================
+HERA Python Interface, Packaging & Simulation Validation Log (Example)
+================================================================================
+Command:     python3 -m unittest discover -s tests/python -v
+Test Suite:  tests/python/test_python_interface.py
+Environment: Python 3.13.1 (Darwin arm64) | numpy 2.4.4 | pandas 2.2.3 | scipy 1.15.1
+Timestamp:   2026-11-30 23:29:59
+================================================================================
+
+Running Python Test Suite...
+
+test_cwd_independent_and_full_patching (test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching) ... ok
+test_complex_array_rejected (test_python_interface.TestRuntimeWrapper.test_complex_array_rejected) ... ok
+test_numeric_lists_paths_none_scalars_and_custom_data (test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data) ... ok
+test_config_modes_and_engine_repo_root (test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root) ... ok
+test_reporting_sample_size_stratification_no_candidate_mixing (test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing) ... ok
+test_reporting_wilson_ci_and_ordinal_pi95_bounds (test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds) ... ok
+test_run_workflow_includes_ranking_mode (test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode) ... ok
+test_suppress_stdout_stderr_preserves_exceptions (test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions) ... ok
+test_synthesis_baseline_gradient_spans_exact_endpoints (test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 1.192s
+
+OK
+
+Test Results Summary:
+    Name                                                                                                       Passed  Failed   Error  Duration [s]
+    _________________________________________________________________________________________________________  ______  ______  ______  ____________
+
+    test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching                                 true   false   false      0.176556
+    test_python_interface.TestRuntimeWrapper.test_complex_array_rejected                                         true   false   false      0.001277
+    test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data               true   false   false      0.001257
+    test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root                             true   false   false      0.995726
+    test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing      true   false   false      0.010562
+    test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds                   true   false   false      0.005879
+    test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode                            true   false   false      0.000863
+    test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions                   true   false   false      0.000141
+    test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints             true   false   false      0.000032
+
+Summary: 9/9 passed, 0 failed, 0 errors (Total: 1.192 s)
+Status:  PASS
