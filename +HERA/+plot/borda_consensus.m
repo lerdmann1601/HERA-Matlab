@@ -91,7 +91,9 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
         'GridLineStyle', styles.line.grid, 'Box', 'on');
     xlabel(ax_lollipop, lang.plots.xlabels.borda_rank, 'FontSize', styles.font.label, 'Color', styles.colors.text);
     xticks(ax_lollipop, 0:10:100);
-    xlim(ax_lollipop, [-5, 122]);
+    % Keep symmetric margins [-5, 105] by default, expanding right bound only if high scores need label room.
+    max_score = max([0; sorted_scores(:)], [], 'omitnan');
+    xlim(ax_lollipop, [-5, max(105, ceil(max_score + 20))]);
     ylim(ax_lollipop, [0.5, num_datasets + 0.5]);
     hold(ax_lollipop, 'off');
 
