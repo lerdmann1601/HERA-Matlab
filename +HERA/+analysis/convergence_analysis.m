@@ -280,11 +280,11 @@ try
     cfg_out.modes = cfg_out_modes;
 
     if exist('customConfig', 'var') && isstruct(customConfig)
-        % Ensure we don't duplicate existing top-level fields
+        % Copy only extra custom fields without overwriting resolved effective config fields
         fnames = fieldnames(customConfig);
         for i=1:length(fnames)
-            if ismember(fnames{i}, {'selected_modes', 'modes', 'params', 'system', 'num_workers', 'target_memory', 'selected_scenarios', 'num_scenarios'})
-                continue; % Prevent rewriting the dynamically generated fields or system parameters
+            if isfield(cfg_out, fnames{i}) || ismember(fnames{i}, {'selected_modes', 'modes', 'params', 'system', 'num_workers', 'target_memory', 'selected_scenarios', 'num_scenarios'})
+                continue; % Prevent overwriting resolved scenarios, refs, modes, or system parameters
             end
             cfg_out.(fnames{i}) = customConfig.(fnames{i});
         end

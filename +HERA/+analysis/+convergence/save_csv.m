@@ -132,7 +132,7 @@ function save_results_csv(results, modes, out_dir, ts_str)
     % Check if file exists to determine if we need a header
     write_header = ~exist(global_filename, 'file');
     
-    global_fid = fopen(global_filename, 'a'); % Open in Append mode
+    global_fid = fopen(global_filename, 'a', 'n', 'UTF-8'); % Open in Append mode
     can_write_global = (global_fid ~= -1);
     if can_write_global
         if write_header
@@ -144,17 +144,18 @@ function save_results_csv(results, modes, out_dir, ts_str)
         warning('Could not create/open Global Summary CSV: %s', global_filename);
     end
 
+    % Check across ALL scenarios (including 100%-failure methods where err is NaN but fail is true)
     metric_names = {};
     metric_fields = {};
-    if ~all(isnan(results(1).thr.err(:)))
+    if any(arrayfun(@(r) any(~isnan(r.thr.err(:))) || any(logical(r.thr.fail(:))), results))
         metric_names{end+1} = 'Thresholds';
         metric_fields{end+1} = 'thr';
     end
-    if ~all(isnan(results(1).bca.err(:)))
+    if any(arrayfun(@(r) any(~isnan(r.bca.err(:))) || any(logical(r.bca.fail(:))), results))
         metric_names{end+1} = 'BCa';
         metric_fields{end+1} = 'bca';
     end
-    if ~all(isnan(results(1).rnk.err(:)))
+    if any(arrayfun(@(r) any(~isnan(r.rnk.err(:))) || any(logical(r.rnk.fail(:))), results))
         metric_names{end+1} = 'Ranking';
         metric_fields{end+1} = 'rnk';
     end
@@ -170,7 +171,7 @@ function save_results_csv(results, modes, out_dir, ts_str)
             % Scenario Filename (Saved in the Results_timestamp subfolder)
             filename = fullfile(results_subfolder, sprintf('%s_%s.csv', safe_name, ts_str));
             
-            fileID = fopen(filename, 'w');
+            fileID = fopen(filename, 'w', 'n', 'UTF-8');
             if fileID == -1
                 warning('Could not open file for writing: %s', filename);
                 continue;

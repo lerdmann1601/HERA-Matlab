@@ -258,6 +258,7 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     cfg_base.quiet_mode = true;
     cfg_base.create_csvs = false;
     % Dynamic Target Memory Calculation
+    ram_gb = NaN;
     try
         [~, ram_gb, ~] = HERA.run.get_target_memory();
         

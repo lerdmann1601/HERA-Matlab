@@ -122,14 +122,14 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
     % Layout: Error (Boxplot), Deviation (Scatter), Cost (Boxplot), Failure (Bar).
     
     metrics = cell(0, 6);
-    if ~all(isnan(data.thr.err(:)))
-        metrics(end+1, :) = {'Thresholds (Delta)', data.thr, 'Error (Abs)',   'Thresholds', refs.thr, limits.thr};
+    if any(~isnan(data.thr.err(:))) || any(logical(data.thr.fail(:)))
+        metrics(end+1, :) = {'Thresholds (Delta)', data.thr, 'Error (Abs)',      'Thresholds', refs.thr, limits.thr};
     end
-    if ~all(isnan(data.bca.err(:)))
-        metrics(end+1, :) = {'BCa CI (Width)',     data.bca, 'Width Dev (%)', 'BCa',      refs.bca, limits.bca};
+    if any(~isnan(data.bca.err(:))) || any(logical(data.bca.fail(:)))
+        metrics(end+1, :) = {'BCa CI (Width)',     data.bca, 'Width Dev (%)',    'BCa',        refs.bca, limits.bca};
     end
-    if ~all(isnan(data.rnk.err(:)))
-        metrics(end+1, :) = {'Ranking (Mean)',     data.rnk, 'Rank Dev (%)',  'Ranking',  refs.rnk, limits.rnk};
+    if any(~isnan(data.rnk.err(:))) || any(logical(data.rnk.fail(:)))
+        metrics(end+1, :) = {'Ranking (CI Width)', data.rnk, 'CI Width Dev (%)', 'Ranking',    refs.rnk, limits.rnk};
     end
     if ~iscell(pdf_paths), pdf_paths = {pdf_paths}; end
 
@@ -174,27 +174,23 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         % 1. Error Distribution (Boxplot)
         nexttile; hold on;
         d_plot = d_val.err;
-        n_clipped = 0;
-        clip_label = '';
         
-        % Dynamic scaling for absolute vs percentage (annotate clipped extremes transparently)
+        % Dynamic axis scaling without mutating raw data (preserves exact boxplot quartiles/whiskers)
         if contains(label_str, '(Abs)')
             % Case 1: Absolute Error (Thresholds) -> Range [-1, 1]
             max_actual_err = max(abs(d_plot(abs(d_plot) < 1)), [], 'all', 'omitnan');
             if isempty(max_actual_err) || isnan(max_actual_err), max_actual_err = 0.05; end
             y_err_max = max(0.05, max_actual_err * 1.2); % Min scale ±0.05
-            n_clipped = sum(abs(d_plot(:)) > 1);
-            clip_label = '±1.0';
-            d_plot(d_plot > 1) = 1; d_plot(d_plot < -1) = -1;
+            n_outside = sum(abs(d_plot(:)) > y_err_max);
+            bound_label = sprintf('±%.2f', y_err_max);
         else
             % Case 2: Percentage Error (BCa, Ranking) -> Range [-Inf, Inf]
-            % Ignore massive outliers > 30% for determining the zoomlevel
+            % Ignore massive outliers >= 30% when determining the primary zoom level
             max_actual_err = max(abs(d_plot(abs(d_plot) < 30)), [], 'all', 'omitnan');
             if isempty(max_actual_err) || isnan(max_actual_err), max_actual_err = 5.0; end
             y_err_max = max(5.0, max_actual_err * 1.2); % Min scale ±5%
-            n_clipped = sum(abs(d_plot(:)) > 50);
-            clip_label = '±50%';
-            d_plot(d_plot > 50) = 50; d_plot(d_plot < -50) = -50; % Cap data display at 50%
+            n_outside = sum(abs(d_plot(:)) > y_err_max);
+            bound_label = sprintf('±%.1f%%', y_err_max);
         end
         
         yline(0, '--k', 'LineWidth', 1.2, 'HandleVisibility', 'off');
@@ -205,8 +201,8 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         end
         xticks(1:num_modes); xticklabels(modes);
         ylabel(label_str, 'FontWeight', 'bold', 'Color', 'k');
-        if n_clipped > 0
-            title(sprintf('Error Distribution (%d clipped at %s)', n_clipped, clip_label), 'Color', 'k', 'FontSize', 12);
+        if n_outside > 0
+            title(sprintf('Error Distribution (%d outside %s)', n_outside, bound_label), 'Color', 'k', 'FontSize', 12);
         else
             title('Error Distribution', 'Color', 'k', 'FontSize', 12);
         end
@@ -237,7 +233,11 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         if n_points <= 20, xticks(1:n_points); else, xticks('auto'); end
         ylabel(label_str, 'FontWeight', 'bold', 'Color', 'k');
         xlabel('Simulation Index', 'Color', 'k');
-        title('Deviation per Simulation', 'Color', 'k', 'FontSize', 12);
+        if n_outside > 0
+            title(sprintf('Deviation per Simulation (%d outside %s)', n_outside, bound_label), 'Color', 'k', 'FontSize', 12);
+        else
+            title('Deviation per Simulation', 'Color', 'k', 'FontSize', 12);
+        end
         legend(h_sc, modes, 'Location', 'best', 'Box', 'off', 'TextColor', 'k');
         ylim([-y_err_max, y_err_max]);
         setup_axis(); xlim([0, n_points+1]);

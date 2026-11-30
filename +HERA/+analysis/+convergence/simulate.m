@@ -553,14 +553,24 @@ function d_all = generate_data_vectorized(sc, stream, N)
             raw = centers + sc.SD * draw_std_normal();
             d_all = min(7, max(1, round(raw)));
         case 'Bimodal'
-            for k = 1:N
-                is_mode2 = rand(stream, sc.n, 1) > 0.5;
-                vals = zeros(sc.n, 1);
-                n1 = sum(~is_mode2); n2 = sum(is_mode2);
-                vals(~is_mode2) = sc.Base + sc.SD * randn(stream, n1, 1);
-                vals(is_mode2)  = sc.Base2 + sc.SD * randn(stream, n2, 1);
-                % Adjusted to 1.5 (approx d=0.55) to test robustness, not power
-                d_all(:, k) = vals + (k-1) * sc.Step;
+            if rho > 0
+                % Incorporate shared subject random effect across candidates when paired correlation is enabled
+                z_noise = draw_std_normal();
+                for k = 1:N
+                    is_mode2 = rand(stream, sc.n, 1) > 0.5;
+                    mode_means = sc.Base + double(is_mode2) * (sc.Base2 - sc.Base);
+                    d_all(:, k) = mode_means + sc.SD * z_noise(:, k) + (k - 1) * sc.Step;
+                end
+            else
+                for k = 1:N
+                    is_mode2 = rand(stream, sc.n, 1) > 0.5;
+                    vals = zeros(sc.n, 1);
+                    n1 = sum(~is_mode2); n2 = sum(is_mode2);
+                    vals(~is_mode2) = sc.Base + sc.SD * randn(stream, n1, 1);
+                    vals(is_mode2)  = sc.Base2 + sc.SD * randn(stream, n2, 1);
+                    % Adjusted to 1.5 (approx d=0.55) to test robustness, not power
+                    d_all(:, k) = vals + (k-1) * sc.Step;
+                end
             end
         otherwise
             error('HERA:Convergence:UnknownDistribution', ...
