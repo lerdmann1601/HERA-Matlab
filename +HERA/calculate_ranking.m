@@ -258,13 +258,16 @@ end
 % Counts the number of "wins" (significant comparisons won) for each dataset.
 metric1_wins = sum(sig_metric1_matrix, 2); 
 
-% Canonical starting order sorted by (-wins, -mean) so tied-win Condorcet cycles
-% resolve deterministically independent of arbitrary input column order.
+% Canonical starting order sorted by (-wins, -mean) so that if tied-win candidates form a
+% Condorcet cycle in pairwise Cliff's Delta (multiple adjacent-consistent fixed points),
+% convergence selects a unique fixed point independent of arbitrary input column order.
 safe_mean_m1 = mean_metric1;
 safe_mean_m1(isnan(safe_mean_m1)) = -Inf;
 [~, final_order] = sortrows([-metric1_wins, -safe_mean_m1], [1, 2]);
 
 % Iterative sorting algorithm (Bubble-Sort variant) to refine tied-win ordering via Cliff's Delta.
+% Adjacent swaps under an asymmetric criterion strictly reduce total pairwise inversions (<= N*(N-1)/2 swaps),
+% guaranteeing cycle-free termination; max_stage1_iters serves purely as a defensive loop bound.
 d_vals_m1 = effect_sizes.d_vals_all(:, 1);
 d_epsilon = 1e-9;
 swapped = true;
@@ -330,7 +333,7 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
     % Iterative global sorting process to correct the ranking.
     changed = true;
     iteration_count = 0;
-    max_iterations = num_datasets^2 + 100; % Safety limit against theoretical cycles
+    max_iterations = num_datasets^2 + 100; % Safety limit against intransitive cycles in global non-adjacent swaps
     
     while changed && iteration_count < max_iterations
         changed = false;
@@ -470,7 +473,7 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
     
     changed = true;
     iteration_count = 0;
-    max_iterations = num_datasets^2 + 100; % Safety limit against theoretical cycles
+    max_iterations = num_datasets^2 + 100; % Defensive loop bound (adjacent asymmetric swaps strictly reduce inversions)
     
     while changed && iteration_count < max_iterations
         changed = false;
