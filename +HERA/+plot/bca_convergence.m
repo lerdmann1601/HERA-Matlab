@@ -138,10 +138,12 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
     %% Plot 2: Detailed Convergence (Grid)
     h_fig_detailed = figure('Name', lang.plots.titles.bca_convergence_long, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
-    HERA.plot.set_figure_size(h_fig_detailed);
-    
     num_metrics = numel(metric_names);
+    % Expand width gently if long metric names appear in a multi-column subplot grid.
+    max_metric_len = max(cellfun(@strlength, metric_names));
+    scale_w_grid = max(1.0, (num_metrics * (max_metric_len + 16)) / 105);
+    HERA.plot.set_figure_size(h_fig_detailed, scale_w_grid, 1.0);
+    
     tcl_detailed = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     
     fig_title_det = sprintf([lang.plots.titles.bca_convergence_long_n_d], cfg_ci.n_trials);

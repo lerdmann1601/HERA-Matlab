@@ -57,12 +57,14 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     num_metrics = numel(metric_names);
     effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
 
+    % Expand width gently if long metric names appear in a multi-column subplot grid.
+    max_metric_len = max(cellfun(@strlength, metric_names));
+    scale_w_grid = max(1.0, (num_metrics * (max_metric_len + 16)) / 105);
+
     %% Plot 1: Histogram Distribution of Bootstrap Thresholds
     % Create the figure.
     h_fig_hist_thr = figure('Name', lang.plots.titles.threshold_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
-    
-    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
-    HERA.plot.set_figure_size(h_fig_hist_thr);
+    HERA.plot.set_figure_size(h_fig_hist_thr, scale_w_grid, 1.0);
     
     % Dynamic tiled layout
     tcl_thr = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
@@ -254,9 +256,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     %% Plot 2: Histogram Distribution of Raw Effect Sizes
     % Creates the figure.
     h_fig_hist_raw = figure('Name', lang.plots.titles.raw_effect_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
-    
-    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
-    HERA.plot.set_figure_size(h_fig_hist_raw);
+    HERA.plot.set_figure_size(h_fig_hist_raw, scale_w_grid, 1.0);
     
     % Dynamic tiled layout
     tcl_thr = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');

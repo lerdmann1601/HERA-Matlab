@@ -64,25 +64,41 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
         ranks_data = final_bootstrap_ranks(i, :);
         unique_ranks = unique(ranks_data(~isnan(ranks_data)));
         
-        % Handle the special case where only a single, unique rank value is present for a dataset.
-        if isscalar(unique_ranks)
+        % Handle empty (all-NaN), single-rank, and standard integer-rank distributions safely.
+        if isempty(unique_ranks)
+            % No finite bootstrap ranks available; leave empty axes with standard limits.
+            x_ticks_plot = 1;
+        elseif isscalar(unique_ranks)
             % This prevents histogram errors and creates a single, narrow bar.
             val = unique_ranks(1);
             bin_width = 0.25;
             edges = [val - bin_width/2, val + bin_width/2];
             histogram(ax, ranks_data, 'BinEdges', edges, 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.bar_face, 'EdgeColor', styles.colors.bar_edge);
+            x_ticks_plot = unique_ranks;
         else
             % Normal case for integer-valued ranks: use a bin width of 1.
             h = histogram(ax, ranks_data, 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.bar_face, 'EdgeColor', styles.colors.bar_edge);
             h.BinWidth = 1;
-            h.BinLimits = [min(unique_ranks) - 0.5, max(unique_ranks) + 0.5];
+            min_r = min(unique_ranks);
+            max_r = max(unique_ranks);
+            h.BinLimits = [min_r - 0.5, max_r + 0.5];
+            % Thin integer ticks cleanly only when a single subplot spans > 12 unique ranks.
+            if numel(unique_ranks) > 12
+                tick_step = max(1, ceil((max_r - min_r) / 8));
+                x_ticks_plot = min_r:tick_step:max_r;
+                if x_ticks_plot(end) ~= max_r
+                    x_ticks_plot(end+1) = max_r;
+                end
+            else
+                x_ticks_plot = unique_ranks;
+            end
         end
         grid(ax, 'on');
         box(ax, 'on');
         set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color, ...
-            'FontSize', styles.font.tick, 'XTick', unique_ranks, 'YTick', 0:0.1:1, ...
+            'FontSize', styles.font.tick, 'XTick', x_ticks_plot, 'YTick', 0:0.1:1, ...
             'XColor', styles.colors.text, 'YColor', styles.colors.text);
         
         % Set titles and labels for each subplot.

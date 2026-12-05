@@ -128,8 +128,11 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
     % This plot shows the individual stability curves for each metric (without smoothing).
     h_fig_detailed = figure('Name', lang.plots.titles.threshold_convergence, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
-    HERA.plot.set_figure_size(h_fig_detailed);
+    num_metrics_actual = numel(metric_names);
+    % Expand width gently if long metric names appear in a multi-column subplot grid.
+    max_metric_len = max(cellfun(@strlength, metric_names));
+    scale_w_grid = max(1.0, (num_metrics_actual * (max_metric_len + 16)) / 105);
+    HERA.plot.set_figure_size(h_fig_detailed, scale_w_grid, 1.0);
     
     stability_matrix = stability_data.detailed_stability;
     elbow_indices = [];
@@ -142,7 +145,6 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
     end
 
     % Creates the Tiled Layout and applies the title to it.
-    num_metrics_actual = numel(metric_names);
     tcl_thr_detailed = tiledlayout(2, num_metrics_actual, 'TileSpacing', 'compact', 'Padding', 'compact');
     fig_title_str_detailed = sprintf([lang.plots.titles.threshold_convergence_long_n_d], config.bootstrap_thresholds.n_trials);
     title(tcl_thr_detailed, fig_title_str_detailed, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);

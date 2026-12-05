@@ -53,11 +53,13 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     set(0, 'DefaultTextFontName', 'Arial');
     effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
 
+    % Expand width gently if long metric names appear in a multi-column subplot grid.
+    max_metric_len = max(cellfun(@strlength, metric_names));
+    scale_w_grid = max(1.0, (num_metrics * (max_metric_len + 16)) / 105);
+
     %% 1. Z0 Distribution (Bias Correction)
     h_z0 = figure('Name', lang.plots.titles.bca_z0_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
-    
-    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
-    HERA.plot.set_figure_size(h_z0);
+    HERA.plot.set_figure_size(h_z0, scale_w_grid, 1.0);
     
     tcl_z0 = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     
@@ -97,9 +99,7 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
 
     %% 2. A Distribution (Acceleration/Skewness)
     h_a = figure('Name', lang.plots.titles.bca_a_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
-    
-    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
-    HERA.plot.set_figure_size(h_a);
+    HERA.plot.set_figure_size(h_a, scale_w_grid, 1.0);
     
     tcl_a = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     
@@ -140,9 +140,7 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     ci_widths_r = ci_r_all(:, 2, :) - ci_r_all(:, 1, :);
 
     h_widths = figure('Name', lang.plots.titles.ci_width_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
-    
-    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
-    HERA.plot.set_figure_size(h_widths);
+    HERA.plot.set_figure_size(h_widths, scale_w_grid, 1.0);
     
     tcl_widths = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     

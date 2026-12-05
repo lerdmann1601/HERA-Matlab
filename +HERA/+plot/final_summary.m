@@ -83,13 +83,14 @@ padding = 0.04; % Relative spacing between columns.
 col_pos_vals = zeros(1, num_table_cols);
 
 % Dynamically expand figure size if table content or dataset count exceed standard bounds.
+% Scaling width by both table content and candidate count ensures rank columns (1..N) in Tile 2 remain readable.
 req_table_width = max(sum(max_widths) + padding * (num_table_cols - 1), ...
                       max_widths(1) + max_widths(2) + 3 * mean(max_widths(3:end)) + 4 * padding);
-scale_w = max(1.0, req_table_width / 0.94);
+scale_w = max([1.0, req_table_width / 0.94, num_datasets / 15]);
 scale_h = max(1.0, num_datasets / 15);
 if scale_w > 1.0 || scale_h > 1.0
-    HERA.plot.set_figure_size(h_fig_summary, scale_w, scale_h);
-    max_widths = max_widths / scale_w;
+    [eff_scale_w, ~] = HERA.plot.set_figure_size(h_fig_summary, scale_w, scale_h);
+    max_widths = max_widths / eff_scale_w;
 end
 
 if num_metrics == 3
