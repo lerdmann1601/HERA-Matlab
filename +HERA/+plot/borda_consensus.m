@@ -36,23 +36,13 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
     % Create the figure for the Borda consensus ranking plot.
     h_fig_borda = figure('Name', lang.plots.figure_names.borda_plot, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export.
-    set(h_fig_borda, 'PaperUnits', 'inches');
-    set(h_fig_borda, 'PaperSize', [12, 9.5]);
-    set(h_fig_borda, 'PaperPosition', [0, 0, 12, 9.5]);
-    
-    % Dynamically expand figure size if dataset names or candidate count exceed standard bounds.
+    % Dynamically expand physical figure size if dataset names or candidate count exceed standard bounds.
     % Scaling width by both name length and dataset count ensures long labels in the lollipop panel
-    % and discrete rank columns (1..N) in the distribution panel remain clearly readable.
+    % and discrete rank columns (1..N) in the distribution panel remain clearly readable across all DPIs.
     max_name_len = max(cellfun(@strlength, dataset_names));
     scale_w = max([1.0, max_name_len / 28, num_datasets / 15]);
     scale_h = max(1.0, num_datasets / 15);
-    if scale_w > 1.0 || scale_h > 1.0
-        fig_pos = get(h_fig_borda, 'Position');
-        set(h_fig_borda, 'Position', [fig_pos(1), fig_pos(2), fig_pos(3) * scale_w, fig_pos(4) * scale_h]);
-        set(h_fig_borda, 'PaperSize', [12 * scale_w, 9.5 * scale_h]);
-        set(h_fig_borda, 'PaperPosition', [0, 0, 12 * scale_w, 9.5 * scale_h]);
-    end
+    HERA.plot.set_figure_size(h_fig_borda, scale_w, scale_h);
 
     % Use a 3:2 two-panel layout with loose outer margins (matching final_summary and win_loss_matrix)
     % so the left lollipop panel (with Y-axis dataset labels) and right rank distribution panel stay balanced.
@@ -155,6 +145,7 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
     % Save the Borda plot graphic.
     [~, fName, fExt] = fileparts(lang.files.borda_plot);
     filename_borda = fullfile(subfolder_ranking, [fName, '_', ts, fExt]);
+    drawnow;
     exportgraphics(h_fig_borda, filename_borda, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf(['  ' lang.plots.log_messages.graphic_saved '\n'], filename_borda);
 else

@@ -61,10 +61,8 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     % Create the figure.
     h_fig_hist_thr = figure('Name', lang.plots.titles.threshold_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_fig_hist_thr, 'PaperUnits', 'inches');
-    set(h_fig_hist_thr, 'PaperSize', [12, 9.5]);
-    set(h_fig_hist_thr, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
+    HERA.plot.set_figure_size(h_fig_hist_thr);
     
     % Dynamic tiled layout
     tcl_thr = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
@@ -249,6 +247,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     % Save graphic with padding.
     [~, fName, fExt] = fileparts(lang.files.dist_bootstrap_thresholds);
     filename = fullfile(subfolder_thresholds, [fName, '_', ts, fExt]);
+    drawnow;
     exportgraphics(h_fig_hist_thr, filename, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf([lang.thresholds.histogram_plot_saved '\n'], filename);
 
@@ -256,10 +255,8 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     % Creates the figure.
     h_fig_hist_raw = figure('Name', lang.plots.titles.raw_effect_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_fig_hist_raw, 'PaperUnits', 'inches');
-    set(h_fig_hist_raw, 'PaperSize', [12, 9.5]);
-    set(h_fig_hist_raw, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
+    HERA.plot.set_figure_size(h_fig_hist_raw);
     
     % Dynamic tiled layout
     tcl_thr = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
@@ -469,6 +466,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     % Save graphic with padding.
     [~, fName, fExt] = fileparts(lang.files.dist_raw_effects);
     filename = fullfile(subfolder_thresholds, [fName, '_', ts, fExt]);
+    drawnow;
     exportgraphics(h_fig_hist_raw, filename, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf([lang.thresholds.effects_plot_saved '\n'], filename);
 end

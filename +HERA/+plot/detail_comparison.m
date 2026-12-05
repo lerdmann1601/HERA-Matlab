@@ -103,32 +103,20 @@ for page = 1:num_pages
     colors_combined = repmat(styles.colors.p_nonsignificant, num_current_items, 1);
     colors_combined(is_fully_significant, :) = repmat(styles.colors.p_significant, sum(is_fully_significant), 1);
     
-    % Dynamically calculate figure height to fit the number of items.
-    base_height_px     = 280; 
-    height_per_item_px = 32;  
+    % Dynamically calculate physical figure dimensions (in inches) to fit the number of items
+    % and scale width if pair labels are very long, preserving exact 96-PPI proportions across all DPIs.
+    base_height_in     = 280 / 96;
+    height_per_item_in = 32 / 96;
+    base_width_in      = 1920 / 96;
+    min_height_in      = 500 / 96;
+    max_height_in      = 1080 / 96;
     
-    % Standard default position [left, bottom, width, height].
-    default_pos = [50, 250, 1920, 1080];
-    
-    % Calculate the new height based on the number of items and scale width if pair labels are very long.
     scale_w = max(1.0, max(cellfun(@strlength, page_data.labels)) / 35);
-    new_width = default_pos(3) * scale_w;
-    new_height = base_height_px + (num_current_items * height_per_item_px);
-    
-    % Ensure a minimum height.
-    new_height = max(new_height, 500); 
-    new_height = min(new_height, default_pos(4));
-    
-    % The Y-position (bottom) is adjusted to keep the top edge of the figure consistent.
-    current_pos = [default_pos(1), default_pos(2) + (default_pos(4) - new_height), new_width, new_height];
+    new_height_in = min(max(base_height_in + (num_current_items * height_per_item_in), min_height_in), max_height_in);
     
     h_fig = figure('Name', sprintf(lang.plots.figure_names.comparison_by_metric, metric_names{metric_idx}, page), ...
-                   'Color', styles.colors.background, 'Visible', 'off', 'Units', 'pixels', 'Position', current_pos);
-    
-    % Set figure paper properties for consistent PDF export
-    set(h_fig, 'PaperUnits', 'inches');
-    set(h_fig, 'PaperSize', [12 * scale_w, 9.5]);
-    set(h_fig, 'PaperPosition', [0, 0, 12 * scale_w, 9.5]);
+                   'Color', styles.colors.background, 'Visible', 'off');
+    HERA.plot.set_figure_size(h_fig, scale_w, 1.0, [base_width_in, new_height_in]);
     % Add the figure handle to the list for PDF export.
     handles_list(end+1) = h_fig;
     
@@ -235,16 +223,11 @@ for page = 1:num_pages
     title_str_detail = sprintf([lang.plots.titles.detailed_comparison '\n'], metric_names{metric_idx}, part_str);
     sgtitle(tcl, title_str_detail, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
 
-    % Force MATLAB to compute the final layout before saving.
-    % This is a workaround for potential rendering issues with dynamic layouts.
-    set(h_fig, 'Units', 'pixels'); % Enforce units to prevent DPI scaling collapse
-    set(h_fig, 'Position', current_pos); % Re-assert position
-    drawnow;
-    % Increase pause duration for multi-page plots to prevent rendering collapse.
+    % Force MATLAB to commit the final physical layout before saving.
+    % Prevents cold-start / HiDPI layout collapse in asynchronous JS figure rendering.
+    HERA.plot.set_figure_size(h_fig, scale_w, 1.0, [base_width_in, new_height_in]);
     if num_pages > 1
-        pause(0.5); 
-    else
-        pause(0.1);
+        pause(0.2);
     end
     drawnow; % Double refresh to ensure tiledlayout expands correctly
 

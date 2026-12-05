@@ -64,10 +64,8 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
     % This plot shows the overall stability (mean across all metrics) that was used for the convergence check.
     h_fig_global = figure('Name', lang.plots.titles.threshold_convergence_global, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_fig_global, 'PaperUnits', 'inches');
-    set(h_fig_global, 'PaperSize', [12, 9.5]);
-    set(h_fig_global, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
+    HERA.plot.set_figure_size(h_fig_global);
     
     tcl_thr_global = tiledlayout(1, 1, 'Padding', 'compact');
     ax_global = nexttile;
@@ -130,10 +128,8 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
     % This plot shows the individual stability curves for each metric (without smoothing).
     h_fig_detailed = figure('Name', lang.plots.titles.threshold_convergence, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_fig_detailed, 'PaperUnits', 'inches');
-    set(h_fig_detailed, 'PaperSize', [12, 9.5]);
-    set(h_fig_detailed, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
+    HERA.plot.set_figure_size(h_fig_detailed);
     
     stability_matrix = stability_data.detailed_stability;
     elbow_indices = [];
@@ -257,6 +253,7 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
     % Save graphic.
     [~, fName, fExt] = fileparts(lang.files.convergence_thresholds);
     filename_detailed = fullfile(subfolder_thresholds, [fName, '_', ts, fExt]);
+    drawnow;
     exportgraphics(h_fig_detailed, filename_detailed, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf([lang.thresholds.convergence_plot_saved '\n'], filename_detailed);
 

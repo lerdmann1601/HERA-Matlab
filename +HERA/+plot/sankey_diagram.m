@@ -35,10 +35,8 @@ if num_metrics > 1
     
     h_fig_sankey = figure('Name', lang.plots.figure_names.rank_shifts, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_fig_sankey, 'PaperUnits', 'inches');
-    set(h_fig_sankey, 'PaperSize', [12, 9.5]);
-    set(h_fig_sankey, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic DPI-independent physical figure size before measuring text extents.
+    HERA.plot.set_figure_size(h_fig_sankey);
     tcl_sankey = tiledlayout(1, 1, 'Padding', 'compact');
     ax = nexttile;
     hold(ax, 'on');
@@ -118,10 +116,7 @@ if num_metrics > 1
     scale_w = max(1.0, (x_span + 2 * x_margin) / (x_span + 1.0));
     scale_h = max(1.0, num_datasets / 15);
     if scale_w > 1.0 || scale_h > 1.0
-        fig_pos = get(h_fig_sankey, 'Position');
-        set(h_fig_sankey, 'Position', [fig_pos(1), fig_pos(2), fig_pos(3) * scale_w, fig_pos(4) * scale_h]);
-        set(h_fig_sankey, 'PaperSize', [12 * scale_w, 9.5 * scale_h]);
-        set(h_fig_sankey, 'PaperPosition', [0, 0, 12 * scale_w, 9.5 * scale_h]);
+        HERA.plot.set_figure_size(h_fig_sankey, scale_w, scale_h);
     end
 
     % Set the left Y-axis label.

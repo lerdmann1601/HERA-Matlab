@@ -32,10 +32,8 @@ ts = shared_info.config.timestamp;
 
 h_fig_summary = figure('Name', lang.plots.figure_names.final_ranking, 'Color', styles.colors.background, 'Visible', 'off');
 
-% Set figure paper properties for consistent PDF export
-set(h_fig_summary, 'PaperUnits', 'inches');
-set(h_fig_summary, 'PaperSize', [12, 9.5]);
-set(h_fig_summary, 'PaperPosition', [0, 0, 12, 9.5]);
+% Set deterministic DPI-independent physical figure size before measuring table text extents.
+HERA.plot.set_figure_size(h_fig_summary);
 tcl_summary = tiledlayout(1, 2, 'Padding', 'loose', 'TileSpacing', 'compact');
 title_str_summary = sprintf([lang.plots.titles.final_ranking '\n']);
 title(tcl_summary, title_str_summary, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
@@ -90,10 +88,7 @@ req_table_width = max(sum(max_widths) + padding * (num_table_cols - 1), ...
 scale_w = max(1.0, req_table_width / 0.94);
 scale_h = max(1.0, num_datasets / 15);
 if scale_w > 1.0 || scale_h > 1.0
-    fig_pos = get(h_fig_summary, 'Position');
-    set(h_fig_summary, 'Position', [fig_pos(1), fig_pos(2), fig_pos(3) * scale_w, fig_pos(4) * scale_h]);
-    set(h_fig_summary, 'PaperSize', [12 * scale_w, 9.5 * scale_h]);
-    set(h_fig_summary, 'PaperPosition', [0, 0, 12 * scale_w, 9.5 * scale_h]);
+    HERA.plot.set_figure_size(h_fig_summary, scale_w, scale_h);
     max_widths = max_widths / scale_w;
 end
 
@@ -221,6 +216,7 @@ xlim(ax_rank, [0.5, num_datasets + 0.5]); ylim(ax_rank, [0.5, num_datasets + 0.5
 % Save the final summary graphic.
 [~, fName, fExt] = fileparts(lang.files.final_ranking);
 filename_summary = fullfile(output_dir, [fName, '_', ts, fExt]);
+drawnow;
 exportgraphics(h_fig_summary, filename_summary, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
 fprintf(['  ' lang.plots.log_messages.graphic_saved '\n'], filename_summary);
 

@@ -56,10 +56,8 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     %% 1. Z0 Distribution (Bias Correction)
     h_z0 = figure('Name', lang.plots.titles.bca_z0_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_z0, 'PaperUnits', 'inches');
-    set(h_z0, 'PaperSize', [12, 9.5]);
-    set(h_z0, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
+    HERA.plot.set_figure_size(h_z0);
     
     tcl_z0 = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     
@@ -93,16 +91,15 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     end
     [~, fName, fExt] = fileparts(lang.files.dist_bca_bias_z0); 
     filename_z0 = fullfile(subfolder_bca_CI, [fName, '_', ts, fExt]);
+    drawnow;
     exportgraphics(h_z0, filename_z0, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf([lang.bca.z0_histogram_saved '\n'], filename_z0);
 
     %% 2. A Distribution (Acceleration/Skewness)
     h_a = figure('Name', lang.plots.titles.bca_a_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_a, 'PaperUnits', 'inches');
-    set(h_a, 'PaperSize', [12, 9.5]);
-    set(h_a, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
+    HERA.plot.set_figure_size(h_a);
     
     tcl_a = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     
@@ -134,6 +131,7 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     end
     [~, fName, fExt] = fileparts(lang.files.dist_bca_skew_a); 
     filename_a = fullfile(subfolder_bca_CI, [fName, '_', ts, fExt]);
+    drawnow;
     exportgraphics(h_a, filename_a, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf([lang.bca.a_histogram_saved '\n'], filename_a);
 
@@ -143,10 +141,8 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
 
     h_widths = figure('Name', lang.plots.titles.ci_width_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
     
-    % Set figure paper properties for consistent PDF export
-    set(h_widths, 'PaperUnits', 'inches');
-    set(h_widths, 'PaperSize', [12, 9.5]);
-    set(h_widths, 'PaperPosition', [0, 0, 12, 9.5]);
+    % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
+    HERA.plot.set_figure_size(h_widths);
     
     tcl_widths = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     
@@ -177,6 +173,7 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     end
     [~, fName, fExt] = fileparts(lang.files.dist_ci_widths); 
     filename_widths = fullfile(subfolder_bca_CI, [fName, '_', ts, fExt]);
+    drawnow;
     exportgraphics(h_widths, filename_widths, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf([lang.bca.ci_width_histogram_saved '\n'], filename_widths);
 
