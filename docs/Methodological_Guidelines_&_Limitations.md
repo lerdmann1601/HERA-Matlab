@@ -34,12 +34,16 @@ Increasing *N* quadratically increases the number of pairwise comparisons (*m* =
     conservative, reducing power to detect true differences. However, it is
     technically possible to run HERA with *N* > 15.
 
-> [!WARNING]
-> **Visual Limit (*N* ≤ 20)**: While HERA should technically compute rankings
-> for any *N* (exported to CSV/JSON), the generated plots (e.g. Win-Loss Matrix,
-> Final Summary) visually degrade beyond *N* = 20. For *N* > 20, I recommend
-> relying on the machine-readable and text-based outputs. You can disable plots
-> (`create_reports: false`) to save runtime.
+> [!NOTE]
+> **Visual Density (*N* > 20–25)**: HERA dynamically scales figure dimensions
+> (capped at 48 inches) and switches to extended colorblind-safe palettes so
+> plots remain technically legible even for larger cohorts. However, visual
+> density and print readability—particularly in quadratic *N* × *N* Win-Loss
+> matrices, multi-panel histogram grids, and heavily crossing Sankey diagrams
+> when embedded on standard A4/Letter pages—naturally decrease beyond roughly
+> *N* ≈ 20–25. For large cohorts, relying primarily on the machine-readable
+> CSV/JSON and text-based outputs (optionally setting `create_reports: false`
+> to save runtime) is recommended.
 
 ---
 
