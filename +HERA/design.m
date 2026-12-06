@@ -16,8 +16,9 @@ function styles = design(plot_theme, num_datasets, has_power_results)
 %      Defines global styles for lines, markers, fonts and error bars used across multiple plots.
 %   3. Specific Settings & Colourblind Override: 
 %      Defines unique color palettes and styles for plots like Win-Loss-Matrix (adjusting for power analysis)
-%      and Sankey diagram ('hsv' for standard themes; Okabe-Ito for N <= 7, Paul Tol Discrete Rainbow for
-%      8 <= N <= 23, and Paul Tol Smooth Rainbow 'rainbow_PuRd' for N > 23 in colourblind themes).
+%      and Sankey diagram (trimmed 'turbo' [R2020b+] for standard themes; Okabe-Ito for N <= 7, Paul Tol
+%      Discrete Rainbow for 8 <= N <= 23, and Paul Tol Smooth Rainbow 'rainbow_PuRd' for N > 23 in
+%      colourblind themes).
 %
 % Inputs:
 %   plot_theme        - String or char defining the theme ('light', 'dark', 'colourblind light', or 'colourblind dark').
@@ -113,8 +114,8 @@ if ~has_power_results
     styles.win_loss.gray_values = [0.0, 0.0, 0.0, 0.0]; % Neutral becomes black
 end
 
-% Specific settings for Sankey diagram
-styles.sankey.colors = hsv(num_datasets);
+% Specific settings for Sankey diagram (trimmed Turbo avoids near-black endpoints; requires R2020b+)
+styles.sankey.colors = get_standard_sankey_palette(num_datasets);
 
 %% Colourblind Theme Override
 styles.is_colourblind = is_colourblind;
@@ -180,6 +181,35 @@ end
 styles.line.threshold = {styles.line.grid, 'Color', styles.colors.holm_threshold, 'LineWidth', 1.5};
 styles.marker.final_rank = {'o', 'MarkerFaceColor', styles.colors.marker_face, 'MarkerEdgeColor', styles.colors.marker_edge, 'MarkerSize', 5};
 styles.marker.holm = {'o', 'MarkerFaceColor', styles.colors.holm_threshold, 'MarkerEdgeColor', 'none', 'MarkerSize', 5};
+
+end
+
+function palette = get_standard_sankey_palette(num_datasets)
+% GET_STANDARD_SANKEY_PALETTE - Returns unique, non-cyclic Turbo RGB colors for N datasets.
+%
+% Description:
+%   Samples MATLAB's built-in Turbo colormap (Mikhailov, 2019; requires MATLAB R2020b+)
+%   across the trimmed sub-range [0.06, 0.94] to avoid near-black dark navy and maroon
+%   endpoints while keeping a vibrant, non-cyclic blue-to-red spectrum distinct from
+%   the colourblind Okabe-Ito / Paul Tol themes.
+
+arguments
+    num_datasets (1,1) double {mustBeNonnegative, mustBeInteger}
+end
+
+if num_datasets == 0
+    palette = zeros(0, 3);
+    return;
+end
+
+turbo_full = turbo(256);
+if num_datasets == 1
+    palette = turbo_full(128, :);
+else
+    t_full  = linspace(0, 1, size(turbo_full, 1));
+    t_query = linspace(0.06, 0.94, num_datasets);
+    palette = interp1(t_full, turbo_full, t_query, 'linear');
+end
 
 end
 

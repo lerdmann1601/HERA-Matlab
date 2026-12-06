@@ -78,7 +78,7 @@ For more information please refer to the Project
 ### Requirements
 
 * **For MATLAB Users (Toolbox / Source Code)**:
-  * MATLAB (R2020a or later)
+  * MATLAB (R2020b or later)
   * Statistics and Machine Learning Toolbox (Required)
   * Parallel Computing Toolbox (Required for performance)
 * **For Standalone & Python Users (No MATLAB License Required)**:

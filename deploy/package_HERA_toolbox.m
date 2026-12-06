@@ -235,7 +235,7 @@ opts.Description = sprintf(['HERA (Hierarchical-Compensatory, Effect-Size-Driven
     'DOI: https://doi.org/10.5281/zenodo.18274870']);
 
 % Compatibility (Minimum MATLAB Release & Platforms)
-opts.MinimumMatlabRelease = 'R2020a';
+opts.MinimumMatlabRelease = 'R2020b';
 opts.MaximumMatlabRelease = '';
 opts.SupportedPlatforms.Win64 = true;
 opts.SupportedPlatforms.Glnxa64 = true;

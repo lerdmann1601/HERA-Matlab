@@ -230,7 +230,7 @@ MATLAB Runtime directory. If the execution script `run_HERA_Runtime.sh` is invok
 
 ### Developer Requirements
 
-* **MATLAB** (R2020a or later, R2025b recommended)
+* **MATLAB** (R2020b or later, R2025b recommended)
 * **MATLAB Compiler** toolbox (`compiler.build` and `compiler.package`)
 * **Statistics and Machine Learning Toolbox**
 * **Parallel Computing Toolbox**

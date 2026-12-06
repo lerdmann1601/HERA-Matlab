@@ -15,7 +15,7 @@ function [eff_scale_w, eff_scale_h] = set_figure_size(h_fig, scale_w, scale_h, b
 %   Using physical inches ('Units', 'inches') decouples layout geometry from arbitrary
 %   DefaultFigurePosition pixel dimensions and ScreenPixelsPerInch scaling, preventing
 %   subplot collapse on high-DPI displays or small default figure windows while
-%   remaining compatible with MATLAB R2020a+. Dimensions are defensively capped at
+%   remaining compatible with MATLAB R2020b+. Dimensions are defensively capped at
 %   48 inches (14,400 px at 300 DPI) to prevent GPU/renderer texture overflow on
 %   extreme inputs.
 %

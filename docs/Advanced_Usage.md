@@ -8,7 +8,7 @@ This guide covers everything for MATLAB users and developers: from installing th
 
 ### System Requirements
 
-* **MATLAB**: Version R2020a or later (R2025b recommended).
+* **MATLAB**: Version R2020b or later (R2025b recommended).
 * **Statistics and Machine Learning Toolbox** (Required for non-parametric tests and distributions).
 * **Parallel Computing Toolbox** (Required for parallelized bootstrap execution).
 
@@ -137,7 +137,7 @@ For the complete reference of all returned fields, see [Results Structure Refere
 
 ### Developer Requirements
 
-* **MATLAB** (R2020a or later, R2025b recommended).
+* **MATLAB** (R2020b or later, R2025b recommended).
 * A clean working directory with the appropriate release tag checked out (e.g., `v1.4.11`).
 
 ### Packaging Procedure
