@@ -46,25 +46,21 @@ if num_metrics > 1
     stages = {results.intermediate_orders.after_metric1};
     x_coords = 1;
     x_labels = {sprintf(lang.plots.xlabels.sankey_m1, metric_names{1})};
-    metric_name_list = {metric_names{1}};
 
     if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M1_M2_M3'))
         stages{end+1} = results.intermediate_orders.after_metric2;
         x_coords(end+1) = 2;
         x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m2_corr, metric_names{2});
-        metric_name_list{end+1} = metric_names{2};
     elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3A')
         stages{end+1} = results.intermediate_orders.after_metric3; % M3A order
         x_coords(end+1) = 2;
         x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m2_tie, metric_names{2});
-        metric_name_list{end+1} = metric_names{2};
     end
 
     if num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
         stages{end+1} = results.intermediate_orders.after_metric3;
         x_coords(end+1) = 3;
         x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m3_corr, metric_names{3});
-        metric_name_list{end+1} = metric_names{3};
     end
 
     num_stages = numel(stages);
@@ -73,28 +69,54 @@ if num_metrics > 1
         all_ranks(stages{s_idx}, s_idx) = 1:num_datasets;
     end
 
-    % Define color palette and band width for the Sankey diagram.
+    % Define color palette and ribbon styling for the Sankey diagram.
     colors = styles.sankey.colors;
+    has_edge_colors = isfield(styles.sankey, 'edge_colors') && isnumeric(styles.sankey.edge_colors) ...
+        && size(styles.sankey.edge_colors, 1) >= num_datasets;
+    if isfield(styles.sankey, 'face_alpha')
+        face_alpha = styles.sankey.face_alpha;
+    else
+        face_alpha = 0.7;
+    end
+    if isfield(styles.sankey, 'edge_alpha')
+        edge_alpha = styles.sankey.edge_alpha;
+    else
+        edge_alpha = 0.85;
+    end
+    if isfield(styles.sankey, 'edge_width')
+        edge_width = styles.sankey.edge_width;
+    else
+        edge_width = 0.75;
+    end
     band_width = 0.4;
 
-    % Draw the connecting bands for each dataset across the stages.
+    % Draw each dataset as one continuous polygon across all stages, ordered and colored by Stage-1
+    % rank so both color assignment and crossing z-order remain invariant to input column order.
     h_text_left = gobjects(num_datasets, 1);
     h_text_right = gobjects(num_datasets, 1);
-    for d = 1:num_datasets
-        for s_idx = 1:(num_stages - 1)
-            y1_start = all_ranks(d, s_idx) - band_width; 
-            y1_end   = all_ranks(d, s_idx) + band_width;
-            y2_start = all_ranks(d, s_idx+1) - band_width; 
-            y2_end   = all_ranks(d, s_idx+1) + band_width;
-            
-            patch(ax, [x_coords(s_idx), x_coords(s_idx+1), x_coords(s_idx+1), x_coords(s_idx)], ...
-                [y1_start, y2_start, y2_end, y1_end], colors(d, :), 'FaceAlpha', 0.7, 'EdgeColor', 'none');
+    x_poly = [x_coords, fliplr(x_coords)];
+    for r_idx = 1:num_datasets
+        d = stages{1}(r_idx);
+        y_top = all_ranks(d, :) - band_width;
+        y_bot = all_ranks(d, :) + band_width;
+        y_poly = [y_top, fliplr(y_bot)];
+
+        if has_edge_colors
+            ribbon_edge = styles.sankey.edge_colors(r_idx, :);
+        else
+            ribbon_edge = 'none';
         end
-        
+
+        patch(ax, x_poly, y_poly, colors(r_idx, :), ...
+            'FaceAlpha', face_alpha, ...
+            'EdgeColor', ribbon_edge, ...
+            'EdgeAlpha', edge_alpha, ...
+            'LineWidth', edge_width);
+
         % Add vertically centered labels for datasets at the start and end.
-        h_text_left(d) = text(ax, x_coords(1) - 0.05, all_ranks(d, 1), dataset_names{d}, 'HorizontalAlignment', 'right', ...
+        h_text_left(r_idx) = text(ax, x_coords(1) - 0.05, all_ranks(d, 1), dataset_names{d}, 'HorizontalAlignment', 'right', ...
             'VerticalAlignment', 'middle', 'FontSize', styles.font.tick, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
-        h_text_right(d) = text(ax, x_coords(end) + 0.05, all_ranks(d, end), dataset_names{d}, 'HorizontalAlignment', 'left', ...
+        h_text_right(r_idx) = text(ax, x_coords(end) + 0.05, all_ranks(d, end), dataset_names{d}, 'HorizontalAlignment', 'left', ...
             'VerticalAlignment', 'middle', 'FontSize', styles.font.tick, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
     end
 
