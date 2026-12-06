@@ -27,25 +27,29 @@ Below are visual outputs generated from the Example_1 dataset using HERA.
 
 The final ranking of the methods based on the hierarchical-compensatory logic with the confidence interval.
 
-![Final Ranking](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Final_Ranking_Example_1.png)
+![Final Ranking](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Final_Ranking_Example_1.png#gh-light-mode-only)
+![Final Ranking](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Final_Ranking_Example_1_dark.png#gh-dark-mode-only)
 
 #### Distribution of Bootstrap Ranks 1
 
 This diagram displays the frequency of each rank achieved by the methods across the bootstrap samples, illustrating the uncertainty in the ranking.
 
-![Distribution of Bootstrap Ranks](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Graphics/Ranking/Distribution_Bootstrap_Ranks_Example_1.png)
+![Distribution of Bootstrap Ranks](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Graphics/Ranking/Distribution_Bootstrap_Ranks_Example_1.png#gh-light-mode-only)
+![Distribution of Bootstrap Ranks](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Distribution_Bootstrap_Ranks_Example_1_dark.png#gh-dark-mode-only)
 
 #### Rank Shifts (Sankey Diagram) 1
 
 This diagram shows how the ranking of methods changes across different metrics and their hierarchy level.
 
-![Sankey Diagram](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Graphics/Ranking/Sankey_Rank_Shifts_Example_1.png)
+![Sankey Diagram](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Graphics/Ranking/Sankey_Rank_Shifts_Example_1.png#gh-light-mode-only)
+![Sankey Diagram](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Sankey_Rank_Shifts_Example_1_dark.png#gh-dark-mode-only)
 
 #### Win-Loss Matrix 1
 
 This matrix visualizes the pairwise comparisons between methods. Blue indicates a win, orange a loss, and gray neutral due to the Threshold criteria not being satisfied. The color intensity indicates the power of each comparison.
 
-![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Graphics/Ranking/Win_Loss_Matrix_Example_1.png)
+![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_1/Graphics/Ranking/Win_Loss_Matrix_Example_1.png#gh-light-mode-only)
+![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Win_Loss_Matrix_Example_1_dark.png#gh-dark-mode-only)
 
 ## Example use case 2
 
@@ -73,22 +77,26 @@ This curve visualizes the stability of the ranking results while decreasing the 
 
 The final ranking of the methods based on the hierarchical-compensatory logic with the confidence interval.
 
-![Final Ranking](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Final_Ranking_Example_2.png)
+![Final Ranking](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Final_Ranking_Example_2.png#gh-light-mode-only)
+![Final Ranking](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Final_Ranking_Example_2_dark.png#gh-dark-mode-only)
 
 #### Distribution of Bootstrap Ranks 2
 
 This diagram displays the frequency of each rank achieved by the methods across the bootstrap samples, illustrating the uncertainty in the ranking.
 
-![Distribution of Bootstrap Ranks](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Graphics/Ranking/Distribution_Bootstrap_Ranks_Example_2.png)
+![Distribution of Bootstrap Ranks](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Graphics/Ranking/Distribution_Bootstrap_Ranks_Example_2.png#gh-light-mode-only)
+![Distribution of Bootstrap Ranks](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Distribution_Bootstrap_Ranks_Example_2_dark.png#gh-dark-mode-only)
 
 #### Rank Shifts (Sankey Diagram) 2
 
 This diagram shows how the ranking of methods changes across different metrics and their hierarchy level.
 
-![Sankey Diagram](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Graphics/Ranking/Sankey_Rank_Shifts_Example_2.png)
+![Sankey Diagram](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Graphics/Ranking/Sankey_Rank_Shifts_Example_2.png#gh-light-mode-only)
+![Sankey Diagram](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Sankey_Rank_Shifts_Example_2_dark.png#gh-dark-mode-only)
 
 #### Win-Loss Matrix 2
 
 This matrix visualizes the pairwise comparisons between methods. Blue indicates a win, orange a loss, and gray neutral due to the Threshold criteria not being satisfied. The color intensity indicates the power of each comparison.
 
-![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Graphics/Ranking/Win_Loss_Matrix_Example_2.png)
+![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Graphics/Ranking/Win_Loss_Matrix_Example_2.png#gh-light-mode-only)
+![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Win_Loss_Matrix_Example_2_dark.png#gh-dark-mode-only)

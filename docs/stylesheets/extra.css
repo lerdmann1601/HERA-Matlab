@@ -124,3 +124,21 @@ figcaption::before {
 [data-md-color-scheme="slate"] .md-logo--dark {
     display: inline-block !important;
 }
+
+/**
+ * 7. Theme-Aware Documentation Figures
+ *    Supports GitHub's #gh-light-mode-only / #gh-dark-mode-only URL fragments
+ *    inside MkDocs Material's default (light) and slate (dark) color schemes.
+ */
+.md-content__inner img[src$="#gh-dark-mode-only"] {
+    display: none;
+}
+
+[data-md-color-scheme="slate"] .md-content__inner img[src$="#gh-light-mode-only"] {
+    display: none;
+}
+
+[data-md-color-scheme="slate"] .md-content__inner img[src$="#gh-dark-mode-only"] {
+    display: block;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
