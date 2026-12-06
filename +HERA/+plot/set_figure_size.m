@@ -55,12 +55,12 @@ eff_scale_h = fig_h / base_size_in(2);
 set(h_fig, 'Units', 'inches');
 set(h_fig, 'Position', [0.5, 0.5, fig_w, fig_h]);
 
-% Keep PaperSize and PaperPosition synchronized (and capped) for consistent PDF export.
-paper_w = min(max_dim_in, 12.0 * eff_scale_w);
-paper_h = min(max_dim_in, 9.5 * eff_scale_h);
+% Keep PaperSize, PaperPosition, and hardcopy background synchronized with Position
+% so manual print/saveas calls preserve dark themes and exact figure aspect ratios.
+set(h_fig, 'InvertHardcopy', 'off');
 set(h_fig, 'PaperUnits', 'inches');
-set(h_fig, 'PaperSize', [paper_w, paper_h]);
-set(h_fig, 'PaperPosition', [0, 0, paper_w, paper_h]);
+set(h_fig, 'PaperSize', [fig_w, fig_h]);
+set(h_fig, 'PaperPosition', [0, 0, fig_w, fig_h]);
 
 % Flush the figure resize synchronously so MATLAB's asynchronous figure renderer
 % (e.g., R2025b JS figures on cold start) commits the physical dimensions before
