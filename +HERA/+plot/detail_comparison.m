@@ -30,9 +30,6 @@ function handles_list = detail_comparison(metric_idx, results, thresholds, share
 %
 % Author: Lukas von Erdmannsdorff
 
-% Initialize handle array.
-handles_list = gobjects(0);
-
 % Unpack necessary variables from the shared structures for easier access.
 metric_names = shared_info.metric_names;
 dataset_names = shared_info.dataset_names;
@@ -43,8 +40,9 @@ num_pairs = size(pair_idx_all, 1); % Total number of pairwise comparisons.
 
 % Define pagination: set the max number of comparisons per plot page.
 items_per_page = 25;
-% Calculate the total number of pages needed.
+% Calculate the total number of pages needed and preallocate handle array.
 num_pages = ceil(num_pairs / items_per_page);
+handles_list = gobjects(1, num_pages);
 
 % Prepare and sort all plot data once into a single table for efficient handling.
 plot_data = table();
@@ -76,12 +74,33 @@ y_labels = cell(num_pairs, 1);
 for i = 1:num_pairs, y_labels{i} = sprintf('%s vs %s', dataset_names{pair_idx_all(i,1)}, dataset_names{pair_idx_all(i,2)}); end
 plot_data.labels = y_labels;
 
+% Set a shared display floor for p-values to prevent log(0) issues, improve readability,
+% and keep sorting aligned with the visually clamped p-value bars.
+p_min_display_floor = 1e-4;
+plot_data.p_display = max(plot_data.p_values, p_min_display_floor, 'includenan');
+
 % Sort the data table for plotting.
 % This multi-level sort ensures that:
 % 1. Significant "wins" are grouped at the top ('descend').
-% 2. Within groups, pairs are sorted by p-value ('ascend').
-% 3. Ties are broken by effect size ('descend').
-plot_data_sorted = sortrows(plot_data, {'is_significant_p', 'p_values', 'abs_delta', 'reldiff'}, {'descend', 'ascend', 'descend', 'descend'});
+% 2. Within groups, pairs are ordered by visually displayed p-value ('ascend') so all
+%    highly significant pairs clamped at p <= 1e-4 are ranked by effect size rather than
+%    invisible floating-point differences in raw p-values.
+% 3. Ties (including all p <= 1e-4 pairs) are broken by Cliff's Delta ('descend'),
+%    Relative Mean Difference ('descend'), and finally raw p-value ('ascend').
+% Missing/NaN entries are always placed at the bottom of their significance group.
+plot_data_sorted = sortrows(plot_data, ...
+    {'is_significant_p', 'p_display', 'abs_delta', 'reldiff', 'p_values'}, ...
+    {'descend', 'ascend', 'descend', 'descend', 'ascend'}, ...
+    'MissingPlacement', 'last');
+
+% Compute uniform physical figure width once across all pairs so every page of a
+% multi-page detail comparison (and every metric in Ranking_Report.pdf) has identical width.
+base_height_in     = 280 / 96;
+height_per_item_in = 32 / 96;
+base_width_in      = 1920 / 96;
+min_height_in      = 500 / 96;
+max_height_in      = 1080 / 96;
+scale_w = max(1.0, max(cellfun(@strlength, plot_data.labels)) / 35);
 
 % Loop through each page and generate a separate figure.
 for page = 1:num_pages
@@ -103,22 +122,15 @@ for page = 1:num_pages
     colors_combined = repmat(styles.colors.p_nonsignificant, num_current_items, 1);
     colors_combined(is_fully_significant, :) = repmat(styles.colors.p_significant, sum(is_fully_significant), 1);
     
-    % Dynamically calculate physical figure dimensions (in inches) to fit the number of items
-    % and scale width if pair labels are very long, preserving exact 96-PPI proportions across all DPIs.
-    base_height_in     = 280 / 96;
-    height_per_item_in = 32 / 96;
-    base_width_in      = 1920 / 96;
-    min_height_in      = 500 / 96;
-    max_height_in      = 1080 / 96;
-    
-    scale_w = max(1.0, max(cellfun(@strlength, page_data.labels)) / 35);
+    % Dynamically calculate page height (in inches) to preserve uniform bar thickness per item
+    % while keeping the precomputed uniform figure width identical across all pages.
     new_height_in = min(max(base_height_in + (num_current_items * height_per_item_in), min_height_in), max_height_in);
     
     h_fig = figure('Name', sprintf(lang.plots.figure_names.comparison_by_metric, metric_names{metric_idx}, page), ...
                    'Color', styles.colors.background, 'Visible', 'off');
     HERA.plot.set_figure_size(h_fig, scale_w, 1.0, [base_width_in, new_height_in]);
-    % Add the figure handle to the list for PDF export.
-    handles_list(end+1) = h_fig;
+    % Store the figure handle in the preallocated array for PDF export.
+    handles_list(page) = h_fig;
     
     % Create a 1x3 tiled layout for the three subplots.
     tcl = tiledlayout(1, 3, 'Padding', 'compact', 'TileSpacing', 'compact');
@@ -126,8 +138,6 @@ for page = 1:num_pages
     % Subplot 1: p-values (log scale)
     ax1 = nexttile;
     hold(ax1, 'on');
-    % Set a floor for p-values to prevent log(0) issues and improve plot readability.
-    p_min_display_floor = 1e-4;
     % Add tiny random jitter to visually separate identical p-values while preserving NaN entries.
     jitter = (rand(size(page_data.p_values))) * 1e-9;
     p_values_for_plot = max(page_data.p_values + jitter, p_min_display_floor, 'includenan');
