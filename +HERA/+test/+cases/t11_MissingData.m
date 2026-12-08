@@ -46,8 +46,11 @@ function passed = t11_MissingData(default_config, thresholds, ~, styles, lang)
 
     ds_names_5 = {'D1', 'D2', 'D3', 'D4', 'D5'};
     n_test11 = 200;
-    % Base data: clear ladder 10, 8, 6, 4, 2
-    m1_full = TestHelper.generate_exact_data(n_test11, [10, 8, 6, 4, 2], 2.0);
+    % Base data: non-monotonic derangement [2, 10, 4, 8, 6] so no candidate sits at its
+    % true rank index in the input matrix (eliminates input-order bias; true order: [2 4 5 3 1]).
+    signal_means = [2, 10, 4, 8, 6];
+    expected_order = [2, 4, 5, 3, 1];
+    m1_full = TestHelper.generate_exact_data(n_test11, signal_means, 2.0);
     config = default_config;
     config.ranking_mode = 'M1';
     config.metric_names = {'M1'};
@@ -78,13 +81,14 @@ function passed = t11_MissingData(default_config, thresholds, ~, styles, lang)
     fprintf('\n[Input]\n');
     h_in = {'Parameter', 'Description'};
     table_data = {
-        'Signal Profile (M1)', 'Means: [10, 8, 6, 4, 2], SD: 2.0';
+        'Signal Profile (M1)', 'Means: [2, 10, 4, 8, 6], SD: 2.0 (Permuted / zero fixed points)';
         'Total Data Points',   sprintf('%d (Matrix: %dx5)', numel(m1_full), n_test11);
+        'Expected True Order', mat2str(expected_order);
         'Reference Order',     mat2str(order_ref)
     };
     TestHelper.print_auto_table(h_in, table_data, d_align, h_align);
 
-    step1_passed = true;
+    step1_passed = isequal(order_ref, expected_order);
 
     % Result Table (Step 1)
     fprintf('\n[Result]\n');
@@ -141,9 +145,10 @@ function passed = t11_MissingData(default_config, thresholds, ~, styles, lang)
     fprintf('[Setup]\n');
     table_data_s2_setup = {
         'Data Structure',       sprintf('5 Candidates (D1-D5), n=%d per group (10 pairs)', n_test11);
+        'Signal Profile (M1)',  'Means: [2, 10, 4, 8, 6], SD: 2.0 (True order: [2 4 5 3 1])';
         'Threshold Estimation', sprintf('Dynamic via HERA.calculate_thresholds (manual_B = %d, CI = %.0f%%)', manual_B_thr, config_dyn.ci_level * 100);
         'Missing Data Levels',  '0% (Ref), 20%, 40%, 60%, 80% (MCAR cell-wise NaN injection)';
-        'Disjoint Pair Guard',  'D4 missing rows 1..100, D5 missing rows 101..200 (pair D4-D5 effective n = 0)'
+        'Disjoint Pair Guard',  'D1 (mean 2) missing 1..100, D3 (mean 4) missing 101..200 (0-win tie, reversed input order)'
     };
     TestHelper.print_auto_table(h_set, table_data_s2_setup, d_align, h_align);
 
@@ -219,18 +224,20 @@ function passed = t11_MissingData(default_config, thresholds, ~, styles, lang)
         };
     end
 
-    % Disjoint-Pair Edge Case: D4 and D5 have zero overlapping valid rows (effective n = 0)
+    % Disjoint-Pair Edge Case: D1 (col 1, mean 2) and D3 (col 3, mean 4) have zero overlapping
+    % valid rows (effective n = 0) and tie at 0 wins, forcing the NaN mean fallback to actively
+    % overcome the reversed input column order (D3 must rank ahead of D1).
     m1_disjoint = m1_full;
-    m1_disjoint(1:100, 4) = NaN;
-    m1_disjoint(101:200, 5) = NaN;
+    m1_disjoint(1:100, 1) = NaN;
+    m1_disjoint(101:200, 3) = NaN;
     mean_pair_n_disj = compute_mean_pair_n(m1_disjoint, pairs_5);
 
     s_disj = RandStream('mlfg6331_64', 'Seed', global_seed + 2000);
     [d_thr_d, rel_thr_d, rel_thr_bd, min_rel_d, d_vals_d, rel_vals_d, pair_idx_d, selected_B_d] = ...
         calculate_thresholds({m1_disjoint}, n_test11, config_dyn, "", manual_B_thr, s_disj, styles, lang);
 
-    pair_4_5 = find(pair_idx_d(:, 1) == 4 & pair_idx_d(:, 2) == 5, 1);
-    disjoint_nan_triggered = ~isempty(pair_4_5) && isnan(d_vals_d(pair_4_5, 1)) && isnan(rel_vals_d(pair_4_5, 1));
+    pair_1_3 = find(pair_idx_d(:, 1) == 1 & pair_idx_d(:, 2) == 3, 1);
+    disjoint_nan_triggered = ~isempty(pair_1_3) && isnan(d_vals_d(pair_1_3, 1)) && isnan(rel_vals_d(pair_1_3, 1));
     thr_disj_valid = (selected_B_d == manual_B_thr) && ...
                      isfinite(d_thr_d(1)) && (d_thr_d(1) > 0) && (d_thr_d(1) <= 1) && ...
                      isfinite(rel_thr_d(1)) && isfinite(rel_thr_bd(1)) && isfinite(min_rel_d(1)) && ...
@@ -240,7 +247,7 @@ function passed = t11_MissingData(default_config, thresholds, ~, styles, lang)
     thr_disj = struct('d_thresh', d_thr_d, 'rel_thresh', rel_thr_d, ...
                       'rel_thresh_b', rel_thr_bd, 'min_rel_thresh', min_rel_d);
     [order_disj, ~] = calculate_ranking({m1_disjoint}, eff_disj, thr_disj, config_dyn, ds_names_5, pair_idx_d, lang);
-    order_disj_valid = isequal(sort(order_disj(:)), (1:5)');
+    order_disj_valid = isequal(order_disj, expected_order);
 
     if disjoint_nan_triggered && thr_disj_valid && order_disj_valid
         disj_status = 'PASS (NaN Filtered)';
@@ -250,7 +257,7 @@ function passed = t11_MissingData(default_config, thresholds, ~, styles, lang)
     end
 
     table_data_s2(num_dyn_rows, :) = { ...
-        'Disjoint (D4-D5)', ...
+        'Disjoint (D1-D3)', ...
         sprintf('%.1f', mean_pair_n_disj), ...
         sprintf('%.4f', d_thr_d(1)), ...
         sprintf('%.4f', rel_thr_d(1)), ...
@@ -280,8 +287,9 @@ function passed = t11_MissingData(default_config, thresholds, ~, styles, lang)
     h_diag_a = {'c', 'c', 'c', 'c'};
     diag_data = {
         'SEM Lower Bound Scaling (60% vs 0%)', sprintf('%.4f > %.4f', sem_bounds(4), sem_bounds(1)), 'Increase with NaN loss', char(string(sem_responsive));
-        'Disjoint Pair NaN Detection (D4-D5)', sprintf('d=%g, rel=%g', d_vals_d(pair_4_5, 1), rel_vals_d(pair_4_5, 1)), 'NaN in pair effect', char(string(disjoint_nan_triggered));
-        'Disjoint Pair Threshold Filtering',   sprintf('d_thr=%.4f, rel_thr=%.4f', d_thr_d(1), rel_thr_d(1)), 'Finite > 0', char(string(thr_disj_valid))
+        'Disjoint Pair NaN Detection (D1-D3)', sprintf('d=%g, rel=%g', d_vals_d(pair_1_3, 1), rel_vals_d(pair_1_3, 1)), 'NaN in pair effect', char(string(disjoint_nan_triggered));
+        'Disjoint Pair Threshold Filtering',   sprintf('d_thr=%.4f, rel_thr=%.4f', d_thr_d(1), rel_thr_d(1)), 'Finite > 0', char(string(thr_disj_valid));
+        'Disjoint Pair Reversed Order Check',  mat2str(order_disj), mat2str(expected_order), char(string(order_disj_valid))
     };
     TestHelper.print_auto_table(h_diag, diag_data, d_diag, h_diag_a);
 
