@@ -1,4 +1,4 @@
-Log File: tests/logs/HERA_Validation_20261130_233132.txt (Documents (Persistent))
+Log File: tests/logs/HERA_Validation_20261208_154218.txt (Documents (Persistent))
 [System] Starting Parallel Pool...
 Starting parallel pool (parpool) using the 'Processes' profile ...
 Connected to parallel pool with 8 workers.
@@ -273,14 +273,14 @@ Test 10: Mode M1_M2_M3 (Logic 3B Fallback)
 . 
 Test 11: Systematic Missing Data (NaN) Handling
 -----------------------------------------------
-[Test] Algorithm can handle systematic missing data (NaN).
+[Test] Step 1: Fixed-threshold ranking robustness under systematic missing data (NaN).
 [Setup]
-   |      Parameter      |              Description              |
-   ---------------------------------------------------------------
-   |Data Structure       |5 Candidates (D1-D5), n=200 per group  |
-   |Missing Data Levels  |20%, 40%, 60%, 80%                     |
-   |d_thresh (M1)        |0.15                                   |
-   |rel_thresh (M1)      |0.05                                   |
+   |      Parameter      |                    Description                    |
+   ---------------------------------------------------------------------------
+   |Data Structure       |5 Candidates (D1-D5), n=200 per group              |
+   |Missing Data Levels  |20%, 40%, 60%, 80% (MCAR cell-wise NaN injection)  |
+   |d_thresh (M1)        |0.15 (Fixed)                                       |
+   |rel_thresh (M1)      |0.05 (Fixed)                                       |
 
 [Input]
    |      Parameter      |           Description            |
@@ -290,14 +290,44 @@ Test 11: Systematic Missing Data (NaN) Handling
    |Reference Order      |[1 2 3 4 5]                       |
 
 [Result]
-   | Missing % | Order Match |         Status         |
-   ----------------------------------------------------
-   |    20%    |[1 2 3 4 5]  |PASS                    |
-   |    40%    |[1 2 3 4 5]  |PASS                    |
-   |    60%    |[1 2 3 4 5]  |PASS                    |
-   |    80%    |[1 3 2 4 5]  |INFO: Degradation Exp.  |
+   | Missing % | Mean Pair n | Order Match |         Status         |
+   ------------------------------------------------------------------
+   |    20%    |    129.1    |[1 2 3 4 5]  |PASS                    |
+   |    40%    |    73.5     |[1 2 3 4 5]  |PASS                    |
+   |    60%    |    31.4     |[1 2 3 4 5]  |PASS                    |
+   |    80%    |     8.5     |[2 3 1 4 5]  |INFO: Degradation Exp.  |
 
-[Status] PASS: Algorithm works robustly with missing data.
+[Status] Step 1 PASS: Fixed-threshold ranking works robustly with missing data.
+
+[Test] Step 2: Dynamic bootstrapped thresholds (B = 2000) & ranking under missing data (NaN).
+[Setup]
+   |      Parameter       |                                  Description                                  |
+   --------------------------------------------------------------------------------------------------------
+   |Data Structure        |5 Candidates (D1-D5), n=200 per group (10 pairs)                               |
+   |Threshold Estimation  |Dynamic via HERA.calculate_thresholds (manual_B = 2000, CI = 95%)              |
+   |Missing Data Levels   |0% (Ref), 20%, 40%, 60%, 80% (MCAR cell-wise NaN injection)                    |
+   |Disjoint Pair Guard   |D4 missing rows 1..100, D5 missing rows 101..200 (pair D4-D5 effective n = 0)  |
+
+[Result]
+   |    Missing %     | Mean Pair n | d_thresh | rel_thresh | rel_thr (Boot) | min_rel (SEM) |    Order    |         Status         |
+   ----------------------------------------------------------------------------------------------------------------------------------
+   |0% (Ref)          |    200.0    |  0.5229  |   0.3929   |     0.3929     |    0.0465     |[1 2 3 4 5]  |REF (PASS)              |
+   |20%               |    129.1    |  0.5531  |   0.3923   |     0.3923     |    0.0505     |[1 2 3 4 5]  |PASS                    |
+   |40%               |    73.5     |  0.5876  |   0.3829   |     0.3829     |    0.0587     |[1 2 3 4 5]  |PASS                    |
+   |60%               |    31.4     |  0.5281  |   0.4091   |     0.4091     |    0.0759     |[1 2 3 4 5]  |PASS                    |
+   |80%               |     8.5     |  0.7029  |   0.5076   |     0.5076     |    0.1005     |[2 3 1 4 5]  |INFO: Degradation Exp.  |
+   |Disjoint (D4-D5)  |    120.0    |  0.5173  |   0.2857   |     0.2857     |    0.0411     |[1 2 3 4 5]  |PASS (NaN Filtered)     |
+
+[Diagnostics]
+   |        Validation Criterion         |           Observed           |        Expected        | Status |
+   --------------------------------------------------------------------------------------------------------
+   |SEM Lower Bound Scaling (60% vs 0%)  |0.0759 > 0.0465               |Increase with NaN loss  |  true  |
+   |Disjoint Pair NaN Detection (D4-D5)  |d=NaN, rel=NaN                |NaN in pair effect      |  true  |
+   |Disjoint Pair Threshold Filtering    |d_thr=0.5173, rel_thr=0.2857  |Finite > 0              |  true  |
+
+[Status] Step 2 PASS: Dynamic thresholds (B = 2000) and ranking handle missing data robustly.
+
+[Status] PASS: Missing data robustness verified for both fixed and dynamic (B = 2000) thresholds.
 .
 Test 12: Cycle Detection (Artificial Injection)
 -----------------------------------------------
@@ -558,64 +588,64 @@ Test Results Summary:
                                     Name                                    Passed    Failed    Incomplete     Duration       Details   
     ____________________________________________________________________    ______    ______    __________    __________    ____________
 
-    {'HERA.test.UnitTests/validate_main_action'                        }    true      false       false           0.1042    {1×1 struct}
-    {'HERA.test.UnitTests/validate_yes_no'                             }    true      false       false        0.0041336    {1×1 struct}
-    {'HERA.test.UnitTests/validate_numeric'                            }    true      false       false         0.015539    {1×1 struct}
-    {'HERA.test.UnitTests/validate_metric_count'                       }    true      false       false         0.010557    {1×1 struct}
-    {'HERA.test.UnitTests/validate_ranking_mode'                       }    true      false       false        0.0087567    {1×1 struct}
-    {'HERA.test.UnitTests/validate_exit_mechanism'                     }    true      false       false          0.06647    {1×1 struct}
-    {'HERA.test.UnitTests/test_fill_defaults_basic'                    }    true      false       false         0.008897    {1×1 struct}
-    {'HERA.test.UnitTests/test_fill_defaults_recursive'                }    true      false       false        0.0068982    {1×1 struct}
-    {'HERA.test.UnitTests/test_fill_defaults_dynamic_fields'           }    true      false       false        0.0051949    {1×1 struct}
-    {'HERA.test.UnitTests/test_clean_struct_numeric_conversion'        }    true      false       false         0.024733    {1×1 struct}
-    {'HERA.test.UnitTests/test_clean_struct_recursive_cell'            }    true      false       false        0.0077316    {1×1 struct}
-    {'HERA.test.UnitTests/test_bootstrap_summary_strings'              }    true      false       false         0.018576    {1×1 struct}
-    {'HERA.test.UnitTests/test_batch_fits_memory'                      }    true      false       false         0.013937    {1×1 struct}
-    {'HERA.test.UnitTests/test_batch_splitting'                        }    true      false       false         0.011559    {1×1 struct}
-    {'HERA.test.UnitTests/test_min_batch_size'                         }    true      false       false        0.0037532    {1×1 struct}
-    {'HERA.test.UnitTests/test_worker_scaling'                         }    true      false       false        0.0047726    {1×1 struct}
-    {'HERA.test.UnitTests/test_defaults'                               }    true      false       false        0.0055704    {1×1 struct}
-    {'HERA.test.UnitTests/test_get_target_memory_execution'            }    true      false       false         0.025195    {1×1 struct}
-    {'HERA.test.UnitTests/test_target_memory_constraints'              }    true      false       false         0.014945    {1×1 struct}
-    {'HERA.test.UnitTests/test_fill_defaults_preserves_simple_mode'    }    true      false       false        0.0065929    {1×1 struct}
-    {'HERA.test.UnitTests/test_config_validator_edge_cases'            }    true      false       false         0.010429    {1×1 struct}
-    {'HERA.test.UnitTests/test_borda_single_dataset'                   }    true      false       false         0.010268    {1×1 struct}
-    {'HERA.test.UnitTests/test_batch_chunk_alignment_and_ram_safety'   }    true      false       false         0.021279    {1×1 struct}
-    {'HERA.test.StatsTests/test_jackknife_limits'                      }    true      false       false         0.063814    {1×1 struct}
-    {'HERA.test.StatsTests/test_cliffs_delta_limits'                   }    true      false       false         0.017449    {1×1 struct}
-    {'HERA.test.StatsTests/test_parfor_switch'                         }    true      false       false           16.618    {1×1 struct}
-    {'HERA.test.StatsTests/test_batching'                              }    true      false       false          0.84495    {1×1 struct}
-    {'HERA.test.StatsTests/test_defaults_fallback'                     }    true      false       false           6.2676    {1×1 struct}
-    {'HERA.test.StatsTests/test_check_convergence_nan_robust'          }    true      false       false         0.023197    {1×1 struct}
-    {'HERA.test.StatsTests/test_jackknife_n2'                          }    true      false       false          0.14268    {1×1 struct}
-    {'HERA.test.StatsTests/test_relative_difference_empty'             }    true      false       false       0.00063446    {1×1 struct}
-    {'HERA.test.StatsTests/test_find_elbow_point_inf'                  }    true      false       false         0.025512    {1×1 struct}
-    {'HERA.test.StatsTests/test_bca_pole_and_nan_safety'               }    true      false       false          0.33026    {1×1 struct}
-    {'HERA.test.StatsTests/test_ranking_tie_and_cycle_handling'        }    true      false       false          0.25656    {1×1 struct}
-    {'HERA.test.StatsTests/test_draw_chunked_indices_invariance'       }    true      false       false         0.045176    {1×1 struct}
-    {'HERA.test.StatsTests/test_ranking_hot_path_and_column_invariance'}    true      false       false           0.1303    {1×1 struct}
-    {'HERA.test.ScientificSuite/t01_SmallSample'                       }    true      false       false          0.50869    {1×1 struct}
-    {'HERA.test.ScientificSuite/t02_HolmBonferroni'                    }    true      false       false         0.046658    {1×1 struct}
-    {'HERA.test.ScientificSuite/t03_OutlierRobustness'                 }    true      false       false         0.028892    {1×1 struct}
-    {'HERA.test.ScientificSuite/t04_MathValidation'                    }    true      false       false          0.23233    {1×1 struct}
-    {'HERA.test.ScientificSuite/t05_Stability'                         }    true      false       false         0.025107    {1×1 struct}
-    {'HERA.test.ScientificSuite/t06_BootstrapConvergence'              }    true      false       false           33.261    {1×1 struct}
-    {'HERA.test.ScientificSuite/t07_InitialSorting'                    }    true      false       false         0.039533    {1×1 struct}
-    {'HERA.test.ScientificSuite/t08_ModeM1M2'                          }    true      false       false         0.021274    {1×1 struct}
-    {'HERA.test.ScientificSuite/t09_ModeM1M3A'                         }    true      false       false         0.018511    {1×1 struct}
-    {'HERA.test.ScientificSuite/t10_ModeM1M2M3'                        }    true      false       false         0.022484    {1×1 struct}
-    {'HERA.test.ScientificSuite/t11_MissingData'                       }    true      false       false         0.053044    {1×1 struct}
-    {'HERA.test.ScientificSuite/t12_CycleDetection'                    }    true      false       false         0.032118    {1×1 struct}
-    {'HERA.test.ScientificSuite/t13_PathologicalData'                  }    true      false       false         0.025268    {1×1 struct}
-    {'HERA.test.ScientificSuite/t14_DynamicCycle'                      }    true      false       false         0.083988    {1×1 struct}
-    {'HERA.test.ScientificSuite/t15_SystemTest'                        }    true      false       false         0.052125    {1×1 struct}
-    {'HERA.test.ScientificSuite/t16_FullIntegration'                   }    true      false       false           0.1483    {1×1 struct}
-    {'HERA.test.ScientificSuite/t17_BootstrapStability'                }    true      false       false           1.2777    {1×1 struct}
-    {'HERA.test.ScientificSuite/t18_BordaCount'                        }    true      false       false         0.011403    {1×1 struct}
-    {'HERA.test.ScientificSuite/t19_PowerAnalysis'                     }    true      false       false          0.15244    {1×1 struct}
-    {'HERA.test.SystemTests/test_DeveloperMode'                        }    true      false       false           29.644    {1×1 struct}
-    {'HERA.test.SystemTests/test_BatchMode'                            }    true      false       false           56.414    {1×1 struct}
-    {'HERA.test.SystemTests/test_NaN_Robustness'                       }    true      false       false           44.384    {1×1 struct}
-    {'HERA.test.SystemTests/test_QuietReports_And_OutputIntegrity'     }    true      false       false           68.045    {1×1 struct}
-    {'HERA.test.SystemTests/test_SubjectIdMismatch'                    }    true      false       false          0.40827    {1×1 struct}
+    {'HERA.test.UnitTests/validate_main_action'                        }    true      false       false          0.15358    {1×1 struct}
+    {'HERA.test.UnitTests/validate_yes_no'                             }    true      false       false        0.0051328    {1×1 struct}
+    {'HERA.test.UnitTests/validate_numeric'                            }    true      false       false         0.016489    {1×1 struct}
+    {'HERA.test.UnitTests/validate_metric_count'                       }    true      false       false         0.010561    {1×1 struct}
+    {'HERA.test.UnitTests/validate_ranking_mode'                       }    true      false       false        0.0084887    {1×1 struct}
+    {'HERA.test.UnitTests/validate_exit_mechanism'                     }    true      false       false         0.070047    {1×1 struct}
+    {'HERA.test.UnitTests/test_fill_defaults_basic'                    }    true      false       false        0.0094536    {1×1 struct}
+    {'HERA.test.UnitTests/test_fill_defaults_recursive'                }    true      false       false        0.0060829    {1×1 struct}
+    {'HERA.test.UnitTests/test_fill_defaults_dynamic_fields'           }    true      false       false         0.005027    {1×1 struct}
+    {'HERA.test.UnitTests/test_clean_struct_numeric_conversion'        }    true      false       false         0.027927    {1×1 struct}
+    {'HERA.test.UnitTests/test_clean_struct_recursive_cell'            }    true      false       false        0.0075374    {1×1 struct}
+    {'HERA.test.UnitTests/test_bootstrap_summary_strings'              }    true      false       false         0.018927    {1×1 struct}
+    {'HERA.test.UnitTests/test_batch_fits_memory'                      }    true      false       false         0.014299    {1×1 struct}
+    {'HERA.test.UnitTests/test_batch_splitting'                        }    true      false       false         0.011338    {1×1 struct}
+    {'HERA.test.UnitTests/test_min_batch_size'                         }    true      false       false        0.0036377    {1×1 struct}
+    {'HERA.test.UnitTests/test_worker_scaling'                         }    true      false       false        0.0048497    {1×1 struct}
+    {'HERA.test.UnitTests/test_defaults'                               }    true      false       false         0.004793    {1×1 struct}
+    {'HERA.test.UnitTests/test_get_target_memory_execution'            }    true      false       false         0.019805    {1×1 struct}
+    {'HERA.test.UnitTests/test_target_memory_constraints'              }    true      false       false         0.015478    {1×1 struct}
+    {'HERA.test.UnitTests/test_fill_defaults_preserves_simple_mode'    }    true      false       false        0.0065218    {1×1 struct}
+    {'HERA.test.UnitTests/test_config_validator_edge_cases'            }    true      false       false        0.0098557    {1×1 struct}
+    {'HERA.test.UnitTests/test_borda_single_dataset'                   }    true      false       false        0.0091278    {1×1 struct}
+    {'HERA.test.UnitTests/test_batch_chunk_alignment_and_ram_safety'   }    true      false       false         0.021238    {1×1 struct}
+    {'HERA.test.StatsTests/test_jackknife_limits'                      }    true      false       false         0.065082    {1×1 struct}
+    {'HERA.test.StatsTests/test_cliffs_delta_limits'                   }    true      false       false         0.016648    {1×1 struct}
+    {'HERA.test.StatsTests/test_parfor_switch'                         }    true      false       false           15.536    {1×1 struct}
+    {'HERA.test.StatsTests/test_batching'                              }    true      false       false          0.75932    {1×1 struct}
+    {'HERA.test.StatsTests/test_defaults_fallback'                     }    true      false       false           5.5379    {1×1 struct}
+    {'HERA.test.StatsTests/test_check_convergence_nan_robust'          }    true      false       false         0.017385    {1×1 struct}
+    {'HERA.test.StatsTests/test_jackknife_n2'                          }    true      false       false         0.072453    {1×1 struct}
+    {'HERA.test.StatsTests/test_relative_difference_empty'             }    true      false       false       0.00055287    {1×1 struct}
+    {'HERA.test.StatsTests/test_find_elbow_point_inf'                  }    true      false       false         0.018399    {1×1 struct}
+    {'HERA.test.StatsTests/test_bca_pole_and_nan_safety'               }    true      false       false          0.23822    {1×1 struct}
+    {'HERA.test.StatsTests/test_ranking_tie_and_cycle_handling'        }    true      false       false          0.18951    {1×1 struct}
+    {'HERA.test.StatsTests/test_draw_chunked_indices_invariance'       }    true      false       false         0.032052    {1×1 struct}
+    {'HERA.test.StatsTests/test_ranking_hot_path_and_column_invariance'}    true      false       false         0.090216    {1×1 struct}
+    {'HERA.test.ScientificSuite/t01_SmallSample'                       }    true      false       false          0.39771    {1×1 struct}
+    {'HERA.test.ScientificSuite/t02_HolmBonferroni'                    }    true      false       false         0.044395    {1×1 struct}
+    {'HERA.test.ScientificSuite/t03_OutlierRobustness'                 }    true      false       false          0.02571    {1×1 struct}
+    {'HERA.test.ScientificSuite/t04_MathValidation'                    }    true      false       false          0.21957    {1×1 struct}
+    {'HERA.test.ScientificSuite/t05_Stability'                         }    true      false       false         0.024202    {1×1 struct}
+    {'HERA.test.ScientificSuite/t06_BootstrapConvergence'              }    true      false       false            30.09    {1×1 struct}
+    {'HERA.test.ScientificSuite/t07_InitialSorting'                    }    true      false       false         0.045519    {1×1 struct}
+    {'HERA.test.ScientificSuite/t08_ModeM1M2'                          }    true      false       false         0.021369    {1×1 struct}
+    {'HERA.test.ScientificSuite/t09_ModeM1M3A'                         }    true      false       false          0.01874    {1×1 struct}
+    {'HERA.test.ScientificSuite/t10_ModeM1M2M3'                        }    true      false       false         0.022728    {1×1 struct}
+    {'HERA.test.ScientificSuite/t11_MissingData'                       }    true      false       false          0.28112    {1×1 struct}
+    {'HERA.test.ScientificSuite/t12_CycleDetection'                    }    true      false       false         0.033258    {1×1 struct}
+    {'HERA.test.ScientificSuite/t13_PathologicalData'                  }    true      false       false         0.026442    {1×1 struct}
+    {'HERA.test.ScientificSuite/t14_DynamicCycle'                      }    true      false       false         0.080329    {1×1 struct}
+    {'HERA.test.ScientificSuite/t15_SystemTest'                        }    true      false       false         0.041153    {1×1 struct}
+    {'HERA.test.ScientificSuite/t16_FullIntegration'                   }    true      false       false          0.12556    {1×1 struct}
+    {'HERA.test.ScientificSuite/t17_BootstrapStability'                }    true      false       false           1.2717    {1×1 struct}
+    {'HERA.test.ScientificSuite/t18_BordaCount'                        }    true      false       false         0.012445    {1×1 struct}
+    {'HERA.test.ScientificSuite/t19_PowerAnalysis'                     }    true      false       false          0.20261    {1×1 struct}
+    {'HERA.test.SystemTests/test_DeveloperMode'                        }    true      false       false           29.927    {1×1 struct}
+    {'HERA.test.SystemTests/test_BatchMode'                            }    true      false       false            54.92    {1×1 struct}
+    {'HERA.test.SystemTests/test_NaN_Robustness'                       }    true      false       false           42.318    {1×1 struct}
+    {'HERA.test.SystemTests/test_QuietReports_And_OutputIntegrity'     }    true      false       false           63.025    {1×1 struct}
+    {'HERA.test.SystemTests/test_SubjectIdMismatch'                    }    true      false       false          0.37293    {1×1 struct}
 

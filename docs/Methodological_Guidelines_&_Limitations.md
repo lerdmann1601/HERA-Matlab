@@ -95,6 +95,17 @@ HERA is robust against missing data (`NaN`) but handling it comes with trade-off
     especially for large sample sizes (*n*).
 * **Automatic Warning**: A warning is issued if valid data drops below 80% for
     any comparison however it is not a strict requirement.
+* **Penalizing Missing Values (MNAR / Failure-to-Complete)**: Pairwise deletion
+    treats `NaN` values neutrally (assuming MCAR). HERA intentionally does not
+    provide a built-in `NaN → 0` replacement option, because zero-imputation is
+    invalid for negative or shifted scales (e.g., log-likelihoods, correlations,
+    or AUC where 0.5 denotes chance) and introduces an artificial point mass at
+    zero that inflates variance, depresses the grand mean, and distorts global
+    bootstrap and SEM thresholds for unaffected method pairs. If missing values
+    represent deliberate failures (e.g., solver timeouts or unparseable outputs)
+    that should be penalized, apply a domain-appropriate worst-case imputation
+    (such as `0` strictly for non-negative `[0, 1]` metrics) *before* running
+    HERA and document this preprocessing explicitly.
 
 > [!IMPORTANT]
 > **Recommendation**: Minimize `NaN`s to preserve statistical power and
