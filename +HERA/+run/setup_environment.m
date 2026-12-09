@@ -56,7 +56,7 @@ function [userInput, setupData] = setup_environment(userInput)
     end
     num_metrics = numel(userInput.metric_names);
     if num_metrics < 1 || num_metrics > 3
-        error('HERA:InvalidInput', 'HERA supports between 1 and 3 metrics, got %d.', num_metrics);
+        error('HERA:InvalidInput', lang.errors.invalid_metric_count_range, num_metrics);
     end
 
     % Use Utils helper for deep merge of defaults (ensures nested structs like 'system' are merged)
@@ -70,6 +70,14 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput.ranking_mode = 'M1';
         userInput.run_sensitivity_analysis = false;
     end
+
+    % Validate ranking_mode fail-fast before initializing parallel pools or running bootstraps
+    valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M2_M3'};
+    if ~(ischar(userInput.ranking_mode) || (isstring(userInput.ranking_mode) && isscalar(userInput.ranking_mode))) ...
+            || ~any(strcmp(char(userInput.ranking_mode), valid_ranking_modes))
+        error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode, strjoin(valid_ranking_modes, ', '));
+    end
+    userInput.ranking_mode = char(userInput.ranking_mode);
 
     % Automatic Target Memory Calculation
     % If target_memory is empty (default), calculate it based on system RAM

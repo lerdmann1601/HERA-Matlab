@@ -154,11 +154,7 @@ end
                     error(lang.load_data.error_min_datasets, [metric_name, file_extension]);
                 end
                 if current_num_probanden < 2
-                    if isfield(lang.load_data, 'error_min_subjects')
-                        error(lang.load_data.error_min_subjects, [metric_name, file_extension]);
-                    else
-                        error('Error in file "%s": At least 2 subjects (rows) are required for statistical analysis.', [metric_name, file_extension]);
-                    end
+                    error(lang.load_data.error_min_subjects, [metric_name, file_extension]);
                 end
                 % Handle cases where data might be loaded as a cell array (e.g., mixed types or empty cells)
                 if iscell(raw_data)
@@ -215,7 +211,7 @@ end
                     % Check if subject IDs (column 1) match in exact row order across metric files
                     if ~isequaln(current_subject_ids, first_subject_ids)
                         error('HERA:LoadData:SubjectIDMismatch', ...
-                              'Subject IDs (column 1) in "%s" do not match the row order of the primary metric file.', ...
+                              lang.load_data.error_subject_id_mismatch, ...
                               [metric_name, file_extension]);
                     end
                     % Check if the dataset names (and their order) are identical across all files

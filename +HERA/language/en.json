@@ -156,7 +156,13 @@
         "save_bootstrap_rank_error": "Error saving bootstrap rank CSV: %s",
         "missing_data_source": "Input structure must contain either \"folderPath\" (for file mode) or \"custom_data\" (for developer mode).",
         "invalid_output_path": "Failed to create output directory: %s\nReason: %s",
-        "non_interactive_missing_args": "ERROR: HERA was invoked from a non-interactive shell stream without an attached terminal. To run HERA non-interactively (e.g., for batch processing), please provide a JSON configuration file as an argument. For interactive mode, please run the provided HERA_Launcher.command or ensure a terminal is attached."
+        "non_interactive_missing_args": "ERROR: HERA was invoked from a non-interactive shell stream without an attached terminal. To run HERA non-interactively (e.g., for batch processing), please provide a JSON configuration file as an argument. For interactive mode, please run the provided HERA_Launcher.command or ensure a terminal is attached.",
+        "invalid_metric_count_range": "HERA supports between 1 and 3 metrics, got %d.",
+        "invalid_ranking_mode": "Invalid ranking_mode. Valid modes are: %s.",
+        "invalid_data_abort": "Data loading or validation failed. See log output for details.",
+        "invalid_config_missing_field": "Configuration file \"%s\" does not contain a \"userInput\" field.",
+        "invalid_sims_value": "Invalid 'sims' value: %s (expected positive integer).",
+        "invalid_sims_type": "Invalid 'sims' value (expected positive integer)."
     },
     "warnings": {
         "incomplete_config": "WARNING: Paths and metrics are missing in the loaded file.\nThese must now be set interactively.",
@@ -261,6 +267,7 @@
         "error_min_datasets": "Error in file \"%s\": At least 2 datasets (columns) are required for comparison.",
         "error_min_subjects": "Error in file \"%s\": At least 2 subjects (rows) are required for statistical analysis.",
         "error_inconsistent_subjects": "Inconsistent data: File \"%s\" has %d subjects. The first file had %d.",
+        "error_subject_id_mismatch": "Subject IDs (column 1) in \"%s\" do not match the row order of the primary metric file.",
         "error_inconsistent_columns": "Inconsistent data: The column names in \"%s\" do not match the first file.",
         "error_loading_failed": "ERROR: The data could not be loaded or validated correctly.",
         "error_reason": "Reason: %s",

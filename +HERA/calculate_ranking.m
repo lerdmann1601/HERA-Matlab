@@ -11,6 +11,10 @@ function [final_order, final_rank, all_sig_matrices, all_alpha_matrices, all_p_v
 %   It dynamically adapts the logic based on the number of metrics (1, 2, or 3) and the 'ranking_mode' provided in the config.
 %   Note on Metric Polarity: Higher values are assumed to indicate better performance (e.g., d_val > 0 means x > y).
 %   Error or latency metrics where lower values are better must be inverted prior to analysis.
+%   Note on Directionality Convention: A pairwise "win" requires conjunctive satisfaction of the two-sided
+%   Wilcoxon signed-rank test (p <= alpha_Holm), Cliff's Delta (|d| >= d_thr), and Relative Mean Difference
+%   (RelDiff >= r_thr). By design, directional superiority is determined strictly by the sign of Cliff's Delta
+%   (stochastic dominance: d_val > 1e-12 means i > j, d_val < -1e-12 means j > i).
 %
 % Workflow:
 %   1. Pre-calculation: 
@@ -74,6 +78,12 @@ num_metrics = numel(all_data);
 m = size(pair_idx_all, 1);
 num_datasets = size(all_data{1}, 2);
 ranking_mode = config.ranking_mode;
+valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M2_M3'};
+if ~(ischar(ranking_mode) || (isstring(ranking_mode) && isscalar(ranking_mode))) ...
+        || ~any(strcmp(char(ranking_mode), valid_ranking_modes))
+    error('HERA:CalculateRanking:InvalidRankingMode', lang.errors.invalid_ranking_mode, strjoin(valid_ranking_modes, ', '));
+end
+ranking_mode = char(ranking_mode);
 
 % Initialization of cell arrays to store the results for each metric.
 all_temp_results = cell(1, num_metrics);
@@ -117,7 +127,7 @@ for metric_idx = 1:num_metrics
         
         % --- Robust Handling of Missing Data (NaN) ---
         if is_clean
-            % FAST PATH: No NaNs present (Guaranteed by caller).
+            % FAST PATH: No NaNs present and n >= 2 (Guaranteed by caller).
             p = signrank(col_i, col_j);
         else
             % ROBUST PATH: Perform pairwise NaN exclusion.

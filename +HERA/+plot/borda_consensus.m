@@ -115,13 +115,6 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
             'MarkerFaceAlpha', 0.75, 'LineWidth', 0.7);
     end
 
-    % Resolve x-axis label with safe fallback for custom/legacy language packs.
-    if isfield(lang.plots.xlabels, 'borda_rank_dist')
-        xlabel_dist = lang.plots.xlabels.borda_rank_dist;
-    else
-        xlabel_dist = 'Permutation Ranks (range and frequency)';
-    end
-
     % Configure axes, labels, and grid for the rank distribution panel (shared Y-order with Tile 1).
     % XDir is reversed so best ranks (Rank 1) align to the right, matching the 0-100% Borda score direction.
     set(ax_dist, 'Color', styles.colors.background, 'XDir', 'reverse', 'YDir', 'reverse', 'FontSize', styles.font.tick, ...
@@ -129,7 +122,7 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
         'YTick', 1:num_datasets, 'YTickLabel', {}, ...
         'XGrid', 'on', 'YGrid', 'on', 'GridColor', styles.colors.grid_color, ...
         'GridLineStyle', styles.line.grid, 'Box', 'on');
-    xlabel(ax_dist, xlabel_dist, 'FontSize', styles.font.label, 'Color', styles.colors.text);
+    xlabel(ax_dist, lang.plots.xlabels.borda_rank_dist, 'FontSize', styles.font.label, 'Color', styles.colors.text);
     xticks(ax_dist, 1:num_datasets);
     xlim(ax_dist, [0.5, num_datasets + 0.5]);
     ylim(ax_dist, [0.5, num_datasets + 0.5]);

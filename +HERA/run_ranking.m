@@ -145,7 +145,7 @@ function results = run_ranking(userInput)
     
     % Abort if data validation fails (preserve any pre-existing parallel pool).
     if ~is_data_valid
-        error('HERA:RunRanking:InvalidData', 'Data loading or validation failed. See log output for details.');
+        error('HERA:RunRanking:InvalidData', '%s', setupData.lang.errors.invalid_data_abort);
     end
     
     %% 5b. Define Styles based on User Input

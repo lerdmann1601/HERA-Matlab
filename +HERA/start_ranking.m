@@ -192,7 +192,7 @@ if nargin == 1 && isstruct(varargin{1})
     return;
 else
     % Parse optional command-line arguments using a local helper with arguments block
-    args = parse_args(varargin{:});
+    args = parse_args(lang, varargin{:});
 
     %% Batch/Server Mode
     % If a configuration file is provided, load it and start the analysis non-interactively.
@@ -238,8 +238,8 @@ else
                     run_ranking(userInput);
                 else
                     % Error if the JSON file is not structured correctly.
-                    fprintf([lang.errors.config_file_not_found '\n'], args.configFile);
-                    error('HERA:StartRanking:InvalidConfig', 'Configuration file "%s" does not contain a "userInput" field.', args.configFile);
+                    fprintf('%s\n', lang.errors.invalid_config_file);
+                    error('HERA:StartRanking:InvalidConfig', lang.errors.invalid_config_missing_field, args.configFile);
                 end
             catch ME
                 % Display error and propagate so batch/Python callers detect failure cleanly.
@@ -256,7 +256,7 @@ else
             if args.exitOnComplete
                 quit(1);
             else
-                error('HERA:StartRanking:ConfigNotFound', 'Configuration file not found: %s', args.configFile);
+                error('HERA:StartRanking:ConfigNotFound', lang.errors.config_file_not_found, args.configFile);
             end
         end
         return; % Exit the script after non-interactive execution.
@@ -529,8 +529,9 @@ end % End of "while true" loop
 end % End of start_ranking function
 
 % Helper Function to parse command-line arguments
-function args = parse_args(options)
+function args = parse_args(lang, options)
     arguments
+        lang (1,1) struct
         options.configFile (1,1) string = ""
         options.runtest (1,1) string = ""
         options.logPath (1,1) string = ""
@@ -541,11 +542,11 @@ function args = parse_args(options)
     if ischar(options.sims) || isstring(options.sims)
         parsed_sims = str2double(options.sims);
         if isnan(parsed_sims) || ~isfinite(parsed_sims) || parsed_sims < 1 || parsed_sims ~= floor(parsed_sims)
-            error('HERA:StartRanking:InvalidSims', 'Invalid ''sims'' value: %s (expected positive integer).', string(options.sims));
+            error('HERA:StartRanking:InvalidSims', lang.errors.invalid_sims_value, string(options.sims));
         end
         options.sims = parsed_sims;
     elseif ~isnumeric(options.sims) || ~isscalar(options.sims) || isnan(options.sims) || ~isfinite(options.sims) || options.sims < 1
-        error('HERA:StartRanking:InvalidSims', 'Invalid ''sims'' value (expected positive integer).');
+        error('HERA:StartRanking:InvalidSims', '%s', lang.errors.invalid_sims_type);
     else
         options.sims = double(options.sims);
     end
