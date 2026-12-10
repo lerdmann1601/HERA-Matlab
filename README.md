@@ -272,12 +272,12 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
-comprising **60 test cases** organized into four suites:
+comprising **61 test cases** organized into four suites:
 
-1. **Unit Tests** (23 cases): Checks individual components, helper functions,
+1. **Unit Tests** (24 cases): Checks individual components, helper functions,
     execution logic (Run/Start packages), RAM-aware batch sizing, configuration
-    validation/defaults, and Borda edge cases to ensure specific parts of the
-    code work correctly.
+    validation/defaults (including fail-fast `ranking_mode` validation), and
+    Borda edge cases to ensure specific parts of the code work correctly.
 2. **Statistical Tests** (13 cases): Verifies the core mathematical functions
     (e.g., Jackknife, Cliff's Delta, Relative Difference, BCa intervals, elbow
     detection, convergence checks), chunked RNG hardware-invariance, column-order
@@ -285,7 +285,7 @@ comprising **60 test cases** organized into four suites:
     `NaN`/`Inf`/cycle edge-case guards work as intended.
 3. **Scientific Tests** (19 cases): Comprehensive validation of ranking logic,
     statistical accuracy, and robustness against edge cases (e.g., zero
-    variance, outliers).
+    variance, outliers, missing data).
 4. **System Tests** (5 cases): Runs the entire HERA pipeline from start to
     finish to ensure that the JSON configuration (batch), Developer API, `NaN`
     data handling, quiet report/output integrity, and subject-ID alignment
