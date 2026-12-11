@@ -5,19 +5,24 @@ HERA Runtime Application
 Thank you for downloading HERA (Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm).
 This package contains the standalone application and installer.
 
-NOTE: NO MATLAB LICENSE REQUIRED!
+NOTE: NO MATLAB LICENSE OR MANUAL JRE REQUIRED!
 Neither a commercial MATLAB license nor a manual Java (JRE) installation is needed.
-HERA runs entirely on the free, self-contained MATLAB Runtime.
+HERA is compiled in JVM-free mode (-R -nojvm) and runs entirely on the free,
+self-contained MATLAB Runtime.
 
 1. Installation
 ===============
 1. Run "HERA_Runtime_Installer" (.app on macOS, .exe on Windows, .install on Linux).
 2. Follow the on-screen setup CLI. The installer will automatically download
    and install the free MATLAB Runtime (R2025b) if needed.
-3. Note (macOS): At the end of the installation, MathWorks displays a generic
-   informational dialog suggesting manual configuration ("DYLD_LIBRARY_PATH").
-   You can safely dismiss this message. Manual path configuration is not required,
-   as the provided "HERA_Launcher.command" configures all runtime paths automatically.
+3. Note (macOS): At the end of the installation, the MathWorks installer may
+   display generic informational notices suggesting manual configuration of
+   "DYLD_LIBRARY_PATH" or installing a Java Runtime Environment (JRE) on Apple Silicon.
+   You can safely dismiss both notices:
+   - Manual path configuration is not required because "HERA_Launcher.command"
+     resolves all runtime library paths automatically.
+   - Manual JRE installation is not required because HERA is compiled in JVM-free
+     mode (-R -nojvm) and never loads Java at runtime.
 
 2. macOS Security Authorization (Gatekeeper)
 ============================================

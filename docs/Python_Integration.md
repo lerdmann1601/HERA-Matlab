@@ -41,10 +41,18 @@ Typically found at:
 Instead of running `python3 script.py`, run:
 
 ```bash
-/Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython script.py
+# macOS Apple Silicon (recommended — no manual Java/JRE installation required):
+/Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py
 ```
 
-You may want to add this to your PATH variable for easier access.
+You may want to add `/Applications/MATLAB/MATLAB_Runtime/R2025b/bin` to your `PATH` variable for easier access.
+
+> [!IMPORTANT]
+> **Java Runtime (JRE) on macOS Apple Silicon:**
+> Unlike Windows, Linux, and Intel macOS, MathWorks does **not** bundle a Java Runtime Environment (JRE) with the MATLAB Runtime on Apple Silicon (`maca64`).
+> Passing `-mlstartup -nojvm` to `mwpython` disables the JVM completely so HERA's full statistical, parallel, PNG, and PDF pipeline runs **without installing Java**.
+> *(On macOS, `hera_matlab.initialize_runtime(['-nojvm'])` is ignored by MATLAB Runtime, so `-mlstartup -nojvm` must be passed to `mwpython`.)*
+> If you prefer launching `mwpython script.py` without `-mlstartup -nojvm` (for example, when combining HERA with Java-dependent MATLAB packages), install a free ARM64 OpenJDK such as **Amazon Corretto 11** (see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)).
 
 > [!NOTE]
 > **Python Version Compatibility:**
@@ -59,8 +67,8 @@ You may want to add this to your PATH variable for easier access.
 > /opt/homebrew/bin/python3.12 -m venv .venv_hera
 > source .venv_hera/bin/activate
 > pip3 install hera-matlab
-> # Now mwpython will automatically use this environment
-> mwpython script.py
+> # Now mwpython will automatically use this environment (no JRE needed with -nojvm)
+> mwpython -mlstartup -nojvm script.py
 > ```
 
 ## 2. Usage Modes

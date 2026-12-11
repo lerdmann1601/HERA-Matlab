@@ -6,7 +6,7 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
 > **Key Facts for End Users:**
 >
 > * **Zero License Requirement**: You do **not** need a MATLAB license or commercial MATLAB installation.
-> * **No Manual JRE Installation**: You do **not** need to install a Java Runtime Environment (JRE) manually; all internal runtime dependencies are handled automatically by the installer.
+> * **No Manual JRE Installation**: You do **not** need to install a Java Runtime Environment (JRE) manually. Standalone builds compiled on MATLAB R2025a+ run in JVM-free mode (`-R -nojvm`), so HERA never loads Java—even on macOS Apple Silicon (`maca64`), where MathWorks does not bundle a JRE with the MATLAB Runtime.
 > * **Automatic Setup**: The installer automatically downloads and configures the free, self-contained MATLAB Runtime.
 > * **Pre-Built Releases**: A pre-built installer is currently provided for **macOS (Apple Silicon)** in the [Releases](https://github.com/lerdmann1601/HERA-Matlab/releases) section. For **Windows and Linux**, non-MATLAB users should use the native [Python Integration](Python_Integration.md) (`hera-matlab`), which is pre-compiled, runs completely license-free on all operating systems, and requires no build steps. *(Compiling the standalone application from source on Windows or Linux requires a local MATLAB installation with the MATLAB Compiler toolbox).*
 
@@ -38,16 +38,18 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
 2. Follow the on-screen setup CLI. The installer will automatically download and install the correct MATLAB Runtime (R2025b) if it is missing on your system.
 
 > [!IMPORTANT]
-> **Note on the Post-Installation MathWorks Notice (macOS):**
+> **Note on the Post-Installation MathWorks Notices (macOS):**
 >
-> When the installer finishes, MathWorks automatically displays a standard informational dialog suggesting manual path configuration:
+> When the installer finishes, MathWorks may automatically display generic informational notices suggesting manual path configuration or installing a Java Runtime Environment (JRE) on Apple Silicon:
 >
 > ```text
 > Your installation may require additional configuration steps...
 > If the environment variable DYLD_LIBRARY_PATH is undefined, set it to...
 > ```
 >
-> You can safely dismiss this dialog. Manual environment configuration is not necessary because the included `HERA_Launcher.command` script resolves all paths and runtime libraries automatically.
+> You can safely dismiss both notices:
+> * **Path configuration (`DYLD_LIBRARY_PATH`)** is not necessary because the included `HERA_Launcher.command` script resolves all paths and runtime libraries automatically.
+> * **Java Runtime (JRE) on Apple Silicon** is not necessary because HERA standalone releases (compiled on MATLAB R2025a+) are built in JVM-free mode (`-R -nojvm`) and never load Java at runtime.
 
 ---
 
@@ -165,7 +167,7 @@ For configuration parameter specifications and templates, see [Configuration & P
 
 #### 2. Run Verification Unit Tests
 
-Execute the comprehensive 60-test validation suite to verify algorithmic integrity on your system:
+Execute the comprehensive 61-test validation suite to verify algorithmic integrity on your system:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true`
   *Or simply:* `/Applications/HERA_Runtime/application/HERA_Launcher.command runtest true`
@@ -219,6 +221,13 @@ MATLAB Runtime directory. If the execution script `run_HERA_Runtime.sh` is invok
 * **Explanation**: Because HERA is open-source academic software distributed without a commercial Apple Developer ID certificate, macOS Gatekeeper prevents execution by default.
 * **Solution**: Follow the quick steps in [Step 3: macOS Security Authorization](#step-3-macos-security-authorization-gatekeeper) to approve the application in System Settings (Option 1) or remove quarantine flags via Terminal (Option 2).
 
+### Q5: Why does the MathWorks installer mention Java (JRE) on Apple Silicon, or why does an older release show `Java Runtime Not Found`?
+
+* **Explanation**: Unlike Windows, Linux, and Intel macOS, MathWorks does not bundle a Java Runtime Environment (JRE) with the MATLAB Runtime on **macOS Apple Silicon (`maca64`)**. Current HERA standalone builds compiled on MATLAB R2025a+ use JVM-free mode (`-R -nojvm`), so they run completely without Java and you can safely ignore the generic MathWorks installer notice.
+* **Solution**:
+  * Always use the latest HERA standalone release from [GitHub Releases](https://github.com/lerdmann1601/HERA-Matlab/releases/latest) (compiled with `-R -nojvm`).
+  * If you are running an older standalone release built prior to JVM-free compilation (e.g., `v1.4.7`–`v1.4.11`), either update to the latest release or install a free ARM64 OpenJDK (MathWorks officially recommends **Amazon Corretto 11**; see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)).
+
 ---
 
 ## 4. Building the Installer from Source (For Developers)
@@ -251,7 +260,7 @@ MATLAB Runtime directory. If the execution script `run_HERA_Runtime.sh` is invok
    ```
 
 3. The script executes the following automated pipeline:
-   * Compiles `+HERA/start_ranking.m` into a standalone application (`compiler.build.standaloneApplication`).
-   * Packages the executable into a web installer (`compiler.package.installer` with `'RuntimeDelivery', 'web'`).
+   * Compiles `+HERA/start_ranking.m` into a standalone application using `mcc -m -R -nojvm` on MATLAB R2025a+ (JVM-free mode so Apple Silicon end users do not require a JRE; falls back to `compiler.build.standaloneApplication` on earlier releases).
+   * Patches `run_HERA_Runtime.sh` with defensive argument validation and packages the executable into a web installer (`compiler.package.installer` with `'RuntimeDelivery', 'web'`).
    * On macOS, bundles `HERA_Launcher.command` and `readme.txt`, and applies ad-hoc code signatures (`codesign --force --deep -s -`) to minimize Gatekeeper friction.
    * Compresses the output into a distribution ZIP archive in `deploy/output/matlab/`.

@@ -5,15 +5,18 @@ function build_HERA_matlab()
 %   build_HERA_matlab()
 %
 % Description:
-%   This script automates the deployment process using the 'compiler.build' workflow.
+%   This script automates the deployment process for HERA standalone applications.
 %   It performs two main tasks:
-%   1.  Compiles the HERA toolbox into a standalone executable.
+%   1.  Compiles the HERA toolbox into a standalone executable (using JVM-free
+%       '-R -nojvm' compilation on MATLAB R2025a+ so macOS Apple Silicon users
+%       do not require a manual Java Runtime installation).
 %   2.  Packages the executable into a web-based installer that automatically downloads the required MATLAB Runtime during installation.
 %
 % Workflow:
 %   1.  Initialization: Detects the project root and sets up output directories.
 %   2.  Configuration: Defines build options, including the main entry point and resource folders.
-%   3.  Compilation: Builds the standalone application using 'compiler.build.standaloneApplication'.
+%   3.  Compilation: Builds the standalone application using 'mcc -m -R -nojvm' (R2025a+)
+%       or 'compiler.build.standaloneApplication' (earlier releases).
 %   4.  Packaging: Creates an installer using 'compiler.package.installer' with 'RuntimeDelivery' set to 'web'.
 %
 % Inputs:
@@ -82,17 +85,23 @@ clc
 
     %% 2. Build Configuration
     fprintf('Configuring Build Options...\n');
-    
-    % Initialize options for standalone application
-    buildOpts = compiler.build.StandaloneApplicationOptions(mainFile);
-    buildOpts.ExecutableName = appName;
-    buildOpts.OutputDir = outputDir;
-    buildOpts.Verbose = true;
-    buildOpts.TreatInputsAsNumeric = false; % Adjust if arguments are passed from CLI
-    buildOpts.AutoDetectDataFiles = 'off';  % Explicitly prevent auto-inclusion of data, results, or utils folders
-    
-    % Add resource folders
-    buildOpts.AdditionalFiles = additionalFiles;
+
+    % Starting with MATLAB R2025a, MATLAB graphics (figure, exportgraphics) and
+    % process-based parallel pools no longer depend on Java. Compiling with '-R -nojvm'
+    % removes the external JRE dependency on macOS Apple Silicon (maca64), where
+    % MathWorks does not bundle a JRE with the MATLAB Runtime.
+    use_nojvm = ~isMATLABReleaseOlderThan('R2025a');
+
+    if ~use_nojvm
+        % Legacy fallback (< R2025a): Graphics still require JVM, so use compiler.build directly
+        buildOpts = compiler.build.StandaloneApplicationOptions(mainFile);
+        buildOpts.ExecutableName = appName;
+        buildOpts.OutputDir = outputDir;
+        buildOpts.Verbose = true;
+        buildOpts.TreatInputsAsNumeric = false; % Keep CLI arguments as text
+        buildOpts.AutoDetectDataFiles = 'off';  % Explicitly prevent auto-inclusion of data, results, or utils folders
+        buildOpts.AdditionalFiles = additionalFiles;
+    end
 
     %% 3. Compilation and Packaging
     fprintf('========================================\n');
@@ -102,7 +111,27 @@ clc
     try
         % Step 1: Compile the Application
         fprintf('1. Compiling Application (may take a few minutes)...\n');
-        buildResults = compiler.build.standaloneApplication(buildOpts);
+        if use_nojvm
+            fprintf('   > Building in JVM-free mode (-R -nojvm; removes JRE dependency on Apple Silicon)...\n');
+            % Preallocate mcc argument list:
+            %   -m          : Standalone application (CLI inputs stay char/string)
+            %   -R -nojvm   : Disable JVM at MATLAB Runtime startup
+            %   -v          : Verbose output
+            %   -X          : Disable automatic data-file detection (matches AutoDetectDataFiles='off')
+            %   -o / -d     : Executable name and output directory
+            %   -a <path>   : Explicitly include language pack folder(s)
+            num_add = numel(additionalFiles);
+            mcc_args = cell(1, 9 + 2 * num_add + 1);
+            mcc_args(1:9) = {'-m', '-R', '-nojvm', '-v', '-X', '-o', appName, '-d', outputDir};
+            for f_idx = 1:num_add
+                mcc_args{9 + 2 * f_idx - 1} = '-a';
+                mcc_args{9 + 2 * f_idx} = char(additionalFiles(f_idx));
+            end
+            mcc_args{end} = mainFile;
+            mcc(mcc_args{:});
+        else
+            buildResults = compiler.build.standaloneApplication(buildOpts);
+        end
         
         % Step 1.5: Patch run_HERA_Runtime.sh to prevent dyld/ld errors on missing/invalid arguments
         if ismac || isunix
@@ -149,10 +178,28 @@ clc
         % Use Name-Value pairs directly to avoid potential object handling issues
         installerName = [appName '_Installer_' version_str];
         
-        compiler.package.installer(buildResults, ...
-            'InstallerName', installerName, ...
-            'OutputDir', outputDir, ...
-            'RuntimeDelivery', 'web');
+        if use_nojvm
+            buildResultFile = fullfile(outputDir, 'buildresult.json');
+            if ismac
+                packagedFiles = {fullfile(outputDir, [appName '.app']), ...
+                                 fullfile(outputDir, ['run_' appName '.sh'])};
+            elseif isunix
+                packagedFiles = {fullfile(outputDir, appName), ...
+                                 fullfile(outputDir, ['run_' appName '.sh'])};
+            else
+                packagedFiles = {fullfile(outputDir, [appName '.exe'])};
+            end
+            compiler.package.installer(packagedFiles, buildResultFile, ...
+                'ApplicationName', appName, ...
+                'InstallerName', installerName, ...
+                'OutputDir', outputDir, ...
+                'RuntimeDelivery', 'web');
+        else
+            compiler.package.installer(buildResults, ...
+                'InstallerName', installerName, ...
+                'OutputDir', outputDir, ...
+                'RuntimeDelivery', 'web');
+        end
         
         % Step 3: Copy Launcher Scripts to Output (macOS only)
         if ismac

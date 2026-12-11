@@ -83,7 +83,7 @@ For more information please refer to the Project
   * Parallel Computing Toolbox (Required for performance)
 * **For Standalone & Python Users (No MATLAB License Required)**:
   * **No MATLAB installation or commercial license needed!**
-  * Both the Standalone Application and Python package operate entirely on the free, downloadable MATLAB Runtime (R2025b). No manual JRE setup is required.
+  * Both the Standalone Application and Python package operate entirely on the free, downloadable MATLAB Runtime (R2025b). No manual JRE setup is required (standalone builds use JVM-free `-R -nojvm` mode; on macOS Apple Silicon, launch Python scripts via `mwpython -mlstartup -nojvm`).
 
 ### Setup
 

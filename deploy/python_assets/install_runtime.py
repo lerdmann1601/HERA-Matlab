@@ -150,6 +150,13 @@ def check_runtime() -> None:
             print("")
             print(f"Note: Found in standard Linux path; ensure '{path_var}' includes:")
             print(f"      {os.path.dirname(found_path)}")
+
+        if system == "Darwin" and arch == "maca64":
+            print("")
+            print("Apple Silicon (maca64) note:")
+            print("  MathWorks does not bundle a Java Runtime (JRE) on Apple Silicon.")
+            print("  Launch scripts with 'mwpython -mlstartup -nojvm script.py' so no manual JRE is required,")
+            print("  or install a supported ARM64 OpenJDK (e.g., Amazon Corretto 11) if running 'mwpython' without '-nojvm'.")
     else:
         print(f"Error: MATLAB Runtime R2025b not found on '{path_var}' or in standard installation paths.")
         print(f"Platform: {system} ({arch})")
@@ -160,7 +167,10 @@ def check_runtime() -> None:
 
         if system == "Darwin":
             print("")
-            print("Note for macOS: SIP may clear DYLD_LIBRARY_PATH. Try running with 'mwpython'.")
+            print("Note for macOS: SIP may clear DYLD_LIBRARY_PATH. Launch scripts with 'mwpython'.")
+            if arch == "maca64":
+                print("On Apple Silicon (maca64), pass '-mlstartup -nojvm' to 'mwpython' so no manual JRE is required:")
+                print("  /Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py")
 
         sys.exit(1)
 
