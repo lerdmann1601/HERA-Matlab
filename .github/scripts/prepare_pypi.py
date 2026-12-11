@@ -104,6 +104,7 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
     assets_dir = repo_root / "deploy" / "python_assets"
     required_assets = [
         ("install_runtime.py", True),
+        ("launcher.py", True),
         ("__init__.pyi", True),
         ("runtime_wrapper.py", True),
         ("py.typed", False),
@@ -278,8 +279,17 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
     # works with MATLAB Runtime's built-in compatibility UserWarning)
     setup_dict['python_requires'] = '>=3.9'
 
-    # No third-party runtime dependencies required (update check uses Python stdlib)
+    # No third-party runtime dependencies required (update check and launcher use Python stdlib)
     setup_dict['install_requires'] = []
+
+    # Cross-platform launcher CLI ('hera-python') for scripts, modules, and Jupyter kernels
+    entry_points = dict(setup_dict.get('entry_points') or {})
+    console_scripts = list(entry_points.get('console_scripts') or [])
+    hera_ep = 'hera-python=hera_matlab.launcher:main'
+    if hera_ep not in console_scripts:
+        console_scripts.append(hera_ep)
+    entry_points['console_scripts'] = console_scripts
+    setup_dict['entry_points'] = entry_points
     # --- INJECTED METADATA END ---
 
     setup(**setup_dict)

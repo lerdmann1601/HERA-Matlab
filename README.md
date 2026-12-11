@@ -83,7 +83,7 @@ For more information please refer to the Project
   * Parallel Computing Toolbox (Required for performance)
 * **For Standalone & Python Users (No MATLAB License Required)**:
   * **No MATLAB installation or commercial license needed!**
-  * Both the Standalone Application and Python package operate entirely on the free, downloadable MATLAB Runtime (R2025b). No manual JRE setup is required (standalone builds use JVM-free `-R -nojvm` mode; on macOS Apple Silicon, launch Python scripts via `mwpython -mlstartup -nojvm`).
+  * Both the Standalone Application and Python package operate entirely on the free, downloadable MATLAB Runtime (R2025b). No manual JRE setup is required (standalone builds use JVM-free `-R -nojvm` mode; Python ships with the cross-platform `hera-python` launcher and Jupyter kernel installer).
 
 ### Setup
 
@@ -93,7 +93,8 @@ Use HERA directly in Python (`numpy`, `pandas`) without a MATLAB license:
 
 1. Install via pip: `pip install hera-matlab`
 2. Configure the free runtime: `python3 -m hera_matlab.install_runtime`
-3. For full details and usage examples, see the 👉 [Python Integration Guide](https://lerdmann1601.github.io/HERA-Matlab/Python_Integration).
+3. Run scripts on macOS, Linux, or Windows via `hera-python script.py` (or register a Jupyter/VS Code kernel via `hera-python --install-kernel`).
+4. For full details and usage examples, see the 👉 [Python Integration Guide](https://lerdmann1601.github.io/HERA-Matlab/Python_Integration).
 
 #### Option B: Standalone Application (Recommended for Non-MATLAB Users)
 
@@ -291,9 +292,10 @@ comprising **61 test cases** organized into four suites:
     data handling, quiet report/output integrity, and subject-ID alignment
     validation are working correctly.
 
-In addition, the repository includes **9 Python unit tests**
+In addition, the repository includes **14 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
-PyPI packaging, and simulation utilities.
+the cross-platform `hera-python` launcher & Jupyter kernel installer, PyPI
+packaging, and simulation utilities.
 
 ### Running Tests
 

@@ -29,37 +29,46 @@ python3 -m hera_matlab.install_runtime
 
 Follow the on-screen instructions provided by this helper to complete the free runtime setup if it is not already installed on your system.
 
-### Step 3: macOS Specifics (Critical)
+### Step 3: Running Scripts & Jupyter Notebooks (`hera-python`)
 
-On macOS, you cannot use the standard `python` interpreter to import the package, as it will likely fail with a library loading error. Instead, you must use the `mwpython` wrapper provided by the MATLAB Runtime.
-
-**Location of mwpython:**
-Typically found at:
-`/Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython`
-
-**Usage:**
-Instead of running `python3 script.py`, run:
+The `hera-matlab` package includes a cross-platform **`hera-python`** launcher that automatically handles platform-specific MATLAB Runtime setup on **macOS, Linux, and Windows** (auto-detecting `mwpython` and enabling JVM-free `-nojvm` mode on macOS Apple Silicon, setting `LD_LIBRARY_PATH` on Linux, and ensuring `PATH` includes the runtime on Windows):
 
 ```bash
-# macOS Apple Silicon (recommended — no manual Java/JRE installation required):
-/Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py
+# Works identically on macOS (Apple Silicon & Intel), Linux, and Windows:
+hera-python script.py
+hera-python -m my_module
+hera-python -c "import hera_matlab; print(hera_matlab.__version__)"
 ```
 
-You may want to add `/Applications/MATLAB/MATLAB_Runtime/R2025b/bin` to your `PATH` variable for easier access.
+#### JupyterLab, Jupyter Notebook, VS Code & PyCharm Notebooks
+
+Register a user-scoped Jupyter kernel once:
+
+```bash
+hera-python --install-kernel
+```
+
+Then select **`Python (HERA-Matlab)`** in the kernel picker of JupyterLab, Jupyter Notebook, VS Code, or PyCharm. *(Make sure `ipykernel` is installed in the same environment via `pip install ipykernel`.)*
 
 > [!IMPORTANT]
-> **Java Runtime (JRE) on macOS Apple Silicon:**
-> Unlike Windows, Linux, and Intel macOS, MathWorks does **not** bundle a Java Runtime Environment (JRE) with the MATLAB Runtime on Apple Silicon (`maca64`).
-> Passing `-mlstartup -nojvm` to `mwpython` disables the JVM completely so HERA's full statistical, parallel, PNG, and PDF pipeline runs **without installing Java**.
-> *(On macOS, `hera_matlab.initialize_runtime(['-nojvm'])` is ignored by MATLAB Runtime, so `-mlstartup -nojvm` must be passed to `mwpython`.)*
-> If you prefer launching `mwpython script.py` without `-mlstartup -nojvm` (for example, when combining HERA with Java-dependent MATLAB packages), install a free ARM64 OpenJDK such as **Amazon Corretto 11** (see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)).
+> **macOS Apple Silicon (`maca64`) & Java Runtime (JRE):**
+> Unlike Windows, Linux, and Intel macOS, MathWorks does **not** bundle a Java Runtime Environment (JRE) with the MATLAB Runtime on Apple Silicon.
+> `hera-python` automatically launches `mwpython` with `-mlstartup -nojvm` so HERA's full statistical, parallel, PNG, and PDF pipeline runs **without installing Java** (even for `-m`, `-c`, and Jupyter kernels).
+>
+> * **Direct `mwpython` usage (optional):** If you prefer invoking MathWorks' `mwpython` directly instead of `hera-python`, run:
+>   ```bash
+>   /Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py
+>   ```
+>   *(On macOS, `hera_matlab.initialize_runtime(['-nojvm'])` is ignored by MATLAB Runtime, and MathWorks' `mwpython` drops `-mlstartup` when combined with `-m` or `-c`—use `hera-python` for modules and notebooks.)*
+> * **Enabling Java (optional):** Pass `hera-python --with-jvm ...` (or install Amazon Corretto 11; see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)) if you combine HERA with Java-dependent MATLAB packages.
+> * **Custom Runtime path:** Pass `--runtime /path/to/R2025b` or set `HERA_MATLAB_RUNTIME=/path/to/R2025b`.
 
 > [!NOTE]
 > **Python Version Compatibility:**
 > HERA (via MATLAB Runtime R2025b) **officially supports Python 3.9, 3.10, 3.11, and 3.12**.
 >
 > **Python 3.13+** is also usable (via the Python Stable ABI `abi3`), but MATLAB Runtime will emit a `UserWarning` upon import indicating that your Python version is newer than the officially validated 3.9–3.12 range.
-> If you prefer a strictly validated environment without compatibility warnings, create and activate a Virtual Environment with Python 3.12 before running `mwpython`:
+> If you prefer a strictly validated environment without compatibility warnings, create and activate a Virtual Environment with Python 3.12:
 >
 > ```bash
 > # Optional: Virtual Environment with officially supported Python 3.12
@@ -67,8 +76,8 @@ You may want to add `/Applications/MATLAB/MATLAB_Runtime/R2025b/bin` to your `PA
 > /opt/homebrew/bin/python3.12 -m venv .venv_hera
 > source .venv_hera/bin/activate
 > pip3 install hera-matlab
-> # Now mwpython will automatically use this environment (no JRE needed with -nojvm)
-> mwpython -mlstartup -nojvm script.py
+> # hera-python automatically preserves this virtual environment (no JRE needed on Apple Silicon)
+> hera-python script.py
 > ```
 
 ## 2. Usage Modes

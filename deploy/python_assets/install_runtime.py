@@ -145,18 +145,19 @@ def check_runtime() -> None:
         if not found_via_env and system == "Darwin":
             print("")
             print(f"Note: Found in standard macOS path (not in '{path_var}', which SIP may strip).")
-            print("      Run Python via MATLAB's 'mwpython' or configure runtime paths before import.")
+            print("      Run scripts via 'hera-python script.py' (auto-wraps mwpython; no manual JRE required on Apple Silicon).")
+            print("      For Jupyter / VS Code Notebooks, run 'hera-python --install-kernel' once.")
         elif not found_via_env and system == "Linux":
             print("")
-            print(f"Note: Found in standard Linux path; ensure '{path_var}' includes:")
-            print(f"      {os.path.dirname(found_path)}")
+            print(f"Note: Found in standard Linux path; launch scripts via 'hera-python script.py'")
+            print(f"      or ensure '{path_var}' includes: {os.path.dirname(found_path)}")
 
         if system == "Darwin" and arch == "maca64":
             print("")
             print("Apple Silicon (maca64) note:")
             print("  MathWorks does not bundle a Java Runtime (JRE) on Apple Silicon.")
-            print("  Launch scripts with 'mwpython -mlstartup -nojvm script.py' so no manual JRE is required,")
-            print("  or install a supported ARM64 OpenJDK (e.g., Amazon Corretto 11) if running 'mwpython' without '-nojvm'.")
+            print("  'hera-python' automatically passes '-mlstartup -nojvm' to mwpython so no manual JRE is required.")
+            print("  (If calling 'mwpython' directly, use 'mwpython -mlstartup -nojvm script.py' or install Amazon Corretto 11.)")
     else:
         print(f"Error: MATLAB Runtime R2025b not found on '{path_var}' or in standard installation paths.")
         print(f"Platform: {system} ({arch})")
@@ -167,10 +168,9 @@ def check_runtime() -> None:
 
         if system == "Darwin":
             print("")
-            print("Note for macOS: SIP may clear DYLD_LIBRARY_PATH. Launch scripts with 'mwpython'.")
+            print("After installation, launch scripts via 'hera-python script.py' (or 'hera-python --install-kernel' for Jupyter).")
             if arch == "maca64":
-                print("On Apple Silicon (maca64), pass '-mlstartup -nojvm' to 'mwpython' so no manual JRE is required:")
-                print("  /Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py")
+                print("On Apple Silicon (maca64), 'hera-python' automatically runs mwpython with '-mlstartup -nojvm' (no manual JRE needed).")
 
         sys.exit(1)
 

@@ -24,8 +24,9 @@ function [userInput, setupData] = setup_environment(userInput)
 %       .base_name    - Base name for files (derived from log filename).
 %       .lang         - Language structure.
 %       .config       - Validated configuration struct.
-%       .s            - Random number stream.
-%       .timestamp    - Timestamp string used for folder naming.
+%       .s             - Random number stream.
+%       .timestamp     - Timestamp string used for folder naming.
+%       .diary_cleanup - RAII onCleanup handle keeping the diary active until run_ranking exits.
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -217,8 +218,9 @@ function [userInput, setupData] = setup_environment(userInput)
     log_path = fullfile(output_dir, log_filename);
     [~, base_name, ~] = fileparts(log_filename);
     diary(char(log_path));
-    setup_succeeded = false;
-    cleanup_setup_diary = onCleanup(@() close_diary_on_failure(setup_succeeded));
+    % Transfer onCleanup ownership via setupData so the diary closes automatically
+    % on any abort/Ctrl+C inside setup_environment, yet stays active when returned to run_ranking.
+    setupData.diary_cleanup = onCleanup(@() diary('off'));
     
     % Determine execution mode to suppress interactive console pauses in batch/developer runs
     is_in_memory = isfield(userInput, 'custom_data') && ~isempty(userInput.custom_data);
@@ -464,12 +466,4 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
     setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions
-    setup_succeeded = true;
-
-end
-
-function close_diary_on_failure(succeeded)
-    if ~succeeded
-        diary('off');
-    end
 end

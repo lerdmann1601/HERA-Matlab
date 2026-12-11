@@ -195,6 +195,7 @@ class TestPreparePyPI(unittest.TestCase):
             self.assertTrue((dist / "CITATION.cff").is_file())
             self.assertTrue((dist / "MANIFEST.in").is_file())
             self.assertTrue((pkg / "runtime_wrapper.py").is_file())
+            self.assertTrue((pkg / "launcher.py").is_file())
             self.assertTrue((pkg / "__init__.pyi").is_file())
             self.assertTrue((pkg / "py.typed").is_file())
 
@@ -202,6 +203,7 @@ class TestPreparePyPI(unittest.TestCase):
             self.assertIn("'version': '1.4.11'", setup_txt)
             self.assertIn("license_files", setup_txt)
             self.assertIn("setup_dict['install_requires'] = []", setup_txt)
+            self.assertIn("hera-python=hera_matlab.launcher:main", setup_txt)
 
             init_txt = (pkg / "__init__.py").read_text(encoding="utf-8")
             self.assertIn('_pir = None', init_txt)
@@ -355,6 +357,381 @@ class TestSimulationUtils(unittest.TestCase):
         tau_row = det[(det["Scenario"] == "Core_Grand_Pooled") & (det["Metric"] == "KendallTau")].iloc[0]
         self.assertAlmostEqual(float(tau_row["PI95_Lower"]), float(tau_row["CI95_Lower"]), places=6)
         self.assertAlmostEqual(float(tau_row["PI95_Upper"]), float(tau_row["CI95_Upper"]), places=6)
+
+
+class TestLauncher(unittest.TestCase):
+    """Unit and subprocess integration tests for the cross-platform ``hera-python`` launcher."""
+
+    def test_launcher_flag_parsing_preserves_script_flags(self):
+        """
+        Verifies that leading launcher flags (--with-jvm, --runtime, --help) are parsed
+        strictly before the target script/module and that downstream script flags
+        (--help, -m, -c) are forwarded verbatim without being intercepted.
+        """
+        import launcher
+
+        opts, rest = launcher._parse_launcher_args(
+            ["--with-jvm", "--runtime", "/opt/mcr", "my_script.py", "--help", "-m", "foo", "-c", "bar"]
+        )
+        self.assertTrue(opts["with_jvm"])
+        self.assertEqual(opts["runtime"], "/opt/mcr")
+        self.assertFalse(opts["help"])
+        self.assertEqual(rest, ["my_script.py", "--help", "-m", "foo", "-c", "bar"])
+
+        opts_eq, rest_eq = launcher._parse_launcher_args(
+            ["--install-kernel", "--kernel-name=custom", "--display-name=Custom HERA", "--", "-m", "mod"]
+        )
+        self.assertTrue(opts_eq["install_kernel"])
+        self.assertEqual(opts_eq["kernel_name"], "custom")
+        self.assertEqual(opts_eq["display_name"], "Custom HERA")
+        self.assertEqual(rest_eq, ["-m", "mod"])
+
+        opts_help, rest_help = launcher._parse_launcher_args(["--help"])
+        self.assertTrue(opts_help["help"])
+        self.assertEqual(rest_help, [])
+
+        with self.assertRaises(ValueError):
+            launcher._parse_launcher_args(["--runtime"])
+
+    def test_macos_apple_silicon_vs_intel_and_env_preservation(self):
+        """
+        Verifies macOS launch command construction across Apple Silicon (arm64) and Intel (x86_64):
+        - Apple Silicon defaults to '-mlstartup -nojvm' and shields '-m' / '-c' via env JSON.
+        - Intel macOS and '--with-jvm' omit '-mlstartup -nojvm'.
+        - Virtual environments preserve VIRTUAL_ENV (clearing PYTHONHOME), whereas system/framework
+          interpreters set PYTHONHOME (clearing VIRTUAL_ENV).
+        - Missing MATLAB Runtime raises FileNotFoundError with actionable guidance.
+        """
+        import json
+        import launcher
+
+        rt_root = Path("/Applications/MATLAB/MATLAB_Runtime/R2025b")
+        launcher_file = Path("/tmp/venv/lib/python3.12/site-packages/hera_matlab/launcher.py")
+
+        # 1. Apple Silicon + venv: enables -mlstartup -nojvm and shields ipykernel_launcher
+        cmd, env = launcher._build_launch_command(
+            "Darwin",
+            "arm64",
+            ["-u", "-m", "ipykernel_launcher", "-f", "/tmp/conn.json"],
+            runtime_root=rt_root,
+            with_jvm=False,
+            env={"PYTHONHOME": "/stale/home", "PATH": "/usr/bin"},
+            python_exe="/tmp/venv/bin/python3",
+            sys_prefix="/tmp/venv",
+            sys_base_prefix="/opt/python3.12",
+            launcher_file=launcher_file,
+        )
+        self.assertEqual(
+            cmd,
+            [str(rt_root / "bin" / "mwpython"), "-mlstartup", "-nojvm", str(launcher_file)],
+        )
+        self.assertEqual(env["VIRTUAL_ENV"], "/tmp/venv")
+        self.assertNotIn("PYTHONHOME", env)
+        self.assertEqual(env["PYTHONUNBUFFERED"], "1")
+        spec = json.loads(env[launcher._LAUNCH_SPEC_ENV])
+        self.assertEqual(spec["mode"], "module")
+        self.assertEqual(spec["target"], "ipykernel_launcher")
+        self.assertEqual(spec["argv"], ["ipykernel_launcher", "-f", "/tmp/conn.json"])
+
+        # 2. --with-jvm on Apple Silicon omits -mlstartup -nojvm
+        cmd_jvm, _ = launcher._build_launch_command(
+            "Darwin",
+            "arm64",
+            ["script.py", "--help"],
+            runtime_root=rt_root,
+            with_jvm=True,
+            env={},
+            python_exe="/tmp/venv/bin/python3",
+            sys_prefix="/tmp/venv",
+            sys_base_prefix="/opt/python3.12",
+            launcher_file=launcher_file,
+        )
+        self.assertEqual(cmd_jvm, [str(rt_root / "bin" / "mwpython"), str(launcher_file)])
+
+        # 3. Intel macOS (x86_64) does NOT force -mlstartup -nojvm and sets PYTHONHOME for non-venv Python
+        with tempfile.TemporaryDirectory() as td:
+            sys_prefix = Path(td) / "py312"
+            (sys_prefix / "bin").mkdir(parents=True)
+            (sys_prefix / "bin" / "python3").touch()
+            cmd_intel, env_intel = launcher._build_launch_command(
+                "Darwin",
+                "x86_64",
+                ["script.py"],
+                runtime_root=rt_root,
+                with_jvm=False,
+                env={"VIRTUAL_ENV": "/stale/venv"},
+                python_exe=str(sys_prefix / "bin" / "python3"),
+                sys_prefix=str(sys_prefix),
+                sys_base_prefix=str(sys_prefix),
+                launcher_file=launcher_file,
+            )
+            self.assertEqual(cmd_intel, [str(rt_root / "bin" / "mwpython"), str(launcher_file)])
+            self.assertEqual(env_intel["PYTHONHOME"], str(sys_prefix))
+            self.assertNotIn("VIRTUAL_ENV", env_intel)
+
+        # 4. Empty args launch native interactive REPL directly without dispatch env
+        cmd_repl, env_repl = launcher._build_launch_command(
+            "Darwin",
+            "arm64",
+            [],
+            runtime_root=rt_root,
+            with_jvm=False,
+            env={launcher._LAUNCH_SPEC_ENV: "stale"},
+            python_exe="/tmp/venv/bin/python3",
+            sys_prefix="/tmp/venv",
+            sys_base_prefix="/opt/python3.12",
+            launcher_file=launcher_file,
+        )
+        self.assertEqual(cmd_repl, [str(rt_root / "bin" / "mwpython"), "-mlstartup", "-nojvm"])
+        self.assertNotIn(launcher._LAUNCH_SPEC_ENV, env_repl)
+
+        # 5. Missing runtime on macOS raises explicit FileNotFoundError
+        with self.assertRaises(FileNotFoundError):
+            launcher._build_launch_command(
+                "Darwin",
+                "arm64",
+                ["script.py"],
+                runtime_root=None,
+                with_jvm=False,
+                env={},
+                python_exe="/usr/bin/python3",
+                sys_prefix="/usr",
+                sys_base_prefix="/usr",
+                launcher_file=launcher_file,
+            )
+
+    def test_linux_windows_env_and_runtime_discovery(self):
+        """
+        Verifies runtime root discovery (normalization of nested paths like runtime/glnxa64
+        and bin/mwpython) and non-duplicating environment setup for Linux (LD_LIBRARY_PATH)
+        and Windows (PATH).
+        """
+        import launcher
+
+        with tempfile.TemporaryDirectory() as td:
+            # Mock Linux runtime layout
+            lin_root = Path(td) / "mcr_linux"
+            lin_marker = lin_root / "runtime" / "glnxa64" / "libmwmclmcrrt.so.25.2"
+            lin_marker.parent.mkdir(parents=True)
+            lin_marker.touch()
+
+            found = launcher.find_runtime_root("Linux", env={"HERA_MATLAB_RUNTIME": str(lin_root / "runtime" / "glnxa64")})
+            self.assertEqual(found, lin_root)
+
+            cmd_lin, env_lin = launcher._build_launch_command(
+                "Linux",
+                "x86_64",
+                ["run.py", "--flag"],
+                runtime_root=lin_root,
+                with_jvm=False,
+                env={"LD_LIBRARY_PATH": f"{lin_root / 'bin' / 'glnxa64'}:/custom/lib"},
+                python_exe="/usr/bin/python3",
+                sys_prefix="/usr",
+                sys_base_prefix="/usr",
+                launcher_file=Path("/unused"),
+            )
+            self.assertEqual(cmd_lin, ["/usr/bin/python3", "run.py", "--flag"])
+            ld_parts = env_lin["LD_LIBRARY_PATH"].split(":")
+            self.assertEqual(ld_parts[0], str(lin_root / "runtime" / "glnxa64"))
+            self.assertEqual(ld_parts.count(str(lin_root / "bin" / "glnxa64")), 1)
+            self.assertIn("/custom/lib", ld_parts)
+
+            # Mock macOS bin/mwpython normalization
+            mac_root = Path(td) / "mcr_mac"
+            mac_marker = mac_root / "bin" / "mwpython"
+            mac_marker.parent.mkdir(parents=True)
+            mac_marker.touch()
+            self.assertEqual(launcher.find_runtime_root("Darwin", explicit_root=str(mac_marker)), mac_root)
+
+            # Mock Windows runtime layout
+            win_root = Path(td) / "mcr_win"
+            win_marker = win_root / "runtime" / "win64" / "mclmcrrt25_2.dll"
+            win_marker.parent.mkdir(parents=True)
+            win_marker.touch()
+            found_win = launcher.find_runtime_root("Windows", explicit_root=str(win_root))
+            self.assertEqual(found_win, win_root)
+
+            cmd_win, env_win = launcher._build_launch_command(
+                "Windows",
+                "AMD64",
+                ["-m", "pkg"],
+                runtime_root=win_root,
+                with_jvm=False,
+                env={"PATH": r"C:\Windows\System32"},
+                python_exe=r"C:\Python312\python.exe",
+                sys_prefix=r"C:\Python312",
+                sys_base_prefix=r"C:\Python312",
+                launcher_file=Path("/unused"),
+            )
+            self.assertEqual(cmd_win, [r"C:\Python312\python.exe", "-m", "pkg"])
+            self.assertTrue(env_win["PATH"].startswith(str(win_root / "runtime" / "win64") + ";"))
+
+    def test_dispatch_from_env_executes_script_module_and_code(self):
+        """
+        Executes launcher.py in real isolated subprocesses with _HERA_LAUNCH_SPEC set to verify
+        actual runtime dispatch behavior:
+        - 'script' mode preserves sys.argv (including --help/-m), sets sys.path[0] to script dir,
+          and clears _HERA_LAUNCH_SPEC before executing user code.
+        - 'module' mode executes a Python module via runpy with alter_sys=True.
+        - 'code' mode executes inline Python containing quotes, semicolons, and '$' safely.
+        - Missing scripts exit cleanly with status code 2.
+        """
+        import json
+        import launcher
+
+        launcher_py = str(REPO_ROOT / "deploy" / "python_assets" / "launcher.py")
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Script dispatch: verify argv, sys.path[0], and env cleanup
+            script_path = Path(td) / "probe_script.py"
+            script_path.write_text(
+                textwrap.dedent("""\
+                import json, os, sys
+                print(json.dumps({
+                    "argv": sys.argv,
+                    "path0": sys.path[0],
+                    "spec_leaked": "_HERA_LAUNCH_SPEC" in os.environ,
+                }))
+                """),
+                encoding="utf-8",
+            )
+            env_script = os.environ.copy()
+            env_script[launcher._LAUNCH_SPEC_ENV] = json.dumps({
+                "mode": "script",
+                "target": str(script_path),
+                "argv": [str(script_path), "--help", "-m", "not_hijacked"],
+            })
+            p_script = subprocess.run([sys.executable, launcher_py], env=env_script, capture_output=True, text=True)
+            self.assertEqual(p_script.returncode, 0, msg=p_script.stderr)
+            out_script = json.loads(p_script.stdout.strip())
+            self.assertEqual(out_script["argv"], [str(script_path), "--help", "-m", "not_hijacked"])
+            self.assertEqual(Path(out_script["path0"]).resolve(), Path(td).resolve())
+            self.assertFalse(out_script["spec_leaked"], "_HERA_LAUNCH_SPEC must be popped before user code runs")
+
+            # 2. Module dispatch: verify runpy.run_module with arguments
+            mod_path = Path(td) / "probe_mod.py"
+            mod_path.write_text(
+                "import json, sys; print(json.dumps({'name': __name__, 'argv': sys.argv[1:]}))\n",
+                encoding="utf-8",
+            )
+            env_mod = os.environ.copy()
+            env_mod["PYTHONPATH"] = td + (os.pathsep + env_mod["PYTHONPATH"] if env_mod.get("PYTHONPATH") else "")
+            env_mod[launcher._LAUNCH_SPEC_ENV] = json.dumps({
+                "mode": "module",
+                "target": "probe_mod",
+                "argv": ["probe_mod", "-f", "/tmp/conn.json"],
+            })
+            p_mod = subprocess.run([sys.executable, launcher_py], env=env_mod, capture_output=True, text=True)
+            self.assertEqual(p_mod.returncode, 0, msg=p_mod.stderr)
+            out_mod = json.loads(p_mod.stdout.strip())
+            self.assertEqual(out_mod["name"], "__main__")
+            self.assertEqual(out_mod["argv"], ["-f", "/tmp/conn.json"])
+
+            # 3. Inline code dispatch: verify special shell characters (' " ; $) survive intact
+            env_code = os.environ.copy()
+            env_code[launcher._LAUNCH_SPEC_ENV] = json.dumps({
+                "mode": "code",
+                "target": "import sys; s = \"a'b$c\"; print(s, sys.argv)",
+                "argv": ["-c", "extra_arg"],
+            })
+            p_code = subprocess.run([sys.executable, launcher_py], env=env_code, capture_output=True, text=True)
+            self.assertEqual(p_code.returncode, 0, msg=p_code.stderr)
+            self.assertEqual(p_code.stdout.strip(), "a'b$c ['-c', 'extra_arg']")
+
+            # 4. Missing script exits cleanly with code 2
+            env_miss = os.environ.copy()
+            env_miss[launcher._LAUNCH_SPEC_ENV] = json.dumps({
+                "mode": "script",
+                "target": str(Path(td) / "does_not_exist.py"),
+                "argv": ["does_not_exist.py"],
+            })
+            p_miss = subprocess.run([sys.executable, launcher_py], env=env_miss, capture_output=True, text=True)
+            self.assertEqual(p_miss.returncode, 2)
+            self.assertIn("No such file or directory", p_miss.stderr)
+
+    def test_install_jupyter_kernel_and_cli_modes(self):
+        """
+        Verifies Jupyter kernelspec installation (pinned console script vs python -m fallback,
+        --with-jvm/--runtime forwarding, path-traversal rejection) and CLI --help / --install-kernel
+        end-to-end subprocess execution.
+        """
+        import json
+        import launcher
+
+        launcher_py = str(REPO_ROOT / "deploy" / "python_assets" / "launcher.py")
+
+        with tempfile.TemporaryDirectory() as td:
+            jdata = Path(td) / "jupyter_data"
+            fake_bin = Path(td) / "venv" / "bin"
+            fake_bin.mkdir(parents=True)
+            fake_py = fake_bin / "python3"
+            fake_py.touch()
+
+            # 1. Without sibling hera-python script: falls back to [python, '-m', 'hera_matlab.launcher']
+            kpath_fb = launcher.install_jupyter_kernel(
+                kernel_name="hera-fallback",
+                display_name="HERA Fallback",
+                with_jvm=True,
+                system="Linux",
+                env={"JUPYTER_DATA_DIR": str(jdata)},
+                python_exe=str(fake_py),
+            )
+            spec_fb = json.loads(kpath_fb.read_text(encoding="utf-8"))
+            self.assertEqual(
+                spec_fb["argv"],
+                [str(fake_py), "-m", "hera_matlab.launcher", "--with-jvm", "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+            )
+
+            # 2. With sibling hera-python console script: pins directly to console script
+            fake_script = fake_bin / "hera-python"
+            fake_script.touch()
+            kpath = launcher.install_jupyter_kernel(
+                kernel_name="hera-test",
+                display_name="HERA Test Kernel",
+                runtime_root="/opt/mcr/R2025b",
+                system="Darwin",
+                env={"JUPYTER_DATA_DIR": str(jdata)},
+                python_exe=str(fake_py),
+            )
+            self.assertTrue(kpath.is_file())
+            spec = json.loads(kpath.read_text(encoding="utf-8"))
+            self.assertEqual(spec["display_name"], "HERA Test Kernel")
+            self.assertEqual(
+                spec["argv"],
+                [
+                    str(fake_script),
+                    "--runtime",
+                    "/opt/mcr/R2025b",
+                    "-m",
+                    "ipykernel_launcher",
+                    "-f",
+                    "{connection_file}",
+                ],
+            )
+
+            # 3. Reject path-traversal kernel names
+            with self.assertRaises(ValueError):
+                launcher.install_jupyter_kernel(
+                    kernel_name="../escape",
+                    env={"JUPYTER_DATA_DIR": str(jdata)},
+                    python_exe=str(fake_py),
+                )
+
+            # 4. End-to-end CLI --help and --install-kernel subprocess checks
+            p_help = subprocess.run([sys.executable, launcher_py, "--help"], capture_output=True, text=True)
+            self.assertEqual(p_help.returncode, 0)
+            self.assertIn("Usage: hera-python", p_help.stdout)
+
+            env_cli = os.environ.copy()
+            env_cli["JUPYTER_DATA_DIR"] = str(jdata)
+            p_kern = subprocess.run(
+                [sys.executable, launcher_py, "--install-kernel", "--kernel-name", "hera-cli-test"],
+                env=env_cli,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_kern.returncode, 0, msg=p_kern.stderr)
+            self.assertTrue((jdata / "kernels" / "hera-cli-test" / "kernel.json").is_file())
 
 
 if __name__ == "__main__":
