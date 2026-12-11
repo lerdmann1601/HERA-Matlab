@@ -97,23 +97,35 @@ def _standard_runtime_roots(system: str) -> List[Path]:
     return []
 
 
-def _runtime_marker(root: Path, system: str) -> Path:
-    """Returns the platform-specific file marker that confirms a valid R2025b root."""
+def _runtime_marker(root: Path, system: str, machine: str = "") -> List[Path]:
+    """Returns platform-specific file markers that confirm a valid R2025b root."""
     if system == "Darwin":
-        return root / "bin" / "mwpython"
+        arch = "maca64" if _is_apple_silicon(system, machine) else "maci64"
+        return [
+            root / "bin" / "mwpython",
+            root / "runtime" / arch / f"libmwmclmcrrt.{_RUNTIME_VERSION_DOT}.dylib",
+        ]
     if system == "Linux":
-        return root / "runtime" / "glnxa64" / f"libmwmclmcrrt.so.{_RUNTIME_VERSION_DOT}"
+        return [root / "runtime" / "glnxa64" / f"libmwmclmcrrt.so.{_RUNTIME_VERSION_DOT}"]
     if system == "Windows":
-        return root / "runtime" / "win64" / f"mclmcrrt{_RUNTIME_VERSION_UNDERSCORE}.dll"
-    return root / "__unsupported__"
+        return [root / "runtime" / "win64" / f"mclmcrrt{_RUNTIME_VERSION_UNDERSCORE}.dll"]
+    return [root / "__unsupported__"]
+
+
+def _is_valid_runtime_root(root: Path, system: str, machine: str = "") -> bool:
+    """Returns True when all required R2025b runtime markers exist under ``root``."""
+    markers = _runtime_marker(root, system, machine)
+    return bool(markers) and all(m.is_file() for m in markers)
 
 
 def _normalize_candidate_root(candidate: Path) -> Path:
     """Normalizes a user-supplied runtime path (e.g., .../bin/mwpython or .../runtime/maca64) to its root."""
     if candidate.name == "mwpython" and candidate.parent.name == "bin":
         return candidate.parent.parent
-    if candidate.parent.name == "runtime":
+    if candidate.parent.name in ("runtime", "bin"):
         return candidate.parent.parent
+    if candidate.name in ("runtime", "bin"):
+        return candidate.parent
     return candidate
 
 
@@ -121,27 +133,38 @@ def find_runtime_root(
     system: str,
     explicit_root: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
+    machine: str = "",
 ) -> Optional[Path]:
     """
     Locates the MATLAB Runtime R2025b root directory for the given platform.
 
     Resolution order:
-        1. Explicit ``--runtime`` CLI argument.
+        1. Explicit ``--runtime`` CLI argument (fails fast if invalid).
         2. ``HERA_MATLAB_RUNTIME`` environment variable.
         3. Standard platform installation paths.
+
+    Raises:
+        FileNotFoundError: If ``explicit_root`` was provided but is not a valid R2025b root.
     """
+    if explicit_root:
+        normalized = _normalize_candidate_root(Path(explicit_root).expanduser())
+        if _is_valid_runtime_root(normalized, system, machine):
+            return normalized
+        raise FileNotFoundError(
+            f"Provided --runtime path '{explicit_root}' is not a valid MATLAB Runtime R2025b installation "
+            f"for {system} ({machine or platform.machine()})."
+        )
+
     env_map = os.environ if env is None else env
     candidates: List[Path] = []
 
-    if explicit_root:
-        candidates.append(_normalize_candidate_root(Path(explicit_root).expanduser()))
     env_root = env_map.get("HERA_MATLAB_RUNTIME", "").strip()
     if env_root:
         candidates.append(_normalize_candidate_root(Path(env_root).expanduser()))
     candidates.extend(_standard_runtime_roots(system))
 
     for root in candidates:
-        if _runtime_marker(root, system).is_file():
+        if _is_valid_runtime_root(root, system, machine):
             return root
     return None
 
@@ -225,19 +248,40 @@ def _parse_python_target(py_args: Sequence[str]) -> Tuple[Dict[str, Any], Dict[s
         elif tok == "-B":
             extra_env["PYTHONDONTWRITEBYTECODE"] = "1"
             idx += 1
+        elif tok == "-W":
+            if idx + 1 >= n:
+                raise ValueError("Argument expected for the -W option.")
+            prev_w = extra_env.get("PYTHONWARNINGS", "")
+            extra_env["PYTHONWARNINGS"] = f"{prev_w},{py_args[idx + 1]}" if prev_w else py_args[idx + 1]
+            idx += 2
+        elif tok.startswith("-W") and len(tok) > 2:
+            prev_w = extra_env.get("PYTHONWARNINGS", "")
+            val = tok[2:]
+            extra_env["PYTHONWARNINGS"] = f"{prev_w},{val}" if prev_w else val
+            idx += 1
         elif tok == "-c":
             if idx + 1 >= n:
                 raise ValueError("Argument expected for the -c option.")
             code_str = py_args[idx + 1]
             return {"mode": "code", "target": code_str, "argv": ["-c", *py_args[idx + 2 :]]}, extra_env
+        elif tok.startswith("-c") and len(tok) > 2:
+            return {"mode": "code", "target": tok[2:], "argv": ["-c", *py_args[idx + 1 :]]}, extra_env
         elif tok == "-m":
             if idx + 1 >= n:
                 raise ValueError("Argument expected for the -m option.")
             mod_name = py_args[idx + 1]
             return {"mode": "module", "target": mod_name, "argv": [mod_name, *py_args[idx + 2 :]]}, extra_env
+        elif tok.startswith("-m") and len(tok) > 2:
+            mod_name = tok[2:]
+            return {"mode": "module", "target": mod_name, "argv": [mod_name, *py_args[idx + 1 :]]}, extra_env
         elif tok == "--":
             idx += 1
             break
+        elif tok.startswith("-") and tok != "-":
+            raise ValueError(
+                f"Unrecognized option '{tok}' before script/module. "
+                "Use '--' before filenames starting with '-' or run 'hera-python --help'."
+            )
         else:
             break
 
@@ -410,10 +454,13 @@ def _jupyter_kernels_dir(system: str, env: Mapping[str, str]) -> Path:
 def _resolve_launcher_argv(python_exe: str, system: str) -> List[str]:
     """Resolves the environment-pinned ``hera-python`` executable, falling back to ``python -m``."""
     exe_dir = Path(python_exe).parent
-    script_name = "hera-python.exe" if system == "Windows" else "hera-python"
-    candidate = exe_dir / script_name
-    if candidate.is_file():
-        return [str(candidate)]
+    if system == "Windows":
+        candidates = [exe_dir / "hera-python.exe", exe_dir / "Scripts" / "hera-python.exe"]
+    else:
+        candidates = [exe_dir / "hera-python"]
+    for candidate in candidates:
+        if candidate.is_file():
+            return [str(candidate)]
     return [python_exe, "-m", "hera_matlab.launcher"]
 
 
@@ -436,9 +483,9 @@ def install_jupyter_kernel(
     Returns:
         Path to the written ``kernel.json`` file.
     """
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", kernel_name):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", kernel_name) or ".." in kernel_name:
         raise ValueError(
-            f"Invalid kernel name '{kernel_name}'. Use only letters, digits, '.', '_', or '-'."
+            f"Invalid kernel name '{kernel_name}'. Must start with a letter/digit and contain only letters, digits, '.', '_', or '-' (no '..')."
         )
 
     eff_system = system or platform.system()
@@ -487,6 +534,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     machine = platform.machine()
 
     if opts["install_kernel"]:
+        if py_args:
+            print(
+                f"Error: '--install-kernel' cannot be combined with script/module arguments ({py_args[0]}).",
+                file=sys.stderr,
+            )
+            return 2
         try:
             kernel_path = install_jupyter_kernel(
                 kernel_name=str(opts["kernel_name"]),
@@ -507,8 +560,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print("      Install it before opening a notebook: pip install ipykernel")
         return 0
 
-    runtime_root = find_runtime_root(system, explicit_root=opts["runtime"])
     try:
+        runtime_root = find_runtime_root(system, explicit_root=opts["runtime"], machine=machine)
         cmd, launch_env = _build_launch_command(
             system,
             machine,
@@ -527,11 +580,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     # On Windows, os.execve detaches from the parent console; use subprocess instead.
     if system == "Windows":
-        proc = subprocess.run(cmd, env=launch_env)
-        return int(proc.returncode)
+        try:
+            proc = subprocess.run(cmd, env=launch_env)
+            return int(proc.returncode)
+        except KeyboardInterrupt:
+            return 130
+        except OSError as exc:
+            print(f"Error: Failed to launch '{cmd[0]}': {exc}", file=sys.stderr)
+            return 1
 
     # On POSIX (macOS / Linux), replace the process in-place to preserve PID and signals (important for Jupyter).
-    os.execve(cmd[0], cmd, launch_env)
+    try:
+        os.execve(cmd[0], cmd, launch_env)
+    except OSError as exc:
+        print(f"Error: Failed to execute '{cmd[0]}': {exc}", file=sys.stderr)
+        return 1
     return 0  # Unreachable after execve
 
 

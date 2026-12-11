@@ -485,7 +485,20 @@ class TestLauncher(unittest.TestCase):
         self.assertEqual(cmd_repl, [str(rt_root / "bin" / "mwpython"), "-mlstartup", "-nojvm"])
         self.assertNotIn(launcher._LAUNCH_SPEC_ENV, env_repl)
 
-        # 5. Missing runtime on macOS raises explicit FileNotFoundError
+        # 5. Attached -c / -m / -W flags and rejection of unknown leading flags on macOS
+        spec_w, env_w = launcher._parse_python_target(["-W", "ignore", "-cprint(1)"])
+        self.assertEqual(spec_w["mode"], "code")
+        self.assertEqual(spec_w["target"], "print(1)")
+        self.assertEqual(env_w["PYTHONWARNINGS"], "ignore")
+
+        spec_m, _ = launcher._parse_python_target(["-mjson.tool"])
+        self.assertEqual(spec_m["mode"], "module")
+        self.assertEqual(spec_m["target"], "json.tool")
+
+        with self.assertRaises(ValueError):
+            launcher._parse_python_target(["--unknown-flag", "script.py"])
+
+        # 6. Missing runtime on macOS raises explicit FileNotFoundError
         with self.assertRaises(FileNotFoundError):
             launcher._build_launch_command(
                 "Darwin",
@@ -536,12 +549,25 @@ class TestLauncher(unittest.TestCase):
             self.assertEqual(ld_parts.count(str(lin_root / "bin" / "glnxa64")), 1)
             self.assertIn("/custom/lib", ld_parts)
 
-            # Mock macOS bin/mwpython normalization
+            # Mock macOS bin/mwpython normalization AND architecture/version validation (must have 25.2 dylib)
             mac_root = Path(td) / "mcr_mac"
-            mac_marker = mac_root / "bin" / "mwpython"
-            mac_marker.parent.mkdir(parents=True)
-            mac_marker.touch()
-            self.assertEqual(launcher.find_runtime_root("Darwin", explicit_root=str(mac_marker)), mac_root)
+            mac_mwpython = mac_root / "bin" / "mwpython"
+            mac_mwpython.parent.mkdir(parents=True)
+            mac_mwpython.touch()
+            # Without R2025b dylib (e.g., wrong MATLAB release or wrong arch), explicit --runtime must fail fast
+            with self.assertRaises(FileNotFoundError):
+                launcher.find_runtime_root("Darwin", explicit_root=str(mac_mwpython), machine="arm64")
+
+            mac_dylib = mac_root / "runtime" / "maca64" / "libmwmclmcrrt.25.2.dylib"
+            mac_dylib.parent.mkdir(parents=True)
+            mac_dylib.touch()
+            self.assertEqual(
+                launcher.find_runtime_root("Darwin", explicit_root=str(mac_mwpython), machine="arm64"),
+                mac_root,
+            )
+            # Architecture mismatch (Intel Python + Apple Silicon Runtime) must not match silently
+            with self.assertRaises(FileNotFoundError):
+                launcher.find_runtime_root("Darwin", explicit_root=str(mac_root), machine="x86_64")
 
             # Mock Windows runtime layout
             win_root = Path(td) / "mcr_win"
@@ -709,15 +735,25 @@ class TestLauncher(unittest.TestCase):
                 ],
             )
 
-            # 3. Reject path-traversal kernel names
-            with self.assertRaises(ValueError):
-                launcher.install_jupyter_kernel(
-                    kernel_name="../escape",
-                    env={"JUPYTER_DATA_DIR": str(jdata)},
-                    python_exe=str(fake_py),
-                )
+            # 3. Windows non-venv Scripts\hera-python.exe resolution
+            win_py_dir = Path(td) / "py_win"
+            (win_py_dir / "Scripts").mkdir(parents=True)
+            win_py = win_py_dir / "python.exe"
+            win_py.touch()
+            win_script = win_py_dir / "Scripts" / "hera-python.exe"
+            win_script.touch()
+            self.assertEqual(launcher._resolve_launcher_argv(str(win_py), "Windows"), [str(win_script)])
 
-            # 4. End-to-end CLI --help and --install-kernel subprocess checks
+            # 4. Reject path-traversal and dot-only kernel names (., .., ../escape)
+            for bad_name in ("../escape", "..", ".", ".hidden"):
+                with self.assertRaises(ValueError, msg=f"Kernel name {bad_name!r} must be rejected"):
+                    launcher.install_jupyter_kernel(
+                        kernel_name=bad_name,
+                        env={"JUPYTER_DATA_DIR": str(jdata)},
+                        python_exe=str(fake_py),
+                    )
+
+            # 5. End-to-end CLI --help, --install-kernel, invalid combos, and invalid --runtime checks
             p_help = subprocess.run([sys.executable, launcher_py, "--help"], capture_output=True, text=True)
             self.assertEqual(p_help.returncode, 0)
             self.assertIn("Usage: hera-python", p_help.stdout)
@@ -732,6 +768,22 @@ class TestLauncher(unittest.TestCase):
             )
             self.assertEqual(p_kern.returncode, 0, msg=p_kern.stderr)
             self.assertTrue((jdata / "kernels" / "hera-cli-test" / "kernel.json").is_file())
+
+            p_bad_combo = subprocess.run(
+                [sys.executable, launcher_py, "--install-kernel", "script.py"],
+                env=env_cli,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_bad_combo.returncode, 2)
+
+            p_bad_rt = subprocess.run(
+                [sys.executable, launcher_py, "--runtime", str(Path(td) / "nonexistent_mcr"), "script.py"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_bad_rt.returncode, 1)
+            self.assertIn("not a valid MATLAB Runtime R2025b", p_bad_rt.stderr)
 
 
 if __name__ == "__main__":
