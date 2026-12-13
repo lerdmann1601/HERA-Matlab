@@ -44,4 +44,4 @@ jobs:
         run: python3 -m unittest discover -s tests/python -v
 
       - name: Validate Python typing stubs
-        run: mypy --ignore-missing-imports deploy/python_assets/__init__.pyi deploy/python_assets/runtime_wrapper.py
+        run: mypy --ignore-missing-imports deploy/python_assets/__init__.pyi deploy/python_assets/runtime_wrapper.py deploy/python_assets/launcher.py deploy/python_assets/install_runtime.py

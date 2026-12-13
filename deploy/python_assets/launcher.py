@@ -35,6 +35,7 @@ import re
 import runpy
 import subprocess
 import sys
+import types
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -45,6 +46,9 @@ _LAUNCH_SPEC_ENV = "_HERA_LAUNCH_SPEC"
 # Target MATLAB Runtime version identifier (R2025b / v25.2)
 _RUNTIME_VERSION_DOT = "25.2"
 _RUNTIME_VERSION_UNDERSCORE = "25_2"
+
+# Platform architecture subdirectories inside a MATLAB Runtime installation
+_KNOWN_ARCH_DIRS = frozenset({"maca64", "maci64", "glnxa64", "win64"})
 
 _USAGE = """\
 Usage: hera-python [launcher-options] [script.py | -m module | -c code] [args...]
@@ -74,7 +78,7 @@ def _is_apple_silicon(system: str, machine: str) -> bool:
     return platform.mac_ver()[-1] == "arm64"
 
 
-def _standard_runtime_roots(system: str) -> List[Path]:
+def _standard_runtime_roots(system: str, env: Optional[Mapping[str, str]] = None) -> List[Path]:
     """Returns standard OS installation root directories for MATLAB Runtime R2025b."""
     if system == "Darwin":
         return [
@@ -87,9 +91,12 @@ def _standard_runtime_roots(system: str) -> List[Path]:
         return [
             Path("/usr/local/MATLAB/MATLAB_Runtime/R2025b"),
             Path("/opt/MATLAB/MATLAB_Runtime/R2025b"),
+            Path("/usr/local/MATLAB/R2025b"),
+            Path("/opt/MATLAB/R2025b"),
         ]
     if system == "Windows":
-        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        env_map = os.environ if env is None else env
+        program_files = env_map.get("ProgramFiles", r"C:\Program Files")
         return [
             Path(program_files) / "MATLAB" / "MATLAB Runtime" / "R2025b",
             Path(program_files) / "MATLAB" / "R2025b",
@@ -119,14 +126,29 @@ def _is_valid_runtime_root(root: Path, system: str, machine: str = "") -> bool:
 
 
 def _normalize_candidate_root(candidate: Path) -> Path:
-    """Normalizes a user-supplied runtime path (e.g., .../bin/mwpython or .../runtime/maca64) to its root."""
+    """
+    Normalizes a user-supplied runtime subpath (e.g., ``.../bin/mwpython``,
+    ``.../runtime/maca64``, or ``.../runtime``) to its MATLAB Runtime root
+    without stripping unrelated parent folders named ``runtime`` or ``bin``.
+    """
     if candidate.name == "mwpython" and candidate.parent.name == "bin":
         return candidate.parent.parent
-    if candidate.parent.name in ("runtime", "bin"):
+    if candidate.name in _KNOWN_ARCH_DIRS and candidate.parent.name in ("runtime", "bin"):
         return candidate.parent.parent
     if candidate.name in ("runtime", "bin"):
         return candidate.parent
     return candidate
+
+
+def _resolve_valid_candidate(raw_path: str, system: str, machine: str = "") -> Optional[Path]:
+    """Checks ``raw_path`` directly first, then its normalized parent root, for valid R2025b markers."""
+    expanded = Path(raw_path).expanduser()
+    if _is_valid_runtime_root(expanded, system, machine):
+        return expanded
+    normalized = _normalize_candidate_root(expanded)
+    if normalized != expanded and _is_valid_runtime_root(normalized, system, machine):
+        return normalized
+    return None
 
 
 def find_runtime_root(
@@ -147,23 +169,23 @@ def find_runtime_root(
         FileNotFoundError: If ``explicit_root`` was provided but is not a valid R2025b root.
     """
     if explicit_root:
-        normalized = _normalize_candidate_root(Path(explicit_root).expanduser())
-        if _is_valid_runtime_root(normalized, system, machine):
-            return normalized
+        resolved = _resolve_valid_candidate(explicit_root, system, machine)
+        if resolved is not None:
+            return resolved
         raise FileNotFoundError(
             f"Provided --runtime path '{explicit_root}' is not a valid MATLAB Runtime R2025b installation "
             f"for {system} ({machine or platform.machine()})."
         )
 
     env_map = os.environ if env is None else env
-    candidates: List[Path] = []
 
     env_root = env_map.get("HERA_MATLAB_RUNTIME", "").strip()
     if env_root:
-        candidates.append(_normalize_candidate_root(Path(env_root).expanduser()))
-    candidates.extend(_standard_runtime_roots(system))
+        resolved_env = _resolve_valid_candidate(env_root, system, machine)
+        if resolved_env is not None:
+            return resolved_env
 
-    for root in candidates:
+    for root in _standard_runtime_roots(system, env=env_map):
         if _is_valid_runtime_root(root, system, machine):
             return root
     return None
@@ -233,10 +255,11 @@ def _parse_python_target(py_args: Sequence[str]) -> Tuple[Dict[str, Any], Dict[s
     """
     Parses Python invocation arguments into a structured dispatch payload for macOS mwpython.
 
-    Translates common leading interpreter flags (``-u``, ``-B``) into equivalent
-    environment variables so they remain effective when executed inside ``mwpython``.
+    Translates common leading interpreter flags (``-u``, ``-B``, ``-O``, ``-s``, ``-P``, ``-W``)
+    into equivalent environment variables so they remain effective when executed inside ``mwpython``.
     """
     extra_env: Dict[str, str] = {}
+    opt_level = 0
     idx = 0
     n = len(py_args)
 
@@ -247,6 +270,16 @@ def _parse_python_target(py_args: Sequence[str]) -> Tuple[Dict[str, Any], Dict[s
             idx += 1
         elif tok == "-B":
             extra_env["PYTHONDONTWRITEBYTECODE"] = "1"
+            idx += 1
+        elif tok == "-s":
+            extra_env["PYTHONNOUSERSITE"] = "1"
+            idx += 1
+        elif tok == "-P":
+            extra_env["PYTHONSAFEPATH"] = "1"
+            idx += 1
+        elif tok.startswith("-O") and set(tok[1:]) == {"O"}:
+            opt_level += len(tok) - 1
+            extra_env["PYTHONOPTIMIZE"] = str(opt_level)
             idx += 1
         elif tok == "-W":
             if idx + 1 >= n:
@@ -280,7 +313,7 @@ def _parse_python_target(py_args: Sequence[str]) -> Tuple[Dict[str, Any], Dict[s
         elif tok.startswith("-") and tok != "-":
             raise ValueError(
                 f"Unrecognized option '{tok}' before script/module. "
-                "Use '--' before filenames starting with '-' or run 'hera-python --help'."
+                f"Pass './{tok}' (or '-- -- {tok}') for filenames starting with '-', or run 'hera-python --help'."
             )
         else:
             break
@@ -289,6 +322,8 @@ def _parse_python_target(py_args: Sequence[str]) -> Tuple[Dict[str, Any], Dict[s
         return {"mode": "repl", "target": None, "argv": []}, extra_env
 
     script_path = py_args[idx]
+    if script_path == "-":
+        return {"mode": "stdin", "target": None, "argv": ["-", *py_args[idx + 1 :]]}, extra_env
     return {"mode": "script", "target": script_path, "argv": [script_path, *py_args[idx + 1 :]]}, extra_env
 
 
@@ -340,7 +375,12 @@ def _build_launch_command(
             out_env.pop("PYTHONHOME", None)
         else:
             prefix_bin = Path(sys_prefix) / "bin"
-            if (prefix_bin / "python3").is_file() or (prefix_bin / "python").is_file():
+            # Mirror mwpython's PYTHONHOME/bin probe order (versioned binaries, python3, python)
+            has_prefix_python = any(
+                (prefix_bin / name).is_file()
+                for name in ("python3", "python", "python3.12", "python3.11", "python3.10", "python3.9")
+            )
+            if has_prefix_python:
                 out_env["PYTHONHOME"] = sys_prefix
                 out_env.pop("VIRTUAL_ENV", None)
 
@@ -349,7 +389,14 @@ def _build_launch_command(
             cmd.extend(["-mlstartup", "-nojvm"])
 
         spec, extra_env = _parse_python_target(py_args)
-        out_env.update(extra_env)
+        for env_key, env_val in extra_env.items():
+            # Preserve pre-existing PYTHONWARNINGS entries (CLI -W applies after env var)
+            if env_key == "PYTHONWARNINGS" and out_env.get("PYTHONWARNINGS"):
+                out_env[env_key] = f"{out_env[env_key]},{env_val}"
+            elif env_key == "PYTHONOPTIMIZE" and out_env.get("PYTHONOPTIMIZE", "").isdigit():
+                out_env[env_key] = str(max(int(out_env[env_key]), int(env_val)))
+            else:
+                out_env[env_key] = env_val
 
         if spec["mode"] == "repl":
             out_env.pop(_LAUNCH_SPEC_ENV, None)
@@ -383,9 +430,50 @@ def _build_launch_command(
     return [python_exe, *py_args], out_env
 
 
+def _configure_sys_path(entry: str) -> None:
+    """
+    Replaces the launcher directory injected by CPython at ``sys.path[0]`` with
+    the target's import root without clobbering ``PYTHONPATH`` / venv
+    ``site-packages`` when ``PYTHONSAFEPATH`` / ``-P`` is active.
+    """
+    launcher_dir = Path(__file__).resolve().parent
+    has_launcher_at_0 = False
+    if sys.path and sys.path[0]:
+        try:
+            has_launcher_at_0 = Path(sys.path[0]).resolve() == launcher_dir
+        except OSError:
+            has_launcher_at_0 = False
+
+    safe_path = bool(getattr(sys.flags, "safe_path", False)) or bool(os.environ.get("PYTHONSAFEPATH"))
+    if safe_path:
+        if has_launcher_at_0:
+            sys.path.pop(0)
+        return
+
+    if has_launcher_at_0:
+        sys.path[0] = entry
+    else:
+        sys.path.insert(0, entry)
+
+
+def _exec_in_main(code_str: str, filename: str) -> None:
+    """Executes Python source inside a clean ``__main__`` module registered in ``sys.modules``."""
+    main_mod = types.ModuleType("__main__")
+    main_mod.__package__ = None
+    main_mod.__spec__ = None
+    prev_main = sys.modules.get("__main__")
+    sys.modules["__main__"] = main_mod
+    try:
+        exec(compile(code_str, filename, "exec"), main_mod.__dict__)
+    finally:
+        if prev_main is not None:
+            sys.modules["__main__"] = prev_main
+
+
 def _dispatch_from_env() -> bool:
     """
-    Executes a target script, module, or inline code snippet inside an active ``mwpython`` session.
+    Executes a target script, module, inline code snippet, or stdin stream inside
+    an active ``mwpython`` session.
 
     Returns:
         True if a launch specification was present and executed, False otherwise.
@@ -402,34 +490,34 @@ def _dispatch_from_env() -> bool:
     if mode == "script":
         raw_target = str(target)
         script_path = Path(raw_target).resolve()
-        if not script_path.is_file():
+        if not script_path.exists():
             print(f"hera-python: can't open file '{raw_target}': No such file or directory", file=sys.stderr)
             sys.exit(2)
+        if script_path.is_dir() and not (script_path / "__main__.py").is_file():
+            print(f"hera-python: can't find '__main__' module in '{raw_target}'", file=sys.stderr)
+            sys.exit(1)
         sys.argv = argv or [raw_target]
-        if sys.path:
-            sys.path[0] = str(script_path.parent)
-        else:
-            sys.path.insert(0, str(script_path.parent))
+        import_root = str(script_path if script_path.is_dir() else script_path.parent)
+        _configure_sys_path(import_root)
         runpy.run_path(raw_target, run_name="__main__")
         return True
 
     if mode == "module":
         sys.argv = argv or [str(target)]
-        if sys.path:
-            sys.path[0] = ""
-        else:
-            sys.path.insert(0, "")
+        _configure_sys_path("")
         runpy.run_module(str(target), run_name="__main__", alter_sys=True)
         return True
 
     if mode == "code":
         sys.argv = argv or ["-c"]
-        if sys.path:
-            sys.path[0] = ""
-        else:
-            sys.path.insert(0, "")
-        exec_globals: Dict[str, Any] = {"__name__": "__main__", "__package__": None}
-        exec(compile(str(target), "<string>", "exec"), exec_globals)
+        _configure_sys_path("")
+        _exec_in_main(str(target), "<string>")
+        return True
+
+    if mode == "stdin":
+        sys.argv = argv or ["-"]
+        _configure_sys_path("")
+        _exec_in_main(sys.stdin.read(), "<stdin>")
         return True
 
     raise ValueError(f"Unsupported HERA launch mode: {mode!r}")
@@ -574,7 +662,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             sys_base_prefix=sys.base_prefix,
             launcher_file=Path(__file__).resolve(),
         )
-    except (FileNotFoundError, ValueError) as exc:
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    except FileNotFoundError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

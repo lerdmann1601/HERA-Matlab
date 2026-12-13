@@ -180,6 +180,10 @@ clc
         
         if use_nojvm
             buildResultFile = fullfile(outputDir, 'buildresult.json');
+            if ~exist(buildResultFile, 'file')
+                % Defensive fallback if an R2025a update emits requiredMCRProducts.txt instead of buildresult.json
+                buildResultFile = fullfile(outputDir, 'requiredMCRProducts.txt');
+            end
             if ismac
                 packagedFiles = {fullfile(outputDir, [appName '.app']), ...
                                  fullfile(outputDir, ['run_' appName '.sh'])};

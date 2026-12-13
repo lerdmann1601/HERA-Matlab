@@ -335,29 +335,51 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
     newline_style = "\r\n" if "\r\n" in init_content else "\n"
     init_norm = init_content.replace("\r\n", "\n")
 
-    if "INJECTED RUNTIME CHECK" in init_norm:
-        # Keep __version__ synchronized on re-runs
-        init_norm = re.sub(
-            r'__version__\s*=\s*["\'][^"\']+["\']',
-            f'__version__ = "{new_version}"',
-            init_norm,
-            count=1,
-        )
-        init_path.write_text(init_norm.replace("\n", newline_style), encoding="utf-8")
-        print(f"  - Runtime check already injected. Synchronized __version__ = '{new_version}'.")
-    else:
-        strict_init_pattern = textwrap.dedent("""\
-            _pir = _PathInitializer()
-            _pir.get_paths_from_os()
-            _pir.update_paths()
-            _pir.import_cppext()
-            _pir.import_matlab_pysdk_runtime()
-            _pir.import_matlab()""")
+    robust_init_block = textwrap.dedent("""\
+        # --- INJECTED RUNTIME CHECK ---
+        _pir = None
+        _initialization_error = None
+        _runtime_bootstrap_attempted = False
 
-        robust_init_block = textwrap.dedent("""\
-            # --- INJECTED RUNTIME CHECK ---
-            _pir = None
-            _initialization_error = None
+
+        def _is_cli_helper_invocation():
+            \"\"\"Returns True when invoked solely as the hera-python launcher or install_runtime CLI.\"\"\"
+            import sys as _sys
+
+            cli_modules = ("hera_matlab.launcher", "hera_matlab.install_runtime")
+            prog = os.path.basename(_sys.argv[0] or "").lower() if _sys.argv else ""
+            if prog in ("hera-python", "hera-python.exe", "hera-python-script.py", "hera-python.py"):
+                return True
+            orig_argv = getattr(_sys, "orig_argv", None) or []
+            idx = 1
+            while idx < len(orig_argv):
+                tok = orig_argv[idx]
+                if tok == "-m" and idx + 1 < len(orig_argv):
+                    return orig_argv[idx + 1] in cli_modules
+                if tok.startswith("-m") and len(tok) > 2:
+                    return tok[2:] in cli_modules
+                if tok in ("-W", "-X"):
+                    idx += 2
+                    continue
+                if tok == "-c" or tok.startswith("-c") or tok == "--" or not tok.startswith("-"):
+                    break
+                idx += 1
+            # Python 3.9 fallback (sys.orig_argv was added in Python 3.10)
+            if not orig_argv and _sys.argv and _sys.argv[0] == "-m" and hasattr(_sys, "_getframe"):
+                frame = _sys._getframe(1)
+                while frame is not None:
+                    if frame.f_code.co_name == "_run_module_as_main":
+                        return frame.f_locals.get("mod_name") in cli_modules
+                    frame = frame.f_back
+            return False
+
+
+        def _ensure_runtime_initialized():
+            \"\"\"Initializes MATLAB Runtime paths and extensions once (deferred for CLI helpers).\"\"\"
+            global _pir, _initialization_error, _runtime_bootstrap_attempted
+            if _runtime_bootstrap_attempted:
+                return
+            _runtime_bootstrap_attempted = True
             try:
                 _pir = _PathInitializer()
                 _pir.get_paths_from_os()
@@ -367,8 +389,43 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
                 _pir.import_matlab()
             except (RuntimeError, ImportError, EnvironmentError) as e:
                 _initialization_error = e
-            # --- INJECTED RUNTIME CHECK END ---
-            """)
+
+
+        if not _is_cli_helper_invocation():
+            _ensure_runtime_initialized()
+        # --- INJECTED RUNTIME CHECK END ---
+        """)
+
+    if "INJECTED RUNTIME CHECK" in init_norm:
+        # Re-run safe: refresh runtime check block and keep __version__ synchronized
+        init_norm = re.sub(
+            r"# --- INJECTED RUNTIME CHECK ---[\s\S]*?# --- INJECTED RUNTIME CHECK END ---\n?",
+            lambda _: robust_init_block,
+            init_norm,
+            count=1,
+        )
+        if "_ensure_runtime_initialized()" not in init_norm.split("def _raise_if_runtime_unavailable():", 1)[-1]:
+            init_norm = init_norm.replace(
+                "def _raise_if_runtime_unavailable():\n",
+                "def _raise_if_runtime_unavailable():\n    _ensure_runtime_initialized()\n",
+                1,
+            )
+        init_norm = re.sub(
+            r'__version__\s*=\s*["\'][^"\']+["\']',
+            f'__version__ = "{new_version}"',
+            init_norm,
+            count=1,
+        )
+        init_path.write_text(init_norm.replace("\n", newline_style), encoding="utf-8")
+        print(f"  - Runtime check updated. Synchronized __version__ = '{new_version}'.")
+    else:
+        strict_init_pattern = textwrap.dedent("""\
+            _pir = _PathInitializer()
+            _pir.get_paths_from_os()
+            _pir.update_paths()
+            _pir.import_cppext()
+            _pir.import_matlab_pysdk_runtime()
+            _pir.import_matlab()""")
 
         init_func_regex = re.compile(
             r'def initialize\(\):\n(?:[ \t]+"""[\s\S]*?"""\n)?[ \t]+return _pir\.initialize_package\(\)'
@@ -428,13 +485,18 @@ def prepare_distribution(target_dir: Optional[str] = None) -> None:
 
 
             def _raise_if_runtime_unavailable():
+                _ensure_runtime_initialized()
                 if _initialization_error is not None or _pir is None:
+                    import sys as _sys
+
                     err = _initialization_error or RuntimeError("MATLAB Runtime path initializer failed.")
                     print("Error: Failed to initialize MATLAB Runtime.")
                     print(f"Details: {{str(err)}}")
                     print("")
                     print("Run the following command to diagnose and fix the issue:")
                     print("    python3 -m hera_matlab.install_runtime")
+                    if _sys.platform == "darwin":
+                        print("On macOS, launch scripts via 'hera-python script.py' (or 'hera-python --install-kernel' for Jupyter).")
                     raise err
 
 

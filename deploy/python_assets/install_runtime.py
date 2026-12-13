@@ -13,7 +13,11 @@ Typical usage example:
 import os
 import platform
 import sys
+from pathlib import Path
 from typing import List
+
+# Platform architecture subdirectories inside a MATLAB Runtime installation
+_KNOWN_ARCH_DIRS = frozenset({"maca64", "maci64", "glnxa64", "win64"})
 
 
 def _standard_runtime_dirs(system: str, arch: str) -> List[str]:
@@ -21,6 +25,7 @@ def _standard_runtime_dirs(system: str, arch: str) -> List[str]:
     if system == "Darwin":
         return [
             f"/Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
+            f"/Applications/MATLAB/MATLAB_Runtime/v252/runtime/{arch}",
             f"/Applications/MATLAB_R2025b.app/runtime/{arch}",
             f"/usr/local/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
         ]
@@ -28,6 +33,8 @@ def _standard_runtime_dirs(system: str, arch: str) -> List[str]:
         return [
             f"/usr/local/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
             f"/opt/MATLAB/MATLAB_Runtime/R2025b/runtime/{arch}",
+            f"/usr/local/MATLAB/R2025b/runtime/{arch}",
+            f"/opt/MATLAB/R2025b/runtime/{arch}",
         ]
     if system == "Windows":
         program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
@@ -38,12 +45,47 @@ def _standard_runtime_dirs(system: str, arch: str) -> List[str]:
     return []
 
 
+def _resolve_override_runtime_dirs(env_root: str, arch: str) -> List[str]:
+    """
+    Expands ``HERA_MATLAB_RUNTIME`` into candidate ``runtime/<arch>`` directories.
+
+    Accepts a runtime root (e.g., ``/opt/runtime/R2025b``), a ``runtime/<arch>``
+    directory, ``bin/mwpython``, or ``bin`` / ``runtime`` subpaths without
+    stripping unrelated parent folders named ``runtime`` or ``bin``.
+    """
+    raw = env_root.strip()
+    if not raw:
+        return []
+    candidate = Path(raw).expanduser()
+    dirs: List[str] = []
+
+    def _add(path_obj: Path) -> None:
+        s = str(path_obj)
+        if s not in dirs:
+            dirs.append(s)
+
+    # Check direct runtime/<arch> or direct library directory first
+    _add(candidate / "runtime" / arch)
+    _add(candidate)
+
+    # Normalize known MATLAB Runtime subpaths back to the root
+    if candidate.name == "mwpython" and candidate.parent.name == "bin":
+        _add(candidate.parent.parent / "runtime" / arch)
+    elif candidate.name in _KNOWN_ARCH_DIRS and candidate.parent.name in ("runtime", "bin"):
+        _add(candidate.parent.parent / "runtime" / arch)
+    elif candidate.name in ("runtime", "bin"):
+        _add(candidate.parent / "runtime" / arch)
+
+    return dirs
+
+
 def check_runtime() -> None:
     """
     Checks if the correct MATLAB Runtime (R2025b / v25.2) is installed and accessible.
 
-    Scans both the OS dynamic library search path and standard installation locations
-    (critical on macOS where SIP strips DYLD_LIBRARY_PATH under standard python3).
+    Scans the OS dynamic library search path, ``HERA_MATLAB_RUNTIME``, and standard
+    installation locations (critical on macOS where SIP strips ``DYLD_LIBRARY_PATH``
+    under standard ``python3``).
     """
     # -------------------------------------------------------------------------
     # 1. Platform Detection
@@ -115,16 +157,22 @@ def check_runtime() -> None:
     else:
         file_to_find = f"{lib_prefix}mclmcrrt.{runtime_version_dot}.{ext}"
 
-    # Scan environment path first, then standard installation directories
+    # Scan OS dynamic library path, HERA_MATLAB_RUNTIME override, then standard locations
     search_dirs: List[str] = []
     path_val = os.environ.get(path_var, "")
     if path_val:
         search_dirs.extend([p for p in path_val.split(os.pathsep) if p])
     env_dir_count = len(search_dirs)
+
+    override_dirs = _resolve_override_runtime_dirs(os.environ.get("HERA_MATLAB_RUNTIME", ""), arch)
+    search_dirs.extend(override_dirs)
+    override_end = len(search_dirs)
+
     search_dirs.extend(_standard_runtime_dirs(system, arch))
 
     found = False
     found_via_env = False
+    found_via_override = False
     found_path = ""
 
     for idx, path_elem in enumerate(search_dirs):
@@ -132,6 +180,7 @@ def check_runtime() -> None:
         if os.path.isfile(potential_path):
             found = True
             found_via_env = idx < env_dir_count
+            found_via_override = env_dir_count <= idx < override_end
             found_path = potential_path
             break
 
@@ -142,14 +191,30 @@ def check_runtime() -> None:
         print("MATLAB Runtime R2025b found.")
         print(f"Platform: {system} ({arch})")
         print(f"Location: {found_path}")
+        source_label = "HERA_MATLAB_RUNTIME" if found_via_override else f"standard {system} path"
         if not found_via_env and system == "Darwin":
             print("")
-            print(f"Note: Found in standard macOS path (not in '{path_var}', which SIP may strip).")
+            print(f"Note: Found via {source_label} (not in '{path_var}', which SIP may strip).")
             print("      Run scripts via 'hera-python script.py' (auto-wraps mwpython; no manual JRE required on Apple Silicon).")
             print("      For Jupyter / VS Code Notebooks, run 'hera-python --install-kernel' once.")
         elif not found_via_env and system == "Linux":
+            lib_dir = os.path.dirname(found_path)
+            parent_dir = os.path.dirname(lib_dir)
             print("")
-            print(f"Note: Found in standard Linux path; launch scripts via 'hera-python script.py'")
+            print(f"Note: Found via {source_label}; launch scripts via 'hera-python script.py'")
+            if os.path.basename(lib_dir) == arch and os.path.basename(parent_dir) == "runtime":
+                runtime_root = os.path.dirname(parent_dir)
+                print(
+                    f"      or ensure '{path_var}' includes: "
+                    f"{os.path.join(runtime_root, 'runtime', arch)}:"
+                    f"{os.path.join(runtime_root, 'bin', arch)}:"
+                    f"{os.path.join(runtime_root, 'sys', 'os', arch)}"
+                )
+            else:
+                print(f"      or ensure '{path_var}' includes: {lib_dir}")
+        elif not found_via_env and system == "Windows":
+            print("")
+            print(f"Note: Found via {source_label}; launch scripts via 'hera-python script.py'")
             print(f"      or ensure '{path_var}' includes: {os.path.dirname(found_path)}")
 
         if system == "Darwin" and arch == "maca64":
@@ -159,7 +224,7 @@ def check_runtime() -> None:
             print("  'hera-python' automatically passes '-mlstartup -nojvm' to mwpython so no manual JRE is required.")
             print("  (If calling 'mwpython' directly, use 'mwpython -mlstartup -nojvm script.py' or install Amazon Corretto 11.)")
     else:
-        print(f"Error: MATLAB Runtime R2025b not found on '{path_var}' or in standard installation paths.")
+        print(f"Error: MATLAB Runtime R2025b not found on '{path_var}', 'HERA_MATLAB_RUNTIME', or in standard installation paths.")
         print(f"Platform: {system} ({arch})")
         print("")
         print("Please install MATLAB Runtime R2025b (v25.2; latest update / Update 7 recommended):")

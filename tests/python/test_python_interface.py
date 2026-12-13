@@ -240,6 +240,166 @@ class TestPreparePyPI(unittest.TestCase):
                 self.assertEqual(p_top.returncode, 0, msg=p_top.stdout + p_top.stderr)
                 compile((dist / "setup.py").read_text(encoding="utf-8"), "setup.py", "exec")
 
+    def test_patched_init_defers_bootstrap_for_cli_helpers(self):
+        """
+        Verifies that the patched hera_matlab/__init__.py skips eager _PathInitializer()
+        execution when invoked via the 'hera-python' console script or 'python -m
+        hera_matlab.launcher' / 'hera_matlab.install_runtime', while preserving eager
+        initialization for normal user scripts (including scripts that receive
+        '-m hera_matlab.launcher' as downstream script arguments).
+        """
+        with tempfile.TemporaryDirectory() as td:
+            import json
+            dist = Path(td) / "hera_matlab_dist"
+            pkg = dist / "hera_matlab"
+            pkg.mkdir(parents=True)
+
+            (dist / "setup.py").write_text(
+                "from setuptools import setup\nsetup_dict = {'name': 'hera_matlab-R2025b', 'version': '25.2', 'package_data': {'hera_matlab': ['hera_matlab.ctf']}}\nsetup(**setup_dict)\n",
+                encoding="utf-8",
+            )
+            # Mock MathWorks __init__.py whose _PathInitializer emits a Python 3.13+ style warning and records calls
+            (pkg / "__init__.py").write_text(
+                textwrap.dedent("""\
+                import atexit, os, warnings
+                _BOOTSTRAPS = []
+                class _PathInitializer:
+                    instances_of_this_package = []
+                    def __init__(self):
+                        _BOOTSTRAPS.append("init")
+                        warnings.warn("Python versions 3.9, 3.10, 3.11, and 3.12 are supported", UserWarning)
+                    def get_paths_from_os(self):
+                        raise RuntimeError("mock missing runtime")
+                    def update_paths(self): pass
+                    def import_cppext(self): pass
+                    def import_matlab_pysdk_runtime(self): pass
+                    def import_matlab(self): pass
+                _pir = _PathInitializer()
+                _pir.get_paths_from_os()
+                _pir.update_paths()
+                _pir.import_cppext()
+                _pir.import_matlab_pysdk_runtime()
+                _pir.import_matlab()
+
+                def initialize():
+                    return _pir.initialize_package()
+
+                def initialize_runtime(option_list):
+                    _pir.initialize_runtime(option_list)
+
+                def terminate_runtime():
+                    _pir.terminate_runtime();
+
+                @atexit.register
+                def __exit_packages():
+                    for package in _pir.instances_of_this_package:
+                        if package() is not None:
+                            package().terminate()
+                """),
+                encoding="utf-8",
+            )
+
+            env = os.environ.copy()
+            env["GITHUB_REF_NAME"] = "v1.5.0"
+            env.pop("GITHUB_ACTIONS", None)
+            prep = subprocess.run(
+                [sys.executable, str(REPO_ROOT / ".github" / "scripts" / "prepare_pypi.py"), str(dist)],
+                cwd=td,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(prep.returncode, 0, msg=prep.stdout + prep.stderr)
+
+            run_env = os.environ.copy()
+            run_env["PYTHONPATH"] = str(dist)
+
+            # 1. '-m hera_matlab.launcher --help' under '-W error' must not trigger eager _PathInitializer warning
+            p_mod = subprocess.run(
+                [sys.executable, "-W", "error", "-m", "hera_matlab.launcher", "--help"],
+                env=run_env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_mod.returncode, 0, msg=p_mod.stderr)
+            self.assertIn("Usage: hera-python", p_mod.stdout)
+
+            # 2. Console script 'hera-python' must defer bootstrap until initialize() is explicitly called
+            fake_console = Path(td) / "hera-python"
+            fake_console.write_text(
+                textwrap.dedent("""\
+                import json, hera_matlab
+                before = len(hera_matlab._BOOTSTRAPS)
+                raised = False
+                try:
+                    hera_matlab.initialize()
+                except RuntimeError:
+                    raised = True
+                print(json.dumps({"before": before, "after": len(hera_matlab._BOOTSTRAPS), "raised": raised}))
+                """),
+                encoding="utf-8",
+            )
+            p_cli = subprocess.run(
+                [sys.executable, str(fake_console)],
+                env=run_env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_cli.returncode, 0, msg=p_cli.stderr)
+            payload_cli = json.loads(p_cli.stdout.strip().splitlines()[-1])
+            self.assertEqual(payload_cli["before"], 0)
+            self.assertEqual(payload_cli["after"], 1)
+            self.assertTrue(payload_cli["raised"])
+
+            # 3. Regular user script that passes '-m hera_matlab.launcher' as a script arg MUST still bootstrap eagerly
+            user_script = Path(td) / "user_app.py"
+            user_script.write_text(
+                "import hera_matlab; print(len(hera_matlab._BOOTSTRAPS))\n",
+                encoding="utf-8",
+            )
+            p_user = subprocess.run(
+                [sys.executable, str(user_script), "-m", "hera_matlab.launcher"],
+                env=run_env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_user.returncode, 0, msg=p_user.stderr)
+            self.assertEqual(p_user.stdout.strip(), "1")
+
+            # 4. Re-running prepare_pypi.py upgrades a legacy patched __init__.py cleanly
+            legacy_init = textwrap.dedent("""\
+            import atexit, os, warnings
+            class _PathInitializer:
+                instances_of_this_package = []
+            # --- INJECTED RUNTIME CHECK ---
+            _pir = None
+            _initialization_error = None
+            try:
+                _pir = _PathInitializer()
+            except (RuntimeError, ImportError, EnvironmentError) as e:
+                _initialization_error = e
+            # --- INJECTED RUNTIME CHECK END ---
+            __version__ = "1.4.11"
+            def _raise_if_runtime_unavailable():
+                if _initialization_error is not None or _pir is None:
+                    raise RuntimeError("missing")
+            """)
+            (pkg / "__init__.py").write_text(legacy_init, encoding="utf-8")
+            env["GITHUB_REF_NAME"] = "v1.5.1"
+            prep_up = subprocess.run(
+                [sys.executable, str(REPO_ROOT / ".github" / "scripts" / "prepare_pypi.py"), str(dist)],
+                cwd=td,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(prep_up.returncode, 0, msg=prep_up.stdout + prep_up.stderr)
+            upgraded_txt = (pkg / "__init__.py").read_text(encoding="utf-8")
+            self.assertIn("_is_cli_helper_invocation", upgraded_txt)
+            self.assertIn("_ensure_runtime_initialized()", upgraded_txt)
+            self.assertIn('__version__ = "1.5.1"', upgraded_txt)
+            compile(upgraded_txt, "__init__.py", "exec")
+
 
 class TestSimulationUtils(unittest.TestCase):
     def test_suppress_stdout_stderr_preserves_exceptions(self):
@@ -449,18 +609,19 @@ class TestLauncher(unittest.TestCase):
         self.assertEqual(cmd_jvm, [str(rt_root / "bin" / "mwpython"), str(launcher_file)])
 
         # 3. Intel macOS (x86_64) does NOT force -mlstartup -nojvm and sets PYTHONHOME for non-venv Python
+        #    (also verifying versioned bin/python3.12 detection when bin/python3 symlink is absent)
         with tempfile.TemporaryDirectory() as td:
             sys_prefix = Path(td) / "py312"
             (sys_prefix / "bin").mkdir(parents=True)
-            (sys_prefix / "bin" / "python3").touch()
+            (sys_prefix / "bin" / "python3.12").touch()
             cmd_intel, env_intel = launcher._build_launch_command(
                 "Darwin",
                 "x86_64",
-                ["script.py"],
+                ["-W", "ignore", "-OO", "-s", "-P", "script.py"],
                 runtime_root=rt_root,
                 with_jvm=False,
-                env={"VIRTUAL_ENV": "/stale/venv"},
-                python_exe=str(sys_prefix / "bin" / "python3"),
+                env={"VIRTUAL_ENV": "/stale/venv", "PYTHONWARNINGS": "default", "PYTHONOPTIMIZE": "1"},
+                python_exe=str(sys_prefix / "bin" / "python3.12"),
                 sys_prefix=str(sys_prefix),
                 sys_base_prefix=str(sys_prefix),
                 launcher_file=launcher_file,
@@ -468,6 +629,10 @@ class TestLauncher(unittest.TestCase):
             self.assertEqual(cmd_intel, [str(rt_root / "bin" / "mwpython"), str(launcher_file)])
             self.assertEqual(env_intel["PYTHONHOME"], str(sys_prefix))
             self.assertNotIn("VIRTUAL_ENV", env_intel)
+            self.assertEqual(env_intel["PYTHONWARNINGS"], "default,ignore")
+            self.assertEqual(env_intel["PYTHONOPTIMIZE"], "2")
+            self.assertEqual(env_intel["PYTHONNOUSERSITE"], "1")
+            self.assertEqual(env_intel["PYTHONSAFEPATH"], "1")
 
         # 4. Empty args launch native interactive REPL directly without dispatch env
         cmd_repl, env_repl = launcher._build_launch_command(
@@ -485,7 +650,7 @@ class TestLauncher(unittest.TestCase):
         self.assertEqual(cmd_repl, [str(rt_root / "bin" / "mwpython"), "-mlstartup", "-nojvm"])
         self.assertNotIn(launcher._LAUNCH_SPEC_ENV, env_repl)
 
-        # 5. Attached -c / -m / -W flags and rejection of unknown leading flags on macOS
+        # 5. Attached -c / -m / -W flags, stdin '-', '--' filenames, and unknown-flag rejection
         spec_w, env_w = launcher._parse_python_target(["-W", "ignore", "-cprint(1)"])
         self.assertEqual(spec_w["mode"], "code")
         self.assertEqual(spec_w["target"], "print(1)")
@@ -495,7 +660,18 @@ class TestLauncher(unittest.TestCase):
         self.assertEqual(spec_m["mode"], "module")
         self.assertEqual(spec_m["target"], "json.tool")
 
-        with self.assertRaises(ValueError):
+        spec_stdin, _ = launcher._parse_python_target(["-", "--arg"])
+        self.assertEqual(spec_stdin["mode"], "stdin")
+        self.assertEqual(spec_stdin["argv"], ["-", "--arg"])
+
+        # '-- -- -weird.py' passes '--' through launcher parsing so '-weird.py' is dispatched as a script
+        _, after_launcher = launcher._parse_launcher_args(["--", "--", "-weird.py", "--flag"])
+        spec_dash, _ = launcher._parse_python_target(after_launcher)
+        self.assertEqual(spec_dash["mode"], "script")
+        self.assertEqual(spec_dash["target"], "-weird.py")
+        self.assertEqual(spec_dash["argv"], ["-weird.py", "--flag"])
+
+        with self.assertRaisesRegex(ValueError, r"\./--unknown-flag"):
             launcher._parse_python_target(["--unknown-flag", "script.py"])
 
         # 6. Missing runtime on macOS raises explicit FileNotFoundError
@@ -569,11 +745,36 @@ class TestLauncher(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 launcher.find_runtime_root("Darwin", explicit_root=str(mac_root), machine="x86_64")
 
-            # Mock Windows runtime layout
-            win_root = Path(td) / "mcr_win"
+            # Valid runtime roots nested inside parent folders named 'runtime' or 'bin' must NOT be stripped
+            nested_rt_root = Path(td) / "runtime" / "R2025b"
+            (nested_rt_root / "bin" / "mwpython").parent.mkdir(parents=True)
+            (nested_rt_root / "bin" / "mwpython").touch()
+            (nested_rt_root / "runtime" / "maca64" / "libmwmclmcrrt.25.2.dylib").parent.mkdir(parents=True)
+            (nested_rt_root / "runtime" / "maca64" / "libmwmclmcrrt.25.2.dylib").touch()
+            self.assertEqual(
+                launcher.find_runtime_root("Darwin", explicit_root=str(nested_rt_root), machine="arm64"),
+                nested_rt_root,
+            )
+            self.assertEqual(
+                launcher.find_runtime_root("Darwin", env={"HERA_MATLAB_RUNTIME": str(nested_rt_root)}, machine="arm64"),
+                nested_rt_root,
+            )
+
+            nested_bin_root = Path(td) / "bin" / "R2025b"
+            (nested_bin_root / "runtime" / "glnxa64" / "libmwmclmcrrt.so.25.2").parent.mkdir(parents=True)
+            (nested_bin_root / "runtime" / "glnxa64" / "libmwmclmcrrt.so.25.2").touch()
+            self.assertEqual(
+                launcher.find_runtime_root("Linux", explicit_root=str(nested_bin_root)),
+                nested_bin_root,
+            )
+
+            # Mock Windows runtime layout (also verifying ProgramFiles comes from the supplied env dict)
+            win_pf = Path(td) / "CustomProgramFiles"
+            win_root = win_pf / "MATLAB" / "MATLAB Runtime" / "R2025b"
             win_marker = win_root / "runtime" / "win64" / "mclmcrrt25_2.dll"
             win_marker.parent.mkdir(parents=True)
             win_marker.touch()
+            self.assertEqual(launcher.find_runtime_root("Windows", env={"ProgramFiles": str(win_pf)}), win_root)
             found_win = launcher.find_runtime_root("Windows", explicit_root=str(win_root))
             self.assertEqual(found_win, win_root)
 
@@ -653,18 +854,65 @@ class TestLauncher(unittest.TestCase):
             self.assertEqual(out_mod["name"], "__main__")
             self.assertEqual(out_mod["argv"], ["-f", "/tmp/conn.json"])
 
-            # 3. Inline code dispatch: verify special shell characters (' " ; $) survive intact
+            # 3. Inline code dispatch: special shell characters (' " ; $) survive and sys.modules['__main__'] is isolated
             env_code = os.environ.copy()
             env_code[launcher._LAUNCH_SPEC_ENV] = json.dumps({
                 "mode": "code",
-                "target": "import sys; s = \"a'b$c\"; print(s, sys.argv)",
+                "target": "import sys; s = \"a'b$c\"; x = 42; print(s, sys.argv, getattr(sys.modules['__main__'], 'x', None))",
                 "argv": ["-c", "extra_arg"],
             })
             p_code = subprocess.run([sys.executable, launcher_py], env=env_code, capture_output=True, text=True)
             self.assertEqual(p_code.returncode, 0, msg=p_code.stderr)
-            self.assertEqual(p_code.stdout.strip(), "a'b$c ['-c', 'extra_arg']")
+            self.assertEqual(p_code.stdout.strip(), "a'b$c ['-c', 'extra_arg'] 42")
 
-            # 4. Missing script exits cleanly with code 2
+            # 4. Stdin dispatch ('hera-python -'): executes code piped on stdin and preserves sys.argv
+            env_stdin = os.environ.copy()
+            env_stdin[launcher._LAUNCH_SPEC_ENV] = json.dumps({
+                "mode": "stdin",
+                "target": None,
+                "argv": ["-", "from_stdin"],
+            })
+            p_stdin = subprocess.run(
+                [sys.executable, launcher_py],
+                input="import sys; print('STDIN_OK', sys.argv)\n",
+                env=env_stdin,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_stdin.returncode, 0, msg=p_stdin.stderr)
+            self.assertEqual(p_stdin.stdout.strip(), "STDIN_OK ['-', 'from_stdin']")
+
+            # 5. PYTHONSAFEPATH=1 must preserve PYTHONPATH (e.g. mwpython venv site-packages) at sys.path[0]
+            venv_sp = str(Path(td) / "fake_venv_site_packages")
+            Path(venv_sp).mkdir()
+            env_safe = os.environ.copy()
+            env_safe["PYTHONSAFEPATH"] = "1"
+            env_safe["PYTHONPATH"] = venv_sp
+            env_safe[launcher._LAUNCH_SPEC_ENV] = json.dumps({
+                "mode": "script",
+                "target": str(script_path),
+                "argv": [str(script_path)],
+            })
+            p_safe = subprocess.run([sys.executable, launcher_py], env=env_safe, capture_output=True, text=True)
+            self.assertEqual(p_safe.returncode, 0, msg=p_safe.stderr)
+            out_safe = json.loads(p_safe.stdout.strip())
+            self.assertEqual(Path(out_safe["path0"]).resolve(), Path(venv_sp).resolve())
+
+            # 6. Directory containing __main__.py executes cleanly in script mode
+            pkg_dir = Path(td) / "runnable_dir"
+            pkg_dir.mkdir()
+            (pkg_dir / "__main__.py").write_text("print('DIR_MAIN_OK')\n", encoding="utf-8")
+            env_dir = os.environ.copy()
+            env_dir[launcher._LAUNCH_SPEC_ENV] = json.dumps({
+                "mode": "script",
+                "target": str(pkg_dir),
+                "argv": [str(pkg_dir)],
+            })
+            p_dir = subprocess.run([sys.executable, launcher_py], env=env_dir, capture_output=True, text=True)
+            self.assertEqual(p_dir.returncode, 0, msg=p_dir.stderr)
+            self.assertEqual(p_dir.stdout.strip(), "DIR_MAIN_OK")
+
+            # 7. Missing script exits cleanly with code 2
             env_miss = os.environ.copy()
             env_miss[launcher._LAUNCH_SPEC_ENV] = json.dumps({
                 "mode": "script",
@@ -784,6 +1032,92 @@ class TestLauncher(unittest.TestCase):
             )
             self.assertEqual(p_bad_rt.returncode, 1)
             self.assertIn("not a valid MATLAB Runtime R2025b", p_bad_rt.stderr)
+
+            # On macOS, unrecognized leading Python flags exit with CLI usage code 2
+            if sys.platform == "darwin":
+                fake_mac = Path(td) / "valid_mac_mcr"
+                (fake_mac / "bin" / "mwpython").parent.mkdir(parents=True)
+                (fake_mac / "bin" / "mwpython").touch()
+                arch = "maca64" if launcher._is_apple_silicon("Darwin", "") else "maci64"
+                (fake_mac / "runtime" / arch / "libmwmclmcrrt.25.2.dylib").parent.mkdir(parents=True)
+                (fake_mac / "runtime" / arch / "libmwmclmcrrt.25.2.dylib").touch()
+                p_bad_flag = subprocess.run(
+                    [sys.executable, launcher_py, "--runtime", str(fake_mac), "--unknown-flag", "script.py"],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(p_bad_flag.returncode, 2)
+                self.assertIn("Unrecognized option", p_bad_flag.stderr)
+
+
+class TestInstallRuntime(unittest.TestCase):
+    """Unit and subprocess tests for the MATLAB Runtime health checker (install_runtime.py)."""
+
+    def test_install_runtime_override_and_standard_paths(self):
+        """
+        Verifies install_runtime.py parity with launcher.py:
+        - Supports HERA_MATLAB_RUNTIME (including nested .../runtime/R2025b roots and subpaths).
+        - Includes v252 on macOS and full MATLAB R2025b roots on Linux.
+        - Succeeds end-to-end when the runtime is only reachable via HERA_MATLAB_RUNTIME.
+        """
+        import platform
+        import install_runtime
+
+        self.assertIn(
+            "/Applications/MATLAB/MATLAB_Runtime/v252/runtime/maca64",
+            install_runtime._standard_runtime_dirs("Darwin", "maca64"),
+        )
+        self.assertIn(
+            "/usr/local/MATLAB/R2025b/runtime/glnxa64",
+            install_runtime._standard_runtime_dirs("Linux", "glnxa64"),
+        )
+
+        # Unrelated parent folder named 'runtime' must not be stripped
+        nested_dirs = install_runtime._resolve_override_runtime_dirs("/opt/runtime/R2025b", "maca64")
+        self.assertEqual(nested_dirs[0], "/opt/runtime/R2025b/runtime/maca64")
+
+        # Known subpaths (bin/mwpython, runtime/glnxa64) normalize back to runtime/<arch>
+        mw_dirs = install_runtime._resolve_override_runtime_dirs("/opt/mcr/R2025b/bin/mwpython", "maca64")
+        self.assertIn("/opt/mcr/R2025b/runtime/maca64", mw_dirs)
+        sub_dirs = install_runtime._resolve_override_runtime_dirs("/opt/mcr/R2025b/runtime/glnxa64", "glnxa64")
+        self.assertIn("/opt/mcr/R2025b/runtime/glnxa64", sub_dirs)
+
+        # End-to-end subprocess check using HERA_MATLAB_RUNTIME for the current host platform
+        system = platform.system()
+        machine = platform.machine().lower()
+        if system == "Darwin":
+            arch = "maca64" if (machine == "arm64" or platform.mac_ver()[-1] == "arm64") else "maci64"
+            marker_rel = Path("runtime") / arch / "libmwmclmcrrt.25.2.dylib"
+            path_var = "DYLD_LIBRARY_PATH"
+        elif system == "Linux" and machine not in ("arm64", "aarch64"):
+            marker_rel = Path("runtime") / "glnxa64" / "libmwmclmcrrt.so.25.2"
+            path_var = "LD_LIBRARY_PATH"
+        elif system == "Windows" and machine not in ("arm64", "aarch64"):
+            marker_rel = Path("runtime") / "win64" / "mclmcrrt25_2.dll"
+            path_var = "PATH"
+        else:
+            return
+
+        with tempfile.TemporaryDirectory() as td:
+            mock_root = Path(td) / "runtime" / "R2025b"
+            marker = mock_root / marker_rel
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+
+            env = os.environ.copy()
+            if path_var != "PATH":
+                env.pop(path_var, None)
+            env["HERA_MATLAB_RUNTIME"] = str(mock_root)
+
+            proc = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "deploy" / "python_assets" / "install_runtime.py")],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            self.assertIn("MATLAB Runtime R2025b found.", proc.stdout)
+            self.assertIn(str(marker), proc.stdout)
 
 
 if __name__ == "__main__":

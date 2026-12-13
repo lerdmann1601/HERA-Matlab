@@ -292,10 +292,10 @@ comprising **61 test cases** organized into four suites:
     data handling, quiet report/output integrity, and subject-ID alignment
     validation are working correctly.
 
-In addition, the repository includes **14 Python unit tests**
+In addition, the repository includes **16 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
-the cross-platform `hera-python` launcher & Jupyter kernel installer, PyPI
-packaging, and simulation utilities.
+the cross-platform `hera-python` launcher & Jupyter kernel installer, runtime
+health checking, PyPI packaging, and simulation utilities.
 
 ### Running Tests
 
