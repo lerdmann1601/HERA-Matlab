@@ -5,7 +5,7 @@
 > as a secret (`MLM_LICENSE_TOKEN`) in the repository settings.
 > I sadly cannot provide a license for this repository.
 > Student licenses may not support this feature.
-> *(Note: The lightweight Python unit-test and typing workflow `.github/workflows/python_tests.yml` runs automatically on pushes/PRs without requiring any MATLAB license.)*
+> *(Note: The lightweight Python unit-test and typing workflow `.github/workflows/python_tests.yml` can be run manually via `workflow_dispatch` without requiring any MATLAB license.)*
 
 To enable GitHub Actions for building and testing MATLAB artifacts, you need to provide a valid
 MATLAB license token:

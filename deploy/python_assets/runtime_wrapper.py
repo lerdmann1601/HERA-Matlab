@@ -72,7 +72,8 @@ def _extract_output_dir_from_config_file(config_path: str) -> Optional[Path]:
         if not isinstance(payload, dict):
             return None
         # Batch configs nest settings under "userInput"; convergence configs allow top-level keys
-        section = payload.get("userInput") if isinstance(payload.get("userInput"), dict) else payload
+        user_input = payload.get("userInput")
+        section = user_input if isinstance(user_input, dict) else payload
         out_dir = section.get("output_dir")
         if isinstance(out_dir, str) and out_dir.strip():
             return Path(out_dir).expanduser()
