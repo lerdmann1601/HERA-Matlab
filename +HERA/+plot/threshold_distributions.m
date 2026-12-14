@@ -9,8 +9,9 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
 %   This function creates two figures to visualize the distribution of effect sizes and thresholds:
 %   1. Bootstrap Threshold Distribution: Histograms of the bootstrapped medians for both Cliff's Delta and Rel Diff.
 %      Shows the calculated threshold (CI bound).
-%   2. Raw Effect Size Distribution: Histograms of the raw pairwise effect sizes.
-%      Overlays Kernel Density Estimate (KDE).
+%   2. Raw Effect Size Distribution: Histograms of the raw pairwise effect magnitudes
+%      (|Cliff's Delta| in [0, 1] and Relative Difference in [0, 2]), invariant to dataset
+%      column order, with boundary-respecting Kernel Density Estimates (KDE).
 %   
 %   Both plots are saved to the 'Threshold_Analysis' subdirectory within graphics_dir.
 %
@@ -75,16 +76,20 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     for metric_idx = 1:num_metrics
         ax = nexttile;
         bootstat_d = all_bootstat_d{metric_idx};
-        data = abs(bootstat_d);
+        data_clean = abs(bootstat_d(isfinite(bootstat_d)));
+        unique_data = unique(data_clean);
         
-        hold on;
+        hold(ax, 'on');
         % --- Step 1: Data Categorization & Initial Plotting (Cliff's Delta) ---
-        if isempty(data) || isscalar(unique(data))
+        if isempty(unique_data)
+            % No finite bootstrap samples available; render an empty bounded axes safely.
+            xlim(ax, [0, 1]);
+            xticks(ax, [0, 0.5, 1]);
+        elseif isscalar(unique_data)
             % Case 1: Constant or effectively single-value data
-            bin_center = unique(data);
-            if isempty(bin_center), bin_center = 0; end
+            bin_center = unique_data;
             bin_width = 0.02; 
-            histogram(data, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
+            histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.delta_face, 'EdgeColor', styles.colors.bar_edge);
             
             % --- Step 2: Axis Scaling (Constant Data) ---
@@ -96,12 +101,15 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
                 final_xlim_min = bin_center - bin_width*2;
                 final_xlim_max = bin_center + bin_width*2;
             end
-            xlim([final_xlim_min, final_xlim_max]);
-            xticks(sort([bin_center, bin_center - bin_width*2, bin_center + bin_width*2]));
+            xlim(ax, [final_xlim_min, final_xlim_max]);
+            xticks(ax, sort([bin_center, bin_center - bin_width*2, bin_center + bin_width*2]));
         else
             % Case 2: Standard Distribution
             % Dynamically determine "nice" bin edges and tick marks for the histogram.
-            points_of_interest = [data(:); d_thresh(metric_idx)]; 
+            points_of_interest = data_clean(:);
+            if isfinite(d_thresh(metric_idx))
+                points_of_interest(end+1) = d_thresh(metric_idx);
+            end
             min_val = min(points_of_interest, [], 'all', 'omitnan');
             max_val = max(points_of_interest, [], 'all', 'omitnan');
             data_range = max_val - min_val;
@@ -120,7 +128,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
                 nice_max = ceil(max_val / nice_step) * nice_step;
                 ticks = nice_min:nice_step:nice_max;
             else
-                ticks = unique(data);
+                ticks = unique_data;
                 nice_step = 0.1 * abs(ticks(1)) + 0.01;
             end
             if isempty(ticks) || numel(ticks) < 2, ticks = linspace(min_val, max_val, 3); nice_step = ticks(2)-ticks(1); end
@@ -128,7 +136,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             % --- Step 2: Binning and Scaling (Standard Data) ---
             bin_edges = (ticks(1) - nice_step/2):nice_step:(ticks(end) + nice_step/2);
             
-            histogram(data, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.delta_face, 'EdgeColor', styles.colors.bar_edge);
+            histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.delta_face, 'EdgeColor', styles.colors.bar_edge);
             
             % Final safety guard: Ensure valid numeric limits.
             final_xlim_min = bin_edges(1);
@@ -136,41 +144,47 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             if final_xlim_min >= final_xlim_max
                 final_xlim_max = final_xlim_min + 0.1;
             end
-            xlim([final_xlim_min, final_xlim_max]);
-            xticks(ticks);
+            xlim(ax, [final_xlim_min, final_xlim_max]);
+            xticks(ax, ticks);
         end    
         % Set final axes properties and add threshold indicator.
-        ylim([0 1]);
-        set(gca, 'YTick', 0:0.1:1);
+        ylim(ax, [0 1]);
+        set(ax, 'YTick', 0:0.1:1);
 
-        xline(d_thresh(metric_idx), '--', 'Color', styles.colors.holm_threshold, 'LineWidth', 2);
-        text(d_thresh(metric_idx), 1, sprintf(lang.plots.misc.boot_thr, d_thresh(metric_idx)), 'Color', styles.colors.holm_threshold, ...
-            'VerticalAlignment', 'top', 'HorizontalAlignment', 'right', 'Rotation', 90, 'FontSize', styles.font.tick);
+        if isfinite(d_thresh(metric_idx))
+            xline(ax, d_thresh(metric_idx), '--', 'Color', styles.colors.holm_threshold, 'LineWidth', 2);
+            text(ax, d_thresh(metric_idx), 1, sprintf(lang.plots.misc.boot_thr, d_thresh(metric_idx)), 'Color', styles.colors.holm_threshold, ...
+                'VerticalAlignment', 'top', 'HorizontalAlignment', 'right', 'Rotation', 90, 'FontSize', styles.font.tick);
+        end
         
-        grid on; box on; hold off;
-        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color);
-        title(sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{1}), 'FontSize', styles.font.label, ...
+        grid(ax, 'on'); box(ax, 'on'); hold(ax, 'off');
+        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color, ...
+            'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
+        title(ax, sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{1}), 'FontSize', styles.font.label, ...
             'Color', styles.colors.text, 'Interpreter', 'none');
-        set(gca, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
-        ylabel(lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
-        xlabel(lang.plots.xlabels.median_delta, 'FontSize', styles.font.label, 'Color', styles.colors.text);
+        ylabel(ax, lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
+        xlabel(ax, lang.plots.xlabels.median_delta, 'FontSize', styles.font.label, 'Color', styles.colors.text);
     end
     
     % Loop for the bottom row (Relative Difference).
     for metric_idx = 1:num_metrics
         ax = nexttile;
         bootstat_rel = all_bootstat_rel{metric_idx};
-        data = bootstat_rel;
+        data_clean = bootstat_rel(isfinite(bootstat_rel));
+        unique_data = unique(data_clean);
         
-        hold on;
+        hold(ax, 'on');
         % --- Step 1: Data Categorization & Initial Plotting (Rel Diff) ---
-        if isempty(data) || isscalar(unique(data))
+        if isempty(unique_data)
+            % No finite bootstrap samples available; render an empty bounded axes safely.
+            xlim(ax, [0, 2]);
+            xticks(ax, [0, 1, 2]);
+        elseif isscalar(unique_data)
             % Case 1: Constant or effectively single-value data
-            bin_center = unique(data);
-            if isempty(bin_center), bin_center = 0; end
+            bin_center = unique_data;
             bin_width = max(abs(bin_center) * 0.1, 0.05);
             if bin_width == 0, bin_width = 0.1; end
-            histogram(data, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
+            histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
             
             % --- Step 2: Axis Scaling (Constant Data) ---
@@ -179,13 +193,16 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             if final_xlim_min >= final_xlim_max
                 final_xlim_max = final_xlim_min + 0.1;
             end
-            xlim([final_xlim_min, final_xlim_max]);
-            xticks(bin_center);
+            xlim(ax, [final_xlim_min, final_xlim_max]);
+            xticks(ax, bin_center);
         else
             % Case 2: Standard Distribution
             % Determine optimal points of interest (including threshold indicators) for auto-scaling.
-            points_of_interest = [data(:); rel_thresh_b(metric_idx)]; 
-            if rel_thresh(metric_idx) > rel_thresh_b(metric_idx)
+            points_of_interest = data_clean(:);
+            if isfinite(rel_thresh_b(metric_idx))
+                points_of_interest(end+1) = rel_thresh_b(metric_idx);
+            end
+            if isfinite(rel_thresh(metric_idx)) && (~isfinite(rel_thresh_b(metric_idx)) || rel_thresh(metric_idx) > rel_thresh_b(metric_idx))
                 points_of_interest(end+1) = rel_thresh(metric_idx);
             end
             min_val = min(points_of_interest, [], 'all', 'omitnan');
@@ -206,7 +223,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
                 nice_max = ceil(max_val / nice_step) * nice_step;
                 ticks = nice_min:nice_step:nice_max;
             else
-                ticks = unique(data);
+                ticks = unique_data;
                 nice_step = 0.1 * abs(ticks(1)) + 0.01;
             end
             if isempty(ticks) || numel(ticks) < 2, ticks = linspace(min_val, max_val, 3); nice_step = ticks(2)-ticks(1); end
@@ -214,7 +231,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             % --- Step 2: Binning and Scaling (Standard Data) ---
             bin_edges = (ticks(1) - nice_step/2):nice_step:(ticks(end) + nice_step/2);
             
-            histogram(data, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
+            histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
             
             % Final safety guard.
             final_xlim_min = bin_edges(1);
@@ -222,29 +239,31 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             if final_xlim_min >= final_xlim_max
                 final_xlim_max = final_xlim_min + 0.1;
             end
-            xlim([final_xlim_min, final_xlim_max]);
-            xticks(ticks);
+            xlim(ax, [final_xlim_min, final_xlim_max]);
+            xticks(ax, ticks);
         end    
         % Set final axes properties and add threshold indicators.
-        ylim([0 1]);
-        set(gca, 'YTick', 0:0.1:1);
+        ylim(ax, [0 1]);
+        set(ax, 'YTick', 0:0.1:1);
         % Add lines and text.
-        xline(rel_thresh_b(metric_idx), '--', 'Color', styles.colors.holm_threshold, 'LineWidth', 2);
-        text(rel_thresh_b(metric_idx), 1, sprintf(lang.plots.misc.boot_thr, rel_thresh_b(metric_idx)), 'Color', styles.colors.holm_threshold, ...
-            'VerticalAlignment', 'top', 'HorizontalAlignment', 'right', 'Rotation', 90, 'FontSize', styles.font.tick);
-        if rel_thresh(metric_idx) > rel_thresh_b(metric_idx)
-             xline(rel_thresh(metric_idx), '--', 'Color', styles.colors.sem_threshold, 'LineWidth', 2);
-             text(rel_thresh(metric_idx), 1, sprintf(lang.plots.misc.sem_thr, rel_thresh(metric_idx)), 'Color', styles.colors.sem_threshold, ...
+        if isfinite(rel_thresh_b(metric_idx))
+            xline(ax, rel_thresh_b(metric_idx), '--', 'Color', styles.colors.holm_threshold, 'LineWidth', 2);
+            text(ax, rel_thresh_b(metric_idx), 1, sprintf(lang.plots.misc.boot_thr, rel_thresh_b(metric_idx)), 'Color', styles.colors.holm_threshold, ...
+                'VerticalAlignment', 'top', 'HorizontalAlignment', 'right', 'Rotation', 90, 'FontSize', styles.font.tick);
+        end
+        if isfinite(rel_thresh(metric_idx)) && (~isfinite(rel_thresh_b(metric_idx)) || rel_thresh(metric_idx) > rel_thresh_b(metric_idx))
+             xline(ax, rel_thresh(metric_idx), '--', 'Color', styles.colors.sem_threshold, 'LineWidth', 2);
+             text(ax, rel_thresh(metric_idx), 1, sprintf(lang.plots.misc.sem_thr, rel_thresh(metric_idx)), 'Color', styles.colors.sem_threshold, ...
                  'VerticalAlignment', 'top', 'HorizontalAlignment', 'right', 'Rotation', 90, 'FontSize', styles.font.tick, 'FontWeight', 'bold');
         end
         
-        grid on; box on; hold off;
-        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color);
-        title(sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{2}), ...
+        grid(ax, 'on'); box(ax, 'on'); hold(ax, 'off');
+        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color, ...
+            'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
+        title(ax, sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{2}), ...
             'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
-        set(gca, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
-        xlabel(lang.plots.xlabels.median_rel_diff, 'FontSize', styles.font.label, 'Color', styles.colors.text);
-        ylabel(lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
+        xlabel(ax, lang.plots.xlabels.median_rel_diff, 'FontSize', styles.font.label, 'Color', styles.colors.text);
+        ylabel(ax, lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
     end
     % Save graphic with padding.
     [~, fName, fExt] = fileparts(lang.files.dist_bootstrap_thresholds);
@@ -263,44 +282,48 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     sgtitle_str = sprintf([lang.plots.titles.raw_effect_dist '\n']);
     title(tcl_thr, sgtitle_str, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
     
-    % Loop for the top row (Cliff's Delta).
+    % Loop for the top row (|Cliff's Delta|).
     for metric_idx = 1:num_metrics
         ax = nexttile;
-        data = d_vals_all(:, metric_idx);
+        % Use |Cliff's Delta| so the unlabeled pooled pairwise distribution is invariant to
+        % arbitrary dataset column order (since d(i,j) = -d(j,i)) and directly aligns with d_thresh.
+        data = abs(d_vals_all(:, metric_idx));
         data_clean = data(isfinite(data));
         unique_data = unique(data_clean);
         
-        hold on;
+        hold(ax, 'on');
         
-        % --- Step 1: Data Categorization & Initial Plotting (Cliff's Delta Raw) ---
+        % --- Step 1: Data Categorization & Initial Plotting (|Cliff's Delta| Raw) ---
         if isempty(unique_data)
-            % No data -> Empty plot.
+            % No finite data -> render empty bounded axes safely.
+            xlim(ax, [0, 1]);
+            xticks(ax, [0, 0.5, 1]);
         elseif isscalar(unique_data)
             % Case 1: Constant data (exactly 1 unique value).
             bin_center = unique_data;
-            bin_width = 0.1; 
-            histogram(data, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
+            bin_width = 0.05; 
+            histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.delta_face, 'EdgeColor', styles.colors.bar_edge);
             
             % --- Step 2: Axis Scaling (Constant Data) ---
-            % We maintain a fixed view for raw effect sizes to aid comparison.
-            xlim([-1 - bin_width/2, 1 + bin_width/2]);
-            xticks(sort(unique([-1, 0, 1, bin_center])));       
+            % Maintain the natural [0, 1] domain of |Cliff's Delta| with half-bin visual margin.
+            xlim(ax, [0 - bin_width/2, 1 + bin_width/2]);
+            xticks(ax, sort(unique([0, 0.5, 1, bin_center])));       
         elseif numel(unique_data) == 2
             % Case 2: Binary data (exactly 2 unique values).
             val1 = unique_data(1);
             val2 = unique_data(2);
-            % Clamp bin_width strictly below spacing so BinEdges remain strictly monotonic
-            bin_width = min(0.2, (val2 - val1) * 0.8);
+            % Clamp bin_width strictly below spacing so BinEdges remain strictly monotonic.
+            bin_width = min(0.1, (val2 - val1) * 0.8);
             if bin_width <= 0, bin_width = 0.02; end
             bin_edges = [val1 - bin_width/2, val1 + bin_width/2, val2 - bin_width/2, val2 + bin_width/2];
-            histogram(data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
+            histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.delta_face, 'EdgeColor', styles.colors.bar_edge);
-            xlim([-1 - bin_width/2, 1 + bin_width/2]);
-            xticks(sort(unique([val1, val2, 0])));
+            xlim(ax, [0 - bin_width/2, 1 + bin_width/2]);
+            xticks(ax, sort(unique([0, val1, val2, 1])));
         else
             % Case 3: Standard Distribution
-            % Dynamic ticks based on the raw data range for highest precision.
+            % Dynamic ticks based on the raw magnitude range for highest precision.
             min_val = min(data_clean, [], 'all', 'omitnan');
             max_val = max(data_clean, [], 'all', 'omitnan');
             data_range = max_val - min_val;
@@ -317,50 +340,56 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
                 nice_min = floor(min_val / nice_step) * nice_step;
                 nice_max = ceil(max_val / nice_step) * nice_step;
                 ticks = nice_min:nice_step:nice_max;
-            else, ticks = unique(data_clean); nice_step = 0.1; 
+            else, ticks = unique_data; nice_step = 0.1; 
             end
             if isempty(ticks) || numel(ticks) < 2, ticks = linspace(min_val, max_val, 3); nice_step = ticks(2)-ticks(1); end
     
             bin_edges = (ticks(1) - nice_step/2):nice_step:(ticks(end) + nice_step/2);
-            h_hist = histogram(data, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
+            h_hist = histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.delta_face, 'EdgeColor', styles.colors.bar_edge);
             
-            % Restrict the final view to the range [-1, 1] plus margin.
-            final_xlim_min = max(-1 - nice_step/2, bin_edges(1));
+            % Restrict the final view to the mathematical [0, 1] domain plus half-bin margin.
+            final_xlim_min = max(0 - nice_step/2, bin_edges(1));
             final_xlim_max = min(1 + nice_step/2, bin_edges(end));
             
-            % Final safety: strictly enforce min < max
+            % Final safety: strictly enforce min < max.
             if final_xlim_min >= final_xlim_max
                 final_xlim_min = bin_edges(1);
                 final_xlim_max = bin_edges(end);
             end
-            % Extra guard for extreme edge cases
+            % Extra guard for extreme edge cases.
             if final_xlim_min >= final_xlim_max
                 final_xlim_max = final_xlim_min + 0.1;
             end
             
-            % Adjust KDE to the final, restricted axis limits.
-            evaluation_points = linspace(final_xlim_min, final_xlim_max, 200);
-            [f, xi] = ksdensity(data_clean, evaluation_points, 'Bandwidth', 'normal-approx');
-            % Overlay the kernel density estimate, scaled to the histogram height.
-            if max(f) > 0 && ~isempty(h_hist.Values) && max(h_hist.Values) > 0
-                 plot(xi, f * (max(h_hist.Values)/max(f)), 'Color', styles.colors.kde_line, 'LineWidth', 1.5);
+            % Evaluate boundary-respecting reflection KDE strictly inside [0, 1] so the
+            % density curve never leaks into impossible |Cliff's Delta| < 0 or > 1 regions.
+            kde_upper = max(1, max_val);
+            kde_lo = max(0, final_xlim_min);
+            kde_hi = min(kde_upper, final_xlim_max);
+            if kde_hi > kde_lo
+                evaluation_points = linspace(kde_lo, kde_hi, 200);
+                [f, xi] = compute_bounded_kde(data_clean, evaluation_points, [0, kde_upper]);
+                % Overlay the kernel density estimate, scaled to the histogram height.
+                if ~isempty(f) && max(f) > 0 && ~isempty(h_hist.Values) && max(h_hist.Values) > 0
+                    plot(ax, xi, f * (max(h_hist.Values)/max(f)), 'Color', styles.colors.kde_line, 'LineWidth', 1.5);
+                end
             end      
             % Set final view.
-            xlim([final_xlim_min, final_xlim_max]);
-            xticks(ticks);
+            xlim(ax, [final_xlim_min, final_xlim_max]);
+            xticks(ax, ticks);
         end
         
         % Final axis properties.
-        grid on; box on; hold off;
-        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color);
-        title(sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{1}), 'FontSize', styles.font.label, ...
+        grid(ax, 'on'); box(ax, 'on'); hold(ax, 'off');
+        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color, ...
+            'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
+            'YTick', 0:0.1:1);
+        title(ax, sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{1}), 'FontSize', styles.font.label, ...
             'Color', styles.colors.text, 'Interpreter', 'none');
-        set(gca, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
-        ylabel(lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
-        xlabel('Cliff''s Delta', 'FontSize', styles.font.label, 'Color', styles.colors.text);
-        ylim([0 1]);
-        set(gca, 'YTick', 0:0.1:1);
+        ylabel(ax, lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
+        xlabel(ax, '|Cliff''s Delta|', 'FontSize', styles.font.label, 'Color', styles.colors.text);
+        ylim(ax, [0 1]);
     end
     
     % Loop for the bottom row (Relative Difference).
@@ -370,7 +399,7 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
         data_clean = data(isfinite(data));
         unique_data = unique(data_clean);
         
-        hold on;
+        hold(ax, 'on');
         % --- Step 1: Data Categorization & Initial Plotting (Rel Diff Raw) ---
         if isempty(unique_data) || isscalar(unique_data)
             % Case 1: Constant or empty finite data
@@ -381,13 +410,13 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             end
             bin_width = 0.1; 
             if ~isempty(data_clean)
-                histogram(data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
+                histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], 'Normalization', 'probability', ...
                     'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
             end
             
             % --- Step 2: Axis Scaling (Constant Data) ---
-            xlim([0 - bin_width/2, 2 + bin_width/2]);
-            xticks(sort(unique([0, 1, 2, bin_center])));
+            xlim(ax, [0 - bin_width/2, 2 + bin_width/2]);
+            xticks(ax, sort(unique([0, 1, 2, bin_center])));
     
         elseif numel(unique_data) == 2
             % Case 2: Binary data
@@ -396,9 +425,9 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
             bin_width = min(0.1, (val2 - val1) * 0.8);
             if bin_width <= 0, bin_width = 0.02; end
             bin_edges = [val1 - bin_width/2, val1 + bin_width/2, val2 - bin_width/2, val2 + bin_width/2];
-            histogram(data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
-            xlim([0 - bin_width/2, 2 + bin_width/2]);
-            xticks(sort(unique([0, val1, val2, 2])));
+            histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
+            xlim(ax, [0 - bin_width/2, 2 + bin_width/2]);
+            xticks(ax, sort(unique([0, val1, val2, 2])));
         else
             % Case 3: Standard Distribution
             % Dynamic ticks based on the raw data range.
@@ -418,49 +447,56 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
                 nice_min = floor(min_val / nice_step) * nice_step;
                 nice_max = ceil(max_val / nice_step) * nice_step;
                 ticks = nice_min:nice_step:nice_max;
-            else, ticks = unique(data_clean); nice_step = 0.1; 
+            else, ticks = unique_data; nice_step = 0.1; 
             end
             if isempty(ticks) || numel(ticks) < 2, ticks = linspace(min_val, max_val, 3); nice_step = ticks(2)-ticks(1); end
     
             bin_edges = (ticks(1) - nice_step/2):nice_step:(ticks(end) + nice_step/2);
-            h_hist = histogram(data, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
+            h_hist = histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
                 'FaceColor', styles.colors.rel_face, 'EdgeColor', styles.colors.bar_edge);
             
-            % Adjust KDE to the final, restricted axis limits.
+            % Restrict the final view to [0, 2] plus half-bin margin (expanding upper limit only if data > 2).
+            upper_domain = max(2, max_val);
             final_xlim_min = max(0 - nice_step/2, bin_edges(1));
-            final_xlim_max = min(2 + nice_step/2, bin_edges(end));
+            final_xlim_max = min(upper_domain + nice_step/2, bin_edges(end));
             
-            % Final safety: strictly enforce min < max
+            % Final safety: strictly enforce min < max.
             if final_xlim_min >= final_xlim_max
                 final_xlim_min = bin_edges(1);
                 final_xlim_max = bin_edges(end);
             end
-            % Extra guard for extreme edge cases
+            % Extra guard for extreme edge cases.
             if final_xlim_min >= final_xlim_max
                 final_xlim_max = final_xlim_min + 0.1;
             end
             
-            evaluation_points = linspace(final_xlim_min, final_xlim_max, 200); % Uses the final limits.
-            [f, xi] = ksdensity(data_clean, evaluation_points, 'Bandwidth', 'normal-approx');
-            if max(f) > 0 && ~isempty(h_hist.Values) && max(h_hist.Values) > 0
-                plot(xi, f * (max(h_hist.Values)/max(f)), 'Color', styles.colors.kde_line, 'LineWidth', 1.5);
+            % Evaluate boundary-respecting reflection KDE strictly inside [0, upper_domain] so the
+            % density curve never leaks into impossible negative Relative Difference regions.
+            kde_lo = max(0, final_xlim_min);
+            kde_hi = min(upper_domain, final_xlim_max);
+            if kde_hi > kde_lo
+                evaluation_points = linspace(kde_lo, kde_hi, 200);
+                [f, xi] = compute_bounded_kde(data_clean, evaluation_points, [0, upper_domain]);
+                if ~isempty(f) && max(f) > 0 && ~isempty(h_hist.Values) && max(h_hist.Values) > 0
+                    plot(ax, xi, f * (max(h_hist.Values)/max(f)), 'Color', styles.colors.kde_line, 'LineWidth', 1.5);
+                end
             end
             
             % Set final view.
-            xlim([final_xlim_min, final_xlim_max]);
-            xticks(ticks);
+            xlim(ax, [final_xlim_min, final_xlim_max]);
+            xticks(ax, ticks);
         end
         
         % Final axis properties.
-        grid on; box on; hold off;
-        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color);
-        title(sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{2}), ...
+        grid(ax, 'on'); box(ax, 'on'); hold(ax, 'off');
+        set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color, ...
+            'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
+            'YTick', 0:0.1:1);
+        title(ax, sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{2}), ...
             'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
-        set(gca, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
-        xlabel('Relative Difference', 'FontSize', styles.font.label, 'Color', styles.colors.text);
-        ylabel(lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
-        ylim([0 1]);
-        set(gca, 'YTick', 0:0.1:1);
+        xlabel(ax, 'Relative Difference', 'FontSize', styles.font.label, 'Color', styles.colors.text);
+        ylabel(ax, lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text); 
+        ylim(ax, [0 1]);
     end
     
     % Save graphic with padding.
@@ -469,4 +505,56 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
     drawnow;
     exportgraphics(h_fig_hist_raw, filename, 'Resolution', 300, 'BackgroundColor', styles.colors.background, 'Padding', 30);
     fprintf([lang.thresholds.effects_plot_saved '\n'], filename);
+end
+
+function [f, xi] = compute_bounded_kde(data_clean, evaluation_points, support_bounds)
+% COMPUTE_BOUNDED_KDE - Computes a boundary-respecting KDE using reflection correction.
+%
+% Description:
+%   Uses MATLAB's reflection boundary correction over support_bounds [L, U] so data lying
+%   directly on domain boundaries (e.g., |d| = 0, |d| = 1, or RelDiff = 0) are handled
+%   smoothly without leaking density mass outside the valid domain. Evaluates strictly
+%   inside the open interior (L, U) to prevent ksdensity from zeroing exact boundary
+%   endpoints, and guards Silverman's bandwidth against IQR collapse when >50% of values
+%   tie at a boundary (e.g., |d| = 1).
+
+    f = [];
+    xi = evaluation_points;
+    n = numel(data_clean);
+    s = std(data_clean);
+    if n < 2 || ~isfinite(s) || s <= 0
+        return;
+    end
+
+    % Compute Silverman's rule-of-thumb bandwidth, falling back to std when heavy boundary
+    % ties (e.g., >50% of pairs at |d| = 1) collapse the IQR near zero and would cause spikes.
+    iqr_scale = iqr(data_clean) / 1.349;
+    if isfinite(iqr_scale) && iqr_scale > 0.1 * s
+        spread = min(s, iqr_scale);
+    else
+        spread = s;
+    end
+    bw = 0.9 * spread * n^(-1/5);
+    if ~isfinite(bw) || bw <= 0
+        return;
+    end
+
+    % Keep evaluation points strictly inside (L, U) so MATLAB's bounded ksdensity does not
+    % force f = 0 at exact endpoints L or U (which would create an artificial vertical cliff).
+    L = support_bounds(1);
+    U = support_bounds(2);
+    eps_pad = 1e-6 * max(1, U - L);
+    eval_pts = min(max(evaluation_points, L + eps_pad), U - eps_pad);
+
+    try
+        [f, xi] = ksdensity(data_clean, eval_pts, ...
+            'Support', support_bounds, 'BoundaryCorrection', 'reflection', ...
+            'Bandwidth', bw);
+    catch
+        try
+            [f, xi] = ksdensity(data_clean, eval_pts, 'Bandwidth', bw);
+        catch
+            f = [];
+        end
+    end
 end

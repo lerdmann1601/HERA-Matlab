@@ -7,12 +7,15 @@ function h_fig_winloss = win_loss_matrix(results, shared_info, styles, lang, sub
 % Description:
 %   This function generates a win-loss matrix for each metric. The matrix visualizes
 %   which dataset "won" against another based on the ranking criteria.
+%   Rows and columns are ordered by the final ranking (Rank 1 to Rank N) so the
+%   visualization is invariant to input column order and highlights transitivity
+%   (upper-triangle wins, lower-triangle losses) and cross-metric trade-offs.
 %   If power analysis results are available, the color intensity of the cells
 %   reflects the statistical power of the comparison.
 %   The resulting figure is saved as a high-resolution PNG.
 %
 % Inputs:
-%   results           - (struct) Contains all calculation results (sig matrices, power, etc.).
+%   results           - (struct) Contains all calculation results (sig matrices, final_rank, power, etc.).
 %   shared_info       - (struct) General info (names, dataset count, timestamp).
 %   styles            - (struct) Style definitions.
 %   lang              - (struct) Language pack.
@@ -31,8 +34,19 @@ pair_idx_all = shared_info.pair_idx_all;
 ts = shared_info.config.timestamp;
 num_metrics = numel(metric_names);
 
+% Order rows and columns by final rank (Rank 1 -> Rank N) so the matrix is invariant
+% to arbitrary input column order and highlights upper-triangle wins, lower-triangle
+% losses, and cross-metric rank inversions. Fall back to input order if final_rank is absent.
+if isfield(results, 'final_rank') && ~isempty(results.final_rank) && numel(results.final_rank) == num_datasets
+    [~, rank_order] = sort(results.final_rank(:));
+else
+    rank_order = (1:num_datasets)';
+end
+ordered_names = dataset_names(rank_order);
+
 % Define color levels and gray values based on style settings.
-has_power_results = isfield(results, 'power_results') && ~isempty(results.power_results);
+has_power_results = isfield(results, 'power_results') && ~isempty(results.power_results) && ...
+    isfield(results.power_results, 'power_matrices') && ~isempty(results.power_results.power_matrices);
 intensities = styles.win_loss.intensities;
 gray_values = styles.win_loss.gray_values;
 diag_color  = styles.win_loss.diag_color;
@@ -43,7 +57,7 @@ edges = [-inf, 0.25, 0.5, 0.75, inf];
 h_fig_winloss = figure('Name', lang.plots.figure_names.win_loss_matrix, 'Color', styles.colors.background, 'Visible', 'off');
 
 % Set DPI-independent physical figure size, expanding if dataset names or count exceed standard bounds.
-scale_dim = max([1.0, num_datasets / 12, max(cellfun(@strlength, dataset_names)) / 20]);
+scale_dim = max([1.0, num_datasets / 12, max(cellfun(@strlength, ordered_names)) / 20]);
 HERA.plot.set_figure_size(h_fig_winloss, scale_dim, scale_dim);
 % Tiled layout is dynamic based on num_metrics
 tcl_wl = tiledlayout(1, num_metrics, 'Padding', 'loose', 'TileSpacing', 'compact');
@@ -54,9 +68,10 @@ title(tcl_wl, title_str_winloss, 'FontSize', styles.font.title, 'FontWeight', 'b
 for metric_idx = 1:num_metrics
     ax = nexttile;
     sig_matrix = results.all_sig_matrices{metric_idx};
-    % Convert the power results vector into a full matrix if available.
+    % Convert the power results vector into a full matrix (in original dataset indices) if available.
     power_matrix_full = zeros(num_datasets);
-    if has_power_results
+    if has_power_results && numel(results.power_results.power_matrices) >= metric_idx && ...
+       ~isempty(results.power_results.power_matrices{metric_idx})
         power_vals_vec = results.power_results.power_matrices{metric_idx};
         for p_idx = 1:size(pair_idx_all, 1)
             i_p = pair_idx_all(p_idx, 1);
@@ -65,6 +80,9 @@ for metric_idx = 1:num_metrics
             power_matrix_full(j_p, i_p) = power_vals_vec(p_idx);
         end
     end
+    % Reorder both matrices synchronously into final-rank order (Rank 1 -> Rank N).
+    sig_matrix = sig_matrix(rank_order, rank_order);
+    power_matrix_full = power_matrix_full(rank_order, rank_order);
     win_loss_image = ones(num_datasets, num_datasets, 3);
   
     % Iterate through each pair to determine the color of the matrix cell.
@@ -93,9 +111,9 @@ for metric_idx = 1:num_metrics
     imagesc(ax, win_loss_image);
     axis(ax, 'square');
   
-    % Style the axes of the matrix and set tick labels.
-    set(ax, 'XTick', 1:num_datasets, 'XTickLabel', dataset_names, 'XTickLabelRotation', 90, ...
-        'YTick', 1:num_datasets, 'YTickLabel', dataset_names, ...
+    % Style the axes of the matrix and set tick labels in final-rank order.
+    set(ax, 'XTick', 1:num_datasets, 'XTickLabel', ordered_names, 'XTickLabelRotation', 90, ...
+        'YTick', 1:num_datasets, 'YTickLabel', ordered_names, ...
         'TickLabelInterpreter', 'none', ...
         'FontSize', styles.font.tick, 'XAxisLocation', 'top', ...
         'Box', 'on', ...

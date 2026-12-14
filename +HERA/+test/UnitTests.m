@@ -19,6 +19,7 @@ classdef UnitTests < matlab.unittest.TestCase
     %   - get_target_memory: Memory detection and safety limits
     %   - Ranking Mode Runtime Validation (fail-fast guards in setup_environment and calculate_ranking)
     %   - Detail Comparison Plot Sorting & Edge Cases (effect-size ordering, tie-breaking, NaN/empty guards)
+    %   - Final Summary, Win-Loss Matrix, and Threshold Distribution Plot Invariants & Edge Cases
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -685,6 +686,237 @@ classdef UnitTests < matlab.unittest.TestCase
             testCase.verifyEmpty(empty_handles, 'Empty pair_idx_all should return empty graphics array');
 
             clear cleanup_fig cleanup_dir;
+        end
+
+        function test_final_summary_bubble_scaling(testCase)
+            % Case: Final Summary Global Area-Proportional Bubble Scaling
+            % Description: Verifies that bootstrap rank frequency bubbles in HERA.plot.final_summary
+            %              are globally normalized by valid bootstrap draws per dataset (matching
+            %              borda_consensus.m) so 100% certainty renders strictly larger than 50%
+            %              and 5x20% uncertainty, stays within adaptive bounds, and tolerates NaNs.
+
+            ds_names = {'D1', 'D2', 'D3', 'D4', 'D5'};
+            num_ds = numel(ds_names);
+            B = 100;
+
+            % Scrambled input order so sorting by final_rank is also verified:
+            % D2=Rank 1 (100% at 1), D4=Rank 2 (50/50 at 2,3), D1=Rank 3 (5x20% uniform),
+            % D5=Rank 4 (NaN-contaminated, 100% of finite draws at 4), D3=Rank 5 (100% at 5).
+            boot_ranks = zeros(num_ds, B);
+            boot_ranks(2, :) = 1;
+            boot_ranks(4, :) = [repmat(2, 1, 50), repmat(3, 1, 50)];
+            boot_ranks(1, :) = repmat(1:5, 1, 20);
+            boot_ranks(5, :) = [repmat(4, 1, 80), NaN(1, 20)];
+            boot_ranks(3, :) = 5;
+
+            results = struct();
+            results.final_rank = [3; 1; 5; 2; 4];
+            results.final_bootstrap_ranks = boot_ranks;
+            results.ci_lower_rank = [1; 1; 5; 2; 4];
+            results.ci_upper_rank = [5; 1; 5; 3; 4];
+
+            shared_info = struct();
+            shared_info.metric_names = {'M1', 'M2'};
+            shared_info.dataset_names = ds_names;
+            shared_info.num_datasets = num_ds;
+            shared_info.mean_metrics = [(1:5)', (5:-1:1)'];
+            shared_info.std_metrics = ones(num_ds, 2) * 0.1;
+            shared_info.config = struct('ci_level', 0.95, 'timestamp', 'TestBubbles');
+
+            styles = HERA.design('light', num_ds, false);
+            tmp_dir = tempname;
+            mkdir(tmp_dir);
+            cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
+
+            [~, h_fig] = evalc('HERA.plot.final_summary(results, shared_info, styles, testCase.lang, tmp_dir);');
+            cleanup_fig = onCleanup(@() close(h_fig(isgraphics(h_fig))));
+
+            testCase.verifyTrue(isgraphics(h_fig), 'final_summary must return a valid figure handle');
+
+            % Locate the visible rank axes (Tile 2) and inspect scatter bubbles per row
+            ax_all = findall(h_fig, 'Type', 'axes');
+            ax_rank = ax_all(strcmp({ax_all.Visible}, 'on'));
+            testCase.verifyEqual(numel(ax_rank), 1, 'Expected one visible rank plot axes');
+            testCase.verifyEqual(cellstr(ax_rank.YTickLabel), {'D2'; 'D4'; 'D1'; 'D5'; 'D3'}, ...
+                'Rank plot rows must be ordered by final_rank (1..N)');
+            testCase.verifyFalse(contains(ax_rank.XLabel.String, 'log-frequency'), ...
+                'X-axis label must reflect linear frequency scaling rather than log-frequency');
+
+            sc_objs = findall(ax_rank, 'Type', 'Scatter');
+            testCase.verifyEqual(numel(sc_objs), num_ds, 'Expected one scatter series per dataset row');
+
+            % Map scatter SizeData by row y-coordinate (y=1 -> 100%, y=2 -> 50/50, y=3 -> 5x20%, y=4 -> NaN-filtered 100%)
+            max_expected = min(360, max(180, round(2400 / max(num_ds, 6))));
+            min_expected = max(25, round(max_expected * 0.12));
+            size_by_row = cell(num_ds, 1);
+            for k = 1:numel(sc_objs)
+                row_y = round(sc_objs(k).YData(1));
+                size_by_row{row_y} = sc_objs(k).SizeData;
+            end
+
+            testCase.verifyEqual(size_by_row{1}, max_expected, 'AbsTol', 1e-9, ...
+                '100% bootstrap certainty must map exactly to max_bubble_size');
+            testCase.verifyEqual(size_by_row{2}, repmat(min_expected + 0.5 * (max_expected - min_expected), 1, 2), ...
+                'AbsTol', 1e-9, '50/50 split must map linearly to 50% bubble area');
+            testCase.verifyEqual(size_by_row{3}, repmat(min_expected + 0.2 * (max_expected - min_expected), 1, 5), ...
+                'AbsTol', 1e-9, 'Uniform 5x20% split must scale to 20% area, strictly smaller than 100%');
+            testCase.verifyEqual(size_by_row{4}, max_expected, 'AbsTol', 1e-9, ...
+                'NaN bootstrap draws must be filtered so remaining finite draws normalize cleanly to 1.0');
+            testCase.verifyLessThan(max(size_by_row{3}), size_by_row{1}, ...
+                '20% frequency bubbles must be strictly smaller than 100% bubbles across rows');
+
+            clear cleanup_fig cleanup_dir;
+        end
+
+        function test_win_loss_matrix_rank_ordering(testCase)
+            % Case: Win-Loss Matrix Final-Rank Ordering & Synchronization
+            % Description: Verifies that HERA.plot.win_loss_matrix orders rows and columns by
+            %              final_rank (invariant to input column order), synchronizes directional
+            %              wins/losses and power intensities with the reordered axes, and falls
+            %              back cleanly when final_rank is absent.
+
+            ds_names = {'D1', 'D2', 'D3', 'D4'};
+            num_ds = numel(ds_names);
+            pairs = nchoosek(1:num_ds, 2);
+
+            % Final rank order: Rank 1 = D2 (idx 2), Rank 2 = D4 (idx 4), Rank 3 = D1 (idx 1), Rank 4 = D3 (idx 3)
+            sig_mat = false(num_ds);
+            sig_mat(2, 4) = true; % Rank 1 (D2) beats Rank 2 (D4) -> must appear at (row 1, col 2)
+            sig_mat(2, 1) = true; % Rank 1 (D2) beats Rank 3 (D1) -> must appear at (row 1, col 3)
+            sig_mat(4, 3) = true; % Rank 2 (D4) beats Rank 4 (D3) -> must appear at (row 2, col 4)
+
+            % Assign distinct power per pair (pair (2,4) is pair #5 -> power 0.90 -> level 4)
+            power_vec = [0.10; 0.30; 0.60; 0.15; 0.90; 0.40];
+
+            results = struct();
+            results.final_rank = [3; 1; 4; 2];
+            results.all_sig_matrices = {sig_mat};
+            results.power_results = struct('power_matrices', {{power_vec}});
+
+            shared_info = struct();
+            shared_info.metric_names = {'Metric1'};
+            shared_info.dataset_names = ds_names;
+            shared_info.num_datasets = num_ds;
+            shared_info.pair_idx_all = pairs;
+            shared_info.config = struct('timestamp', 'TestWinLoss');
+
+            styles = HERA.design('colourblind light', num_ds, true);
+            tmp_dir = tempname;
+            mkdir(tmp_dir);
+            cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
+
+            [~, h_fig] = evalc('HERA.plot.win_loss_matrix(results, shared_info, styles, testCase.lang, tmp_dir);');
+            cleanup_fig = onCleanup(@() close(h_fig(isgraphics(h_fig))));
+
+            ax_all = findall(h_fig, 'Type', 'axes');
+            ax_mat = ax_all(strcmp({ax_all.Visible}, 'on'));
+            testCase.verifyEqual(numel(ax_mat), 1);
+
+            expected_names = {'D2'; 'D4'; 'D1'; 'D3'};
+            testCase.verifyEqual(cellstr(ax_mat.XTickLabel), expected_names, 'X-axis must follow final_rank order');
+            testCase.verifyEqual(cellstr(ax_mat.YTickLabel), expected_names, 'Y-axis must follow final_rank order');
+
+            img = findall(ax_mat, 'Type', 'Image');
+            cdata = img.CData;
+            % Cell (1,2) is D2 vs D4 (Win, power=0.90 -> intensity level 4)
+            testCase.verifyEqual(squeeze(cdata(1, 2, :))', styles.colors.win * styles.win_loss.intensities(4), ...
+                'AbsTol', 1e-9, 'Upper-triangle (Rank 1 vs Rank 2) cell must encode Win with level-4 power');
+            % Cell (2,1) is D4 vs D2 (Loss, power=0.90 -> intensity level 4)
+            testCase.verifyEqual(squeeze(cdata(2, 1, :))', styles.colors.loss * styles.win_loss.intensities(4), ...
+                'AbsTol', 1e-9, 'Lower-triangle (Rank 2 vs Rank 1) cell must encode Loss with level-4 power');
+            % Cell (3,4) is D1 vs D3 (Neutral, pair (1,3) -> power=0.30 -> level 2)
+            testCase.verifyEqual(squeeze(cdata(3, 4, :))', ones(1, 3) * styles.win_loss.gray_values(2), ...
+                'AbsTol', 1e-9, 'Neutral cell must encode neutral gray at its synchronized power level');
+            % Diagonal cell (1,1)
+            testCase.verifyEqual(squeeze(cdata(1, 1, :))', styles.win_loss.diag_color, 'AbsTol', 1e-9);
+
+            % Fallback guard: missing final_rank preserves input order without error
+            results_no_rank = rmfield(results, 'final_rank');
+            [~, h_fig_fb] = evalc('HERA.plot.win_loss_matrix(results_no_rank, shared_info, styles, testCase.lang, tmp_dir);');
+            cleanup_fb = onCleanup(@() close(h_fig_fb(isgraphics(h_fig_fb))));
+            ax_fb = findall(h_fig_fb, 'Type', 'axes');
+            ax_fb = ax_fb(strcmp({ax_fb.Visible}, 'on'));
+            testCase.verifyEqual(cellstr(ax_fb.YTickLabel), ds_names(:), ...
+                'Missing final_rank must safely fall back to input order');
+
+            clear cleanup_fb cleanup_fig cleanup_dir;
+        end
+
+        function test_threshold_distributions_invariance_and_edge_cases(testCase)
+            % Case: Threshold Distributions |Cliff's Delta| Sign-Invariance, Bounded KDE, and NaN Guards
+            % Description: Verifies that HERA.plot.threshold_distributions Plot 2 uses order-invariant
+            %              |Cliff's Delta| in [0, 1] (identical under sign reversal of d_vals_all),
+            %              confines reflection KDE curves within mathematical domains ([0, 1] and [0, 2]),
+            %              and handles NaN-contaminated or all-NaN bootstrap arrays gracefully.
+
+            d_vals = [-1.0; -0.8; -0.4; 0.0; 0.25; 0.6; 0.8; 1.0; NaN];
+            rel_vals = [0.0; 0.12; 0.35; 0.55; 0.90; 1.40; 1.85; 2.0; NaN];
+            boot_d = {[0.35; 0.40; 0.45; 0.50; NaN], NaN(5, 1)};
+            boot_r = {[0.10; 0.15; 0.20; 0.25; NaN], NaN(5, 1)};
+
+            d_mat = [d_vals, NaN(size(d_vals))];
+            r_mat = [rel_vals, NaN(size(rel_vals))];
+            d_thr = [0.30, NaN];
+            r_thr = [0.18, NaN];
+            r_thr_b = [0.12, NaN];
+
+            metric_names = {'MetricValid', 'MetricAllNaN'};
+            styles = HERA.design('light', 4, false);
+            cfg = struct('timestamp', 'TestThrDist');
+
+            tmp_dir = tempname;
+            mkdir(tmp_dir);
+            cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
+
+            % Run 1: Original signs
+            [~, h_thr_1, h_raw_1] = evalc( ...
+                'HERA.plot.threshold_distributions(boot_d, boot_r, d_mat, r_mat, d_thr, r_thr, r_thr_b, 100, metric_names, styles, testCase.lang, tmp_dir, cfg);');
+            cleanup_1 = onCleanup(@() close([h_thr_1(isgraphics(h_thr_1)), h_raw_1(isgraphics(h_raw_1))]));
+
+            % Run 2: Flipped signs (-d_mat) simulating reversed input column order
+            [~, h_thr_2, h_raw_2] = evalc( ...
+                'HERA.plot.threshold_distributions(boot_d, boot_r, -d_mat, r_mat, d_thr, r_thr, r_thr_b, 100, metric_names, styles, testCase.lang, tmp_dir, cfg);');
+            cleanup_2 = onCleanup(@() close([h_thr_2(isgraphics(h_thr_2)), h_raw_2(isgraphics(h_raw_2))]));
+
+            testCase.verifyTrue(isgraphics(h_thr_1) && isgraphics(h_raw_1), 'Both figures must render with NaN metrics');
+
+            % Locate MetricValid |Cliff's Delta| and RelDiff subplots on both raw figures
+            ax_raw_1 = findall(h_raw_1, 'Type', 'axes');
+            ax_raw_2 = findall(h_raw_2, 'Type', 'axes');
+            ax_d1 = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_raw_1));
+            ax_d2 = ax_raw_2(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_raw_2));
+            ax_r1 = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Rel Diff'), ax_raw_1));
+
+            testCase.verifyEqual(ax_d1.XLabel.String, '|Cliff''s Delta|', ...
+                'Raw Cliff''s Delta histogram must label X-axis as |Cliff''s Delta|');
+
+            % Histogram values and KDE curves must be bit-identical under sign flip (column-order invariance)
+            hist_d1 = findall(ax_d1, 'Type', 'Histogram');
+            hist_d2 = findall(ax_d2, 'Type', 'Histogram');
+            testCase.verifyEqual(hist_d1.Values, hist_d2.Values, 'AbsTol', 1e-12, ...
+                '|Cliff''s Delta| histogram must be invariant to dataset column order / sign reversal');
+            testCase.verifyEqual(hist_d1.BinEdges, hist_d2.BinEdges, 'AbsTol', 1e-12);
+
+            line_d1 = findall(ax_d1, 'Type', 'Line');
+            line_d2 = findall(ax_d2, 'Type', 'Line');
+            testCase.verifyNotEmpty(line_d1, 'Expected KDE overlay line on |Cliff''s Delta| subplot');
+            testCase.verifyEqual(line_d1.XData, line_d2.XData, 'AbsTol', 1e-12);
+            testCase.verifyEqual(line_d1.YData, line_d2.YData, 'AbsTol', 1e-12);
+
+            % Reflection KDE curves must stay strictly inside mathematical domains [0, 1] and [0, 2]
+            % and remain non-zero at active boundary endpoints (no artificial vertical drop to 0)
+            testCase.verifyGreaterThanOrEqual(min(line_d1.XData), 0, 'KDE for |Cliff''s Delta| must not leak below 0');
+            testCase.verifyLessThanOrEqual(max(line_d1.XData), 1, 'KDE for |Cliff''s Delta| must not leak above 1');
+            testCase.verifyGreaterThan(line_d1.YData(1), 0, 'KDE at x=0 boundary must not drop artificially to 0');
+            testCase.verifyGreaterThan(line_d1.YData(end), 0, 'KDE at x=1 boundary must not drop artificially to 0');
+
+            line_r1 = findall(ax_r1, 'Type', 'Line');
+            testCase.verifyNotEmpty(line_r1, 'Expected KDE overlay line on RelDiff subplot');
+            testCase.verifyGreaterThanOrEqual(min(line_r1.XData), 0, 'KDE for RelDiff must not leak below 0');
+            testCase.verifyLessThanOrEqual(max(line_r1.XData), 2, 'KDE for RelDiff must not leak above 2');
+            testCase.verifyGreaterThan(line_r1.YData(1), 0, 'KDE for RelDiff at x=0 must not drop artificially to 0');
+
+            clear cleanup_2 cleanup_1 cleanup_dir;
         end
         
     end

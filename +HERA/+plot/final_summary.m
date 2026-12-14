@@ -7,8 +7,9 @@ function h_fig_summary = final_summary(results, shared_info, styles, lang, outpu
 % Description:
 %   This function generates the final summary graphic which consists of two panels:
 %   1. A data table showing the ranks, dataset names, and mean/sd for each metric.
-%   2. A ranking plot summarizing the distribution of bootstrap ranks (bubbles),
-%      the 95% confidence intervals (error bars), and the final rank.
+%   2. A ranking plot summarizing the distribution of bootstrap ranks (area-proportional
+%      frequency bubbles, globally normalized per dataset across valid bootstrap draws),
+%      the confidence intervals (error bars), and the final rank.
 %   The resulting figure is saved as a high-resolution PNG.
 %
 % Inputs:
@@ -154,16 +155,18 @@ hold(ax_rank, 'on');
 set(ax_rank, 'Color', styles.colors.background);
 
 % Prepare data for the rank plot, sorted by the final rank.
-% Reuse pre-calculated rank confidence intervals if available, otherwise compute dynamically from config.ci_level.
+% Resolve confidence level safely for both CI computation (fallback) and axis labeling.
+if isfield(shared_info, 'config') && isfield(shared_info.config, 'ci_level') && ~isempty(shared_info.config.ci_level)
+    ci_level = shared_info.config.ci_level;
+else
+    ci_level = 0.95;
+end
+% Reuse pre-calculated rank confidence intervals if available, otherwise compute dynamically from ci_level.
 if isfield(results, 'ci_lower_rank') && isfield(results, 'ci_upper_rank') && ...
    ~isempty(results.ci_lower_rank) && ~isempty(results.ci_upper_rank)
     ci_ranks = [results.ci_lower_rank(:), results.ci_upper_rank(:)];
 else
-    if isfield(shared_info, 'config') && isfield(shared_info.config, 'ci_level') && ~isempty(shared_info.config.ci_level)
-        alpha_rank = 1 - shared_info.config.ci_level;
-    else
-        alpha_rank = 0.05;
-    end
+    alpha_rank = 1 - ci_level;
     ci_ranks = quantile(results.final_bootstrap_ranks, [alpha_rank / 2, 1 - (alpha_rank / 2)], 2);
 end
 [~, sort_idx] = sort(results.final_rank);
@@ -171,31 +174,38 @@ sorted_names = dataset_names(sort_idx);
 sorted_ci = ci_ranks(sort_idx, :);
 sorted_ranks_final = results.final_rank(sort_idx);
 
-% Plot the 95% confidence interval error bars as a background element.
+% Plot the confidence interval error bars as a background element.
 errorbar(ax_rank, sorted_ranks_final, 1:num_datasets, ...
     sorted_ranks_final - sorted_ci(:, 1), sorted_ci(:, 2) - sorted_ranks_final, ...
     styles.errorbar.final_rank{:});
 
-% Define parameters for the frequency bubbles.
-min_bubble_size = 10;
-max_bubble_size = 200;
+% Adapt bubble area bounds smoothly to candidate count (matching borda_consensus) so
+% adjacent rank columns stay visually crisp and comparable across all dataset rows.
+max_bubble_size = min(360, max(180, round(2400 / max(num_datasets, 6))));
+min_bubble_size = max(25, round(max_bubble_size * 0.12));
 bubble_color = styles.colors.p_significant;
 bubble_edge_color = styles.colors.marker_edge;
-log_offset = 0.5;
-scale_factor = 2.5;
 
-% Loop over each dataset to plot the frequency bubbles representing the bootstrap rank distribution.
+% Loop over each dataset to plot frequency bubbles representing the bootstrap rank distribution.
 for i = 1:num_datasets
     y_pos = i;
     original_idx = sort_idx(i);
+    if ~isfield(results, 'final_bootstrap_ranks') || isempty(results.final_bootstrap_ranks)
+        continue;
+    end
+    % Filter non-finite entries defensively so relative frequencies sum to 1 over valid draws.
     rank_distribution = results.final_bootstrap_ranks(original_idx, :);
+    rank_distribution = rank_distribution(isfinite(rank_distribution));
+    if isempty(rank_distribution), continue; end
+
     [unique_ranks, ~, group_idx] = unique(rank_distribution);
     counts = accumarray(group_idx, 1);
-    if isempty(counts), continue; end
-    
-    % Scale bubble sizes logarithmically to handle skewed distributions.
-    scaled_sizes = min_bubble_size + ((log(counts + log_offset) * scale_factor) / log(max(counts) + log_offset)) ...
-                      * (max_bubble_size - min_bubble_size);
+    rel_freq = counts / numel(rank_distribution);
+
+    % Scale bubble area linearly with global bootstrap relative frequency (0..1) so
+    % bubble sizes remain strictly comparable across rows (e.g., 100% vs. 5x20%) and
+    % stay consistent with borda_consensus.m.
+    scaled_sizes = min_bubble_size + rel_freq * (max_bubble_size - min_bubble_size);
     scatter(ax_rank, unique_ranks, repmat(y_pos, size(unique_ranks)), scaled_sizes, 'filled', ...
         'MarkerFaceColor', bubble_color, 'MarkerEdgeColor', bubble_edge_color, 'LineWidth', 0.7, ...
         'MarkerFaceAlpha', 0.8, 'HandleVisibility', 'off');
@@ -209,7 +219,7 @@ hold(ax_rank, 'off');
 set(ax_rank, 'YDir', 'reverse', 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
     'YTick', 1:num_datasets, 'YTickLabel', sorted_names, 'TickLabelInterpreter', 'none');
 ylabel(ax_rank, {''}, 'FontSize', styles.font.label, 'Color', styles.colors.text); % No label, names are sufficient.
-xlabel(ax_rank, sprintf(lang.plots.xlabels.final_rank, shared_info.config.ci_level * 100), 'FontSize', styles.font.label, 'Color', styles.colors.text);
+xlabel(ax_rank, sprintf(lang.plots.xlabels.final_rank, ci_level * 100), 'FontSize', styles.font.label, 'Color', styles.colors.text);
 set(ax_rank, 'XGrid', 'on', 'YGrid', 'on', 'GridLineStyle', styles.line.grid, 'box', 'on', 'GridColor', styles.colors.grid_color);
 xticks(ax_rank, 1:num_datasets);
 xlim(ax_rank, [0.5, num_datasets + 0.5]); ylim(ax_rank, [0.5, num_datasets + 0.5]);
