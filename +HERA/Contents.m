@@ -1,5 +1,5 @@
 % HERA Toolbox
-% Version 1.4.11 28-Nov-2026
+% Version 1.5.0 14-Dec-2026
 %
 % HERA: Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm
 %

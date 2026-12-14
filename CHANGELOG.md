@@ -4,8 +4,26 @@ All notable changes to this project will be documented in this file.
 
 > [!WARNING]
 > For the time being, only the latest version is actively supported.
-> Previous versions (including all versions prior to 1.4.11) are considered legacy.
+> Previous versions (including all versions prior to 1.5.0) are considered legacy.
 > Corresponding GitHub releases may have been removed, but the code remains accessible via Git tags for reproducibility.
+
+---
+
+## [1.5.0] - 2026-12-14
+
+### Added
+
+* **JVM-Free macOS Standalone & `hera-python` Launcher:** Enabled `-R -nojvm` standalone builds on MATLAB R2025a+ (`deploy/build_HERA_matlab.m`) and added a cross-platform `hera-python` CLI launcher with `--install-kernel` Jupyter/IDE integration (`deploy/python_assets/launcher.py`), deferred CLI bootstrap in `__init__.py` (`prepare_pypi.py`), and `HERA_MATLAB_RUNTIME` parity in `install_runtime.py`, removing the manual JRE requirement on Apple Silicon macOS.
+* **Validation Guards, CI & Dark-Mode Assets:** Added fail-fast `config.ranking_mode` validation with localized error messages, a Python test CI workflow, dark-mode example plots, and expanded test coverage (61 MATLAB + 16 Python tests, including dynamic thresholds under missing data in Test 11).
+
+### Changed
+
+* **RAM-Independent Reproducible RNG Substreams:** Decoupled chunk-aligned bootstrap RNG substreams (`draw_chunked_indices.m`) from RAM batch sizing with per-stage stream isolation and ranking bootstrap optimizations.
+* **Unified Figure Sizing, Plotting & R2020b Baseline:** Centralized figure sizing (`set_figure_size`), redesigned the Borda consensus plot, aligned detail-comparison sorting and page widths, switched the default Sankey colormap to `turbo` (minimum MATLAB version now R2020b), and updated documentation guides.
+
+### Fixed
+
+* **Console Log Truncation & Edge Cases:** Fixed RAII `diary` lifecycle handling in `setup_environment.m` (`Ranking_*.txt` completeness), hardened statistical/plotting edge cases (power analysis, jackknife, elbow detection, large-N/NaN/tick guards), and resolved mypy typing, multiprocessing, simulation CI, and release upload issues.
 
 ---
 
@@ -264,6 +282,7 @@ All notable changes to this project will be documented in this file.
 
 * **Initial Release of the HERA MATLAB Runtime for MacOS.**
 
+[1.5.0]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.11...v1.5.0
 [1.4.11]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.10...v1.4.11
 [1.4.10]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.9...v1.4.10
 [1.4.9]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.8...v1.4.9

@@ -10,16 +10,16 @@ function version_str = get_version()
 %
 %   If the Git command fails (e.g., Git not installed, not a repository, 
 %   or no tags found), it falls back to defined default version. 
-%   The fallback version is currently defined as 'v1.4.11'. 
+%   The fallback version is currently defined as 'v1.5.0'. 
 %   Please make sure to update this version if a new tag is created!
 %
 % Outputs:
-%   version_str - (char) The version string (e.g., 'v1.4.11').
+%   version_str - (char) The version string (e.g., 'v1.5.0').
 %
 % Author: Lukas von Erdmannsdorff
 
     % Default fallback version used if dynamic retrieval fails or in deployed builds
-    fallback_version = 'v1.4.11';
+    fallback_version = 'v1.5.0';
 
     % Deployed standalone/Python packages must never query git in the user's working directory
     if isdeployed

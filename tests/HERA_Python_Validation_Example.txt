@@ -4,12 +4,19 @@ HERA Python Interface, Packaging & Simulation Validation Log (Example)
 Command:     python3 -m unittest discover -s tests/python -v
 Test Suite:  tests/python/test_python_interface.py
 Environment: Python 3.13.1 (Darwin arm64) | numpy 2.4.4 | pandas 2.2.3 | scipy 1.15.1
-Timestamp:   2026-11-30 23:29:59
+Timestamp:   2026-12-14 10:55:55
 ================================================================================
 
 Running Python Test Suite...
 
+test_install_runtime_override_and_standard_paths (test_python_interface.TestInstallRuntime.test_install_runtime_override_and_standard_paths) ... ok
+test_dispatch_from_env_executes_script_module_and_code (test_python_interface.TestLauncher.test_dispatch_from_env_executes_script_module_and_code) ... ok
+test_install_jupyter_kernel_and_cli_modes (test_python_interface.TestLauncher.test_install_jupyter_kernel_and_cli_modes) ... ok
+test_launcher_flag_parsing_preserves_script_flags (test_python_interface.TestLauncher.test_launcher_flag_parsing_preserves_script_flags) ... ok
+test_linux_windows_env_and_runtime_discovery (test_python_interface.TestLauncher.test_linux_windows_env_and_runtime_discovery) ... ok
+test_macos_apple_silicon_vs_intel_and_env_preservation (test_python_interface.TestLauncher.test_macos_apple_silicon_vs_intel_and_env_preservation) ... ok
 test_cwd_independent_and_full_patching (test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching) ... ok
+test_patched_init_defers_bootstrap_for_cli_helpers (test_python_interface.TestPreparePyPI.test_patched_init_defers_bootstrap_for_cli_helpers) ... ok
 test_complex_array_rejected (test_python_interface.TestRuntimeWrapper.test_complex_array_rejected) ... ok
 test_numeric_lists_paths_none_scalars_and_custom_data (test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data) ... ok
 test_config_modes_and_engine_repo_root (test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root) ... ok
@@ -20,7 +27,7 @@ test_suppress_stdout_stderr_preserves_exceptions (test_python_interface.TestSimu
 test_synthesis_baseline_gradient_spans_exact_endpoints (test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints) ... ok
 
 ----------------------------------------------------------------------
-Ran 9 tests in 1.192s
+Ran 16 tests in 1.872s
 
 OK
 
@@ -28,15 +35,22 @@ Test Results Summary:
     Name                                                                                                       Passed  Failed   Error  Duration [s]
     _________________________________________________________________________________________________________  ______  ______  ______  ____________
 
-    test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching                                 true   false   false      0.176556
-    test_python_interface.TestRuntimeWrapper.test_complex_array_rejected                                         true   false   false      0.001277
-    test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data               true   false   false      0.001257
-    test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root                             true   false   false      0.995726
-    test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing      true   false   false      0.010562
-    test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds                   true   false   false      0.005879
-    test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode                            true   false   false      0.000863
-    test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions                   true   false   false      0.000141
-    test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints             true   false   false      0.000032
+    test_python_interface.TestInstallRuntime.test_install_runtime_override_and_standard_paths                    true   false   false      0.036513
+    test_python_interface.TestLauncher.test_dispatch_from_env_executes_script_module_and_code                    true   false   false      0.306698
+    test_python_interface.TestLauncher.test_install_jupyter_kernel_and_cli_modes                                 true   false   false      0.216384
+    test_python_interface.TestLauncher.test_launcher_flag_parsing_preserves_script_flags                         true   false   false      0.000086
+    test_python_interface.TestLauncher.test_linux_windows_env_and_runtime_discovery                              true   false   false      0.006047
+    test_python_interface.TestLauncher.test_macos_apple_silicon_vs_intel_and_env_preservation                    true   false   false      0.000944
+    test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching                                 true   false   false      0.172947
+    test_python_interface.TestPreparePyPI.test_patched_init_defers_bootstrap_for_cli_helpers                     true   false   false      0.187887
+    test_python_interface.TestRuntimeWrapper.test_complex_array_rejected                                         true   false   false      0.000648
+    test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data               true   false   false      0.002729
+    test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root                             true   false   false      0.920522
+    test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing      true   false   false      0.014025
+    test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds                   true   false   false      0.005570
+    test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode                            true   false   false      0.000544
+    test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions                   true   false   false      0.000122
+    test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints             true   false   false      0.000023
 
-Summary: 9/9 passed, 0 failed, 0 errors (Total: 1.192 s)
+Summary: 16/16 passed, 0 failed, 0 errors (Total: 1.872 s)
 Status:  PASS
