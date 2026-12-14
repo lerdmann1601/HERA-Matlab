@@ -843,24 +843,25 @@ classdef UnitTests < matlab.unittest.TestCase
         end
 
         function test_threshold_distributions_invariance_and_edge_cases(testCase)
-            % Case: Threshold Distributions |Cliff's Delta| Sign-Invariance, Bounded KDE, and NaN Guards
+            % Case: Threshold Distributions |Cliff's Delta| Sign-Invariance, Flush Domain Bins, and NaN Guards
             % Description: Verifies that HERA.plot.threshold_distributions Plot 2 uses order-invariant
             %              |Cliff's Delta| in [0, 1] (identical under sign reversal of d_vals_all),
-            %              confines reflection KDE curves within mathematical domains ([0, 1] and [0, 2]),
-            %              and handles NaN-contaminated or all-NaN bootstrap arrays gracefully.
+            %              constructs flush equal-width domain-aligned bins without KDE smoothing
+            %              or impossible-region overhangs (< 0 or > 1), preserves exact boundary
+            %              observations (0 and 1), and handles constant/NaN metrics gracefully.
 
             d_vals = [-1.0; -0.8; -0.4; 0.0; 0.25; 0.6; 0.8; 1.0; NaN];
             rel_vals = [0.0; 0.12; 0.35; 0.55; 0.90; 1.40; 1.85; 2.0; NaN];
-            boot_d = {[0.35; 0.40; 0.45; 0.50; NaN], NaN(5, 1)};
-            boot_r = {[0.10; 0.15; 0.20; 0.25; NaN], NaN(5, 1)};
+            boot_d = {[0.35; 0.40; 0.45; 0.50; NaN], [1.0; 1.0; 1.0], NaN(5, 1)};
+            boot_r = {[0.10; 0.15; 0.20; 0.25; NaN], [0.0; 0.0; 0.0], NaN(5, 1)};
 
-            d_mat = [d_vals, NaN(size(d_vals))];
-            r_mat = [rel_vals, NaN(size(rel_vals))];
-            d_thr = [0.30, NaN];
-            r_thr = [0.18, NaN];
-            r_thr_b = [0.12, NaN];
+            d_mat = [d_vals, ones(size(d_vals)), NaN(size(d_vals))];
+            r_mat = [rel_vals, zeros(size(rel_vals)), NaN(size(rel_vals))];
+            d_thr = [0.30, 1.0, NaN];
+            r_thr = [0.18, 0.0, NaN];
+            r_thr_b = [0.12, 0.0, NaN];
 
-            metric_names = {'MetricValid', 'MetricAllNaN'};
+            metric_names = {'MetricValid', 'MetricConstBoundary', 'MetricAllNaN'};
             styles = HERA.design('light', 4, false);
             cfg = struct('timestamp', 'TestThrDist');
 
@@ -878,43 +879,66 @@ classdef UnitTests < matlab.unittest.TestCase
                 'HERA.plot.threshold_distributions(boot_d, boot_r, -d_mat, r_mat, d_thr, r_thr, r_thr_b, 100, metric_names, styles, testCase.lang, tmp_dir, cfg);');
             cleanup_2 = onCleanup(@() close([h_thr_2(isgraphics(h_thr_2)), h_raw_2(isgraphics(h_raw_2))]));
 
-            testCase.verifyTrue(isgraphics(h_thr_1) && isgraphics(h_raw_1), 'Both figures must render with NaN metrics');
+            testCase.verifyTrue(isgraphics(h_thr_1) && isgraphics(h_raw_1), 'Both figures must render with constant and NaN metrics');
 
-            % Locate MetricValid |Cliff's Delta| and RelDiff subplots on both raw figures
+            % Locate MetricValid and MetricConstBoundary subplots on both raw figures
             ax_raw_1 = findall(h_raw_1, 'Type', 'axes');
             ax_raw_2 = findall(h_raw_2, 'Type', 'axes');
             ax_d1 = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_raw_1));
             ax_d2 = ax_raw_2(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_raw_2));
             ax_r1 = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Rel Diff'), ax_raw_1));
+            ax_dc = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricConstBoundary - Cliff''s Delta'), ax_raw_1));
 
             testCase.verifyEqual(ax_d1.XLabel.String, '|Cliff''s Delta|', ...
                 'Raw Cliff''s Delta histogram must label X-axis as |Cliff''s Delta|');
 
-            % Histogram values and KDE curves must be bit-identical under sign flip (column-order invariance)
+            % Histogram values and bin edges must be bit-identical under sign flip (column-order invariance)
             hist_d1 = findall(ax_d1, 'Type', 'Histogram');
             hist_d2 = findall(ax_d2, 'Type', 'Histogram');
+            hist_r1 = findall(ax_r1, 'Type', 'Histogram');
+            hist_dc = findall(ax_dc, 'Type', 'Histogram');
+
             testCase.verifyEqual(hist_d1.Values, hist_d2.Values, 'AbsTol', 1e-12, ...
                 '|Cliff''s Delta| histogram must be invariant to dataset column order / sign reversal');
             testCase.verifyEqual(hist_d1.BinEdges, hist_d2.BinEdges, 'AbsTol', 1e-12);
 
-            line_d1 = findall(ax_d1, 'Type', 'Line');
-            line_d2 = findall(ax_d2, 'Type', 'Line');
-            testCase.verifyNotEmpty(line_d1, 'Expected KDE overlay line on |Cliff''s Delta| subplot');
-            testCase.verifyEqual(line_d1.XData, line_d2.XData, 'AbsTol', 1e-12);
-            testCase.verifyEqual(line_d1.YData, line_d2.YData, 'AbsTol', 1e-12);
+            % Flush domain-aligned equal-width bins: strictly within [0, 1] / [0, 2], all points captured, no KDE
+            testCase.verifyEqual(sum(hist_d1.Values), 1.0, 'AbsTol', 1e-12, 'All finite |Cliff''s Delta| values incl. 0 and 1 must be binned');
+            testCase.verifyEqual(sum(hist_r1.Values), 1.0, 'AbsTol', 1e-12, 'All finite RelDiff values incl. 0 and 2 must be binned');
+            testCase.verifyGreaterThanOrEqual(hist_d1.BinEdges(1), 0, '|Cliff''s Delta| bins must not extend below 0');
+            testCase.verifyLessThanOrEqual(hist_d1.BinEdges(end), 1, '|Cliff''s Delta| bins must not extend above 1');
+            testCase.verifyGreaterThanOrEqual(hist_r1.BinEdges(1), 0, 'RelDiff bins must not extend below 0');
+            testCase.verifyLessThanOrEqual(hist_r1.BinEdges(end), 2, 'RelDiff bins must not extend above 2');
+            testCase.verifyEqual(diff(hist_d1.BinEdges), repmat(hist_d1.BinEdges(2) - hist_d1.BinEdges(1), 1, numel(hist_d1.Values)), ...
+                'AbsTol', 1e-12, 'All |Cliff''s Delta| bins must have strictly equal width');
+            testCase.verifyEqual(ax_d1.XLim, [hist_d1.BinEdges(1), hist_d1.BinEdges(end)], 'AbsTol', 1e-12);
+            testCase.verifyEqual(ax_r1.XLim, [hist_r1.BinEdges(1), hist_r1.BinEdges(end)], 'AbsTol', 1e-12);
 
-            % Reflection KDE curves must stay strictly inside mathematical domains [0, 1] and [0, 2]
-            % and remain non-zero at active boundary endpoints (no artificial vertical drop to 0)
-            testCase.verifyGreaterThanOrEqual(min(line_d1.XData), 0, 'KDE for |Cliff''s Delta| must not leak below 0');
-            testCase.verifyLessThanOrEqual(max(line_d1.XData), 1, 'KDE for |Cliff''s Delta| must not leak above 1');
-            testCase.verifyGreaterThan(line_d1.YData(1), 0, 'KDE at x=0 boundary must not drop artificially to 0');
-            testCase.verifyGreaterThan(line_d1.YData(end), 0, 'KDE at x=1 boundary must not drop artificially to 0');
+            % Constant boundary data (all |d| = 1) must remain strictly inside [0, 1]
+            testCase.verifyGreaterThanOrEqual(hist_dc.BinEdges(1), 0);
+            testCase.verifyLessThanOrEqual(hist_dc.BinEdges(end), 1);
+            testCase.verifyEqual(sum(hist_dc.Values), 1.0, 'AbsTol', 1e-12);
 
-            line_r1 = findall(ax_r1, 'Type', 'Line');
-            testCase.verifyNotEmpty(line_r1, 'Expected KDE overlay line on RelDiff subplot');
-            testCase.verifyGreaterThanOrEqual(min(line_r1.XData), 0, 'KDE for RelDiff must not leak below 0');
-            testCase.verifyLessThanOrEqual(max(line_r1.XData), 2, 'KDE for RelDiff must not leak above 2');
-            testCase.verifyGreaterThan(line_r1.YData(1), 0, 'KDE for RelDiff at x=0 must not drop artificially to 0');
+            % Plot 1 (Bootstrap Thresholds) must likewise use flush domain-aligned bins without >1 overhang
+            ax_thr_1 = findall(h_thr_1, 'Type', 'axes');
+            ax_td1 = ax_thr_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_thr_1));
+            ax_tdc = ax_thr_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricConstBoundary - Cliff''s Delta'), ax_thr_1));
+            ax_tr1 = ax_thr_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Rel Diff'), ax_thr_1));
+            hist_td1 = findall(ax_td1, 'Type', 'Histogram');
+            hist_tdc = findall(ax_tdc, 'Type', 'Histogram');
+            hist_tr1 = findall(ax_tr1, 'Type', 'Histogram');
+
+            testCase.verifyGreaterThanOrEqual(hist_td1.BinEdges(1), 0);
+            testCase.verifyLessThanOrEqual(hist_td1.BinEdges(end), 1);
+            testCase.verifyEqual(sum(hist_td1.Values), 1.0, 'AbsTol', 1e-12);
+            testCase.verifyLessThanOrEqual(hist_tdc.BinEdges(end), 1, 'Plot 1 constant |d|=1 bar must not extend past 1');
+            testCase.verifyGreaterThanOrEqual(hist_tr1.BinEdges(1), 0);
+            testCase.verifyLessThanOrEqual(hist_tr1.BinEdges(end), 2);
+            testCase.verifyEqual(sum(hist_tr1.Values), 1.0, 'AbsTol', 1e-12);
+
+            % Pure probability histogram: no KDE overlay line
+            testCase.verifyEmpty(findall(ax_d1, 'Type', 'Line'), 'Raw |Cliff''s Delta| histogram must not draw a KDE overlay');
+            testCase.verifyEmpty(findall(ax_r1, 'Type', 'Line'), 'Raw RelDiff histogram must not draw a KDE overlay');
 
             clear cleanup_2 cleanup_1 cleanup_dir;
         end
