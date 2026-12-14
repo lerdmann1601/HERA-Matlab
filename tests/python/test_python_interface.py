@@ -161,7 +161,8 @@ class TestRuntimeWrapper(unittest.TestCase):
                         (self_run_dir / "Ranking_20261214_120000.txt").touch()
                         assert isinstance(out_stream, io.StringIO)
                         out_stream.write("Ranking is starting...\r\nTotal execution time: 0.50 s\r\n")
-                        return {"meta": {"timestamp": "20261214_120000"}, "final_rank": _FakeMatlabDouble([[1.0]])}
+                        # Real export_results.m returns base_name with the "Ranking_" prefix
+                        return {"meta": {"timestamp": "Ranking_20261214_120000"}, "final_rank": _FakeMatlabDouble([[1.0]])}
                     if mode == "non_empty":
                         self_run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120001"
                         self_run_dir.mkdir(parents=True)

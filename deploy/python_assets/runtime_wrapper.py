@@ -130,12 +130,14 @@ def _backfill_empty_diary_log(
 
     exact_candidates: List[Path] = []
 
-    # 1. Exact path from returned results.meta.timestamp + base_dirs (language-independent)
+    # 1. Exact path from returned results.meta.timestamp + base_dirs (language-independent).
+    #    Note: export_results.m stores base_name (e.g. "Ranking_20261214_121245"), so avoid double-prefixing.
     if isinstance(result, dict):
         meta = result.get("meta")
         ts = meta.get("timestamp") if isinstance(meta, dict) else None
         if isinstance(ts, str) and ts.strip():
-            folder_name = f"Ranking_{ts.strip()}"
+            ts_clean = ts.strip()
+            folder_name = ts_clean if ts_clean.startswith("Ranking_") else f"Ranking_{ts_clean}"
             for base in base_dirs:
                 exact_candidates.append(base / folder_name / f"{folder_name}.txt")
 
