@@ -48,6 +48,7 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
 > ```
 >
 > You can safely dismiss both notices:
+>
 > * **Path configuration (`DYLD_LIBRARY_PATH`)** is not necessary because the included `HERA_Launcher.command` script resolves all paths and runtime libraries automatically.
 > * **Java Runtime (JRE) on Apple Silicon** is not necessary because HERA standalone releases (compiled on MATLAB R2025a+) are built in JVM-free mode (`-R -nojvm`) and never load Java at runtime.
 

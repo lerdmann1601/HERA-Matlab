@@ -56,12 +56,16 @@ Then select **`Python (HERA-Matlab)`** in the kernel picker of JupyterLab, Jupyt
 > `hera-python` automatically launches `mwpython` with `-mlstartup -nojvm` so HERA's full statistical, parallel, PNG, and PDF pipeline runs **without installing Java** (even for `-m`, `-c`, and Jupyter kernels).
 >
 > * **Direct `mwpython` usage (optional):** If you prefer invoking MathWorks' `mwpython` directly instead of `hera-python`, run:
+>
 >   ```bash
 >   /Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py
 >   ```
+>
 >   *(On macOS, `hera_matlab.initialize_runtime(['-nojvm'])` is ignored by MATLAB Runtime, and MathWorks' `mwpython` drops `-mlstartup` when combined with `-m` or `-c`—use `hera-python` for modules and notebooks.)*
 > * **Enabling Java (optional):** Pass `hera-python --with-jvm ...` (or install Amazon Corretto 11; see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)) if you combine HERA with Java-dependent MATLAB packages.
 > * **Custom Runtime path:** Pass `--runtime /path/to/R2025b` or set `HERA_MATLAB_RUNTIME=/path/to/R2025b`.
+
+---
 
 > [!NOTE]
 > **Python Version Compatibility:**
@@ -156,12 +160,13 @@ print(f"Final Ranks: {results['final_rank']}")
 
 > [!NOTE]
 > **Runtime Lifecycle, Thread Safety & Offline Mode:**
+>
 > * **Context Manager & Cleanup**: Using `with hera_matlab.initialize() as hera:` (or calling `hera.terminate()`) cleanly releases the package handle; explicit cleanup is recommended in interactive sessions (e.g., Jupyter).
 > * **Irreversibility of `terminate_runtime()`**: Calling the global `hera_matlab.terminate_runtime()` shuts down the embedded MATLAB Runtime for the entire Python process; it **cannot** be re-initialized in the same process.
 > * **Thread Safety**: The MATLAB Runtime is not thread-safe for concurrent calls from multiple Python threads. Invoke `hera` from a single thread per process, and use Python's `multiprocessing` module if you need parallel process-level execution.
 > * **Air-Gapped / HPC Environments**: Set the environment variable `HERA_NO_UPDATE_CHECK=1` (or `check_updates: False` in `config`) to disable automatic startup version checks.
 
-See [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Results_Structure_Reference) for a complete list of available fields
+See [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Results_Structure_Reference) for a complete list of available fields.
 
 ## 3. Running the Test Suite
 
