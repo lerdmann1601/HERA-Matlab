@@ -18,6 +18,7 @@ classdef UnitTests < matlab.unittest.TestCase
     %   - get_batch_config: Batch sizing logic
     %   - get_target_memory: Memory detection and safety limits
     %   - Ranking Mode Runtime Validation (fail-fast guards in setup_environment and calculate_ranking)
+    %   - Detail Comparison Plot Sorting & Edge Cases (effect-size ordering, tie-breaking, NaN/empty guards)
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -558,6 +559,132 @@ classdef UnitTests < matlab.unittest.TestCase
                 'ranking_mode', 'M1_M2_M3A', 'output_dir', tempdir, 'quiet_mode', true);
             testCase.verifyError(@() HERA.run.setup_environment(bad_ui), ...
                 'HERA:InvalidRankingMode', 'setup_environment must fail fast on invalid ranking_mode');
+        end
+
+        function test_detail_comparison_sorting_and_edge_cases(testCase)
+            % Case: Detail Comparison Effect-Size-First Sorting and Edge Cases
+            % Description: Verifies that HERA.plot.detail_comparison groups significant
+            %              (non-neutral) pairs above neutral pairs, orders strictly by
+            %              |Cliff's Delta| -> RelDiff -> raw p-value -> pair_idx (decoupled
+            %              from the 1e-4 log-axis display floor), handles sign invariance,
+            %              1e-16 floating-point ties, untestable/NaN pairs, and empty inputs.
+
+            % Build 5 datasets -> 10 pairs covering every sorting and edge-case path:
+            %  1: (D1,D2) sig, |d|=1.0,      rel=0.50, p=1e-5       -> Rank 2 (ceiling tie, higher raw p)
+            %  2: (D1,D3) sig, |d|=1.0,      rel=0.50, p=1e-8       -> Rank 1 (ceiling tie, lower raw p < 1e-4)
+            %  3: (D1,D4) sig, |d|=0.801,    rel=0.10, p=0.004      -> Rank 3 (real 0.001 delta diff beats reldiff & p)
+            %  4: (D1,D5) sig, d=+0.8+2e-16, rel=0.30, p=1e-6       -> Rank 5 (1e-16 tie with pair 5, lower reldiff)
+            %  5: (D2,D3) sig, d=-0.80,      rel=0.65, p=0.003      -> Rank 4 (sign-invariant tie with pair 4, higher reldiff)
+            %  6: (D2,D4) sig, |d|=0.40,     rel=0.90, p=1e-9       -> Rank 6 (smallest sig |d|, beats all neutral pairs)
+            %  7: (D2,D5) neu, |d|=0.95,     rel=0.90, p=0.08       -> Rank 7 (highest tested neutral |d|)
+            %  8: (D3,D4) neu, |d|=0.30,     rel=0.20, p=0.25       -> Rank 8 (tested neutral, exact tie with pair 9 -> lower pair_idx)
+            %  9: (D3,D5) neu, |d|=0.30,     rel=0.20, p=0.25       -> Rank 9 (tested neutral, exact tie with pair 8 -> higher pair_idx)
+            % 10: (D4,D5) neu, |d|=1.0,      rel=0.60, p=NaN        -> Rank 10 (untestable n=1 artifact placed below tested neutral)
+            ds_names = {'D1', 'D2', 'D3', 'D4', 'D5', 'D6'};
+            pairs = [nchoosek(1:5, 2); 5, 6];
+            num_pairs = size(pairs, 1);
+
+            d_vals   = [ 1.0;  -1.0;  0.801;  0.8 + 2e-16; -0.8;  0.4;  0.95;  0.30;  0.30;  1.0;  NaN];
+            rel_vals = [0.50;  0.50;  0.10;   0.30;         0.65; 0.90; 0.90;  0.20;  0.20;  0.60;  NaN];
+            p_vals   = [1e-5;  1e-8;  0.004;  1e-6;         0.003; 1e-9; 0.08;  0.25;  0.25;  NaN;  NaN];
+            is_sig   = [true;  true;  true;   true;         true;  true; false; false; false; false; false];
+
+            n_ds = numel(ds_names);
+            p_mat = NaN(n_ds);
+            alpha_mat = NaN(n_ds);
+            sig_mat = false(n_ds);
+            for k = 1:num_pairs
+                i = pairs(k, 1);
+                j = pairs(k, 2);
+                p_mat(i, j) = p_vals(k);
+                p_mat(j, i) = p_vals(k);
+                if ~isnan(p_vals(k))
+                    alpha_mat(i, j) = 0.05 / num_pairs;
+                    alpha_mat(j, i) = 0.05 / num_pairs;
+                end
+                if is_sig(k)
+                    if d_vals(k) >= 0
+                        sig_mat(i, j) = true;
+                    else
+                        sig_mat(j, i) = true;
+                    end
+                end
+            end
+
+            results = struct();
+            results.all_p_value_matrices = {p_mat};
+            results.all_alpha_matrices = {alpha_mat};
+            results.all_sig_matrices = {sig_mat};
+            results.d_vals_all = d_vals;
+            results.rel_vals_all = rel_vals;
+            results.ci_d_all = cat(2, d_vals - 0.05, d_vals + 0.05);
+            results.ci_r_all = cat(2, max(0, rel_vals - 0.05), rel_vals + 0.05);
+
+            thresholds = struct('d_thresh', 0.2, 'rel_thresh', 0.05);
+            shared_info = struct();
+            shared_info.metric_names = {'MetricA'};
+            shared_info.dataset_names = ds_names;
+            shared_info.pair_idx_all = pairs;
+            shared_info.config = struct('ci_level', 0.95, 'timestamp', 'TestSort');
+
+            styles = HERA.design('light', n_ds, false);
+
+            tmp_dir = tempname;
+            mkdir(tmp_dir);
+            cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
+
+            [~, handles] = evalc('HERA.plot.detail_comparison(1, results, thresholds, shared_info, styles, testCase.lang, tmp_dir);');
+            cleanup_fig = onCleanup(@() close(handles(isgraphics(handles))));
+
+            testCase.verifyEqual(numel(handles), 1, 'Expected a single figure page for 11 pairs');
+            testCase.verifyTrue(isgraphics(handles(1)), 'Returned figure handle must be valid');
+
+            % Inspect plotted Y-axis labels across all three subplots to verify synchronized order
+            ax_all = findall(handles(1), 'Type', 'axes');
+            testCase.verifyEqual(numel(ax_all), 3, 'Expected 3 subplots (p-value, Delta, RelDiff)');
+
+            expected_labels = { ...
+                'D1 vs D3'; ... % #1: sig, |d|=1.0, rel=0.50, p=1e-8
+                'D1 vs D2'; ... % #2: sig, |d|=1.0, rel=0.50, p=1e-5
+                'D1 vs D4'; ... % #3: sig, |d|=0.801, rel=0.10, p=0.004
+                'D2 vs D3'; ... % #4: sig, |d|=0.80 (-0.80), rel=0.65, p=0.003
+                'D1 vs D5'; ... % #5: sig, |d|=0.80 (+0.80+2e-16), rel=0.30, p=1e-6
+                'D2 vs D4'; ... % #6: sig, |d|=0.40, rel=0.90, p=1e-9
+                'D2 vs D5'; ... % #7: neu, |d|=0.95, rel=0.90, p=0.08
+                'D3 vs D4'; ... % #8: neu, |d|=0.30, rel=0.20, p=0.25 (pair_idx 8)
+                'D3 vs D5'; ... % #9: neu, |d|=0.30, rel=0.20, p=0.25 (pair_idx 9)
+                'D4 vs D5'; ... % #10: neu, untestable p=NaN, |d|=1.0
+                'D5 vs D6'  ... % #11: neu, all-NaN disjoint pair
+            };
+            for a_idx = 1:numel(ax_all)
+                testCase.verifyEqual(cellstr(ax_all(a_idx).YTickLabel), expected_labels, ...
+                    'Detail comparison plot order must follow sig -> completeness -> |d| -> reldiff -> raw p -> pair_idx');
+            end
+
+            % Verify visual p-value floor (1e-4) and NaN preservation on the log p-value subplot
+            ax_p = findobj(ax_all, 'XScale', 'log');
+            testCase.verifyEqual(numel(ax_p), 1, 'Expected exactly one log-scale p-value subplot');
+            bar_p = findobj(ax_p, 'Type', 'Bar');
+            testCase.verifyEqual(bar_p.YData(1), 1e-4, 'AbsTol', 1e-8, 'p <= 1e-4 bars must stay clamped to 1e-4 display floor');
+            testCase.verifyTrue(isnan(bar_p.YData(10)) && isnan(bar_p.YData(11)), ...
+                'Missing p-values must remain NaN on the log p-value subplot');
+
+            % Verify raw signed Cliff's Delta values remain intact (only sort key is rounded/abs)
+            ax_d = ax_all(arrayfun(@(a) isequal(a.XLim, [-1.1, 1.1]), ax_all));
+            testCase.verifyEqual(numel(ax_d), 1, 'Expected Cliff''s Delta subplot with [-1.1, 1.1] XLim');
+            bar_d = findobj(ax_d, 'Type', 'Bar');
+            testCase.verifyEqual(bar_d.YData(1), -1.0, 'AbsTol', 1e-12, 'Signed Cliff''s Delta must be preserved on #1');
+            testCase.verifyEqual(bar_d.YData(4), -0.8, 'AbsTol', 1e-12, 'Signed Cliff''s Delta must be preserved on #4');
+            testCase.verifyEqual(bar_d.YData(5), 0.8 + 2e-16, 'AbsTol', 1e-15, 'Raw Cliff''s Delta must not be mutated by sort tolerance');
+            testCase.verifyTrue(isnan(bar_d.YData(11)), 'All-NaN pair must remain NaN on Cliff''s Delta subplot');
+
+            % Verify empty-pair guard returns empty gobjects without throwing
+            shared_empty = shared_info;
+            shared_empty.pair_idx_all = zeros(0, 2);
+            empty_handles = HERA.plot.detail_comparison(1, results, thresholds, shared_empty, styles, testCase.lang, tmp_dir);
+            testCase.verifyEmpty(empty_handles, 'Empty pair_idx_all should return empty graphics array');
+
+            clear cleanup_fig cleanup_dir;
         end
         
     end

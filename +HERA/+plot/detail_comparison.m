@@ -9,8 +9,14 @@ function handles_list = detail_comparison(metric_idx, results, thresholds, share
 %   This function creates detailed graphical comparisons for all dataset pairs regarding
 %   a specific metric. For each pair, it visualizes:
 %   1. Statistical significance (p-value with Holm-Bonferroni thresholds).
-%   2. Effect size (Cliff's Delta with 95% BCa Confidence Intervals).
-%   3. Relative mean difference (with 95% BCa Confidence Intervals).
+%   2. Effect size (Cliff's Delta with BCa Confidence Intervals).
+%   3. Relative mean difference (with BCa Confidence Intervals).
+%
+%   Pairs are grouped by decision outcome (significant vs. neutral) and ordered by
+%   descending effect size (|Cliff's Delta|, then relative mean difference), with
+%   raw p-value and original pair index as deterministic tie-breakers. Incomplete
+%   or untestable comparisons (non-finite p-value, delta, or relative difference)
+%   are placed at the bottom of their significance group.
 %
 %   Due to the potentially large number of pairs, the function supports pagination,
 %   generating multiple PNG files if necessary (default: 25 comparisons per page).
@@ -37,6 +43,10 @@ pair_idx_all = shared_info.pair_idx_all;
 d_thresh = thresholds.d_thresh;
 rel_thresh = thresholds.rel_thresh;
 num_pairs = size(pair_idx_all, 1); % Total number of pairwise comparisons.
+if num_pairs == 0
+    handles_list = gobjects(1, 0);
+    return;
+end
 
 % Define pagination: set the max number of comparisons per plot page.
 items_per_page = 25;
@@ -46,51 +56,76 @@ handles_list = gobjects(1, num_pages);
 
 % Prepare and sort all plot data once into a single table for efficient handling.
 plot_data = table();
-% Store original indices to retrieve CI data later after sorting.
+% Store original indices to retrieve CI data later after sorting and for deterministic tie-breaking.
 plot_data.pair_idx = (1:num_pairs)';
 
-% Extract the p-values and Holm-Bonferroni corrected alpha thresholds for the current metric from the full results matrices.
-% sub2ind converts the [i, j] pairs into linear indices for the matrix.
-p_values = results.all_p_value_matrices{metric_idx}(sub2ind(size(results.all_p_value_matrices{metric_idx}), ...
-           pair_idx_all(:,1), pair_idx_all(:,2)));
-plot_data.p_values = p_values;
-plot_data.alpha_holm = results.all_alpha_matrices{metric_idx}(sub2ind(size(results.all_alpha_matrices{metric_idx}), ...
-                       pair_idx_all(:,1), pair_idx_all(:,2)));
+% Extract the p-values, Holm-Bonferroni corrected alpha thresholds, and significance flags
+% for the current metric from the full result matrices using linear indexing.
+p_mat = results.all_p_value_matrices{metric_idx};
+alpha_mat = results.all_alpha_matrices{metric_idx};
+sig_mat = results.all_sig_matrices{metric_idx};
+lin_ij = sub2ind(size(p_mat), pair_idx_all(:,1), pair_idx_all(:,2));
+lin_ji = sub2ind(size(sig_mat), pair_idx_all(:,2), pair_idx_all(:,1));
+
+p_values = p_mat(lin_ij);
+alpha_holm = alpha_mat(lin_ij);
+plot_data.p_values = p_values(:);
+plot_data.alpha_holm = alpha_holm(:);
 
 % Extract effect size data for the current metric.
-plot_data.delta = results.d_vals_all(:, metric_idx);
-plot_data.abs_delta = abs(plot_data.delta); % Used for sorting.
-plot_data.reldiff = results.rel_vals_all(:, metric_idx);
+delta_vals = results.d_vals_all(:, metric_idx);
+rel_vals = results.rel_vals_all(:, metric_idx);
+plot_data.delta = delta_vals(:);
+plot_data.abs_delta = abs(plot_data.delta); % Sign-invariant magnitude used for sorting.
+plot_data.reldiff = rel_vals(:);
 
 % Check the final significance matrix (which includes p, delta, and rel_diff criteria).
-% A pair is significant if either (i,j) or (j,i) was marked as a "win".
-plot_data.is_significant_p = results.all_sig_matrices{metric_idx}(sub2ind(size(results.all_sig_matrices{metric_idx}), ...
-                             pair_idx_all(:,1), pair_idx_all(:,2))) | ...
-                             results.all_sig_matrices{metric_idx}(sub2ind(size(results.all_sig_matrices{metric_idx}), ...
-                             pair_idx_all(:,2), pair_idx_all(:,1)));
+% A pair is significant (non-neutral) if either (i,j) or (j,i) was marked as a "win".
+is_sig_pair = logical(sig_mat(lin_ij)) | logical(sig_mat(lin_ji));
+plot_data.is_significant_p = is_sig_pair(:);
                              
 % Generate Y-axis labels for each comparison (e.g., "DatasetA vs DatasetB").
 y_labels = cell(num_pairs, 1);
 for i = 1:num_pairs, y_labels{i} = sprintf('%s vs %s', dataset_names{pair_idx_all(i,1)}, dataset_names{pair_idx_all(i,2)}); end
 plot_data.labels = y_labels;
 
-% Set a shared display floor for p-values to prevent log(0) issues, improve readability,
-% and keep sorting aligned with the visually clamped p-value bars.
-p_min_display_floor = 1e-4;
-plot_data.p_display = max(plot_data.p_values, p_min_display_floor, 'includenan');
+% Flag comparisons with complete, finite statistics across all three plotted criteria.
+% This keeps untestable or incomplete pairs (e.g., n_valid = 1 yielding p = NaN despite a
+% finite point estimate |d| = 1, or disjoint n_valid = 0 all-NaN pairs) at the bottom of
+% their significance group rather than ahead of genuinely tested neutral pairs.
+plot_data.has_complete_stats = isfinite(plot_data.p_values) & ...
+                               isfinite(plot_data.abs_delta) & ...
+                               isfinite(plot_data.reldiff);
 
-% Sort the data table for plotting.
-% This multi-level sort ensures that:
-% 1. Significant "wins" are grouped at the top ('descend').
-% 2. Within groups, pairs are ordered by visually displayed p-value ('ascend') so all
-%    highly significant pairs clamped at p <= 1e-4 are ranked by effect size rather than
-%    invisible floating-point differences in raw p-values.
-% 3. Ties (including all p <= 1e-4 pairs) are broken by Cliff's Delta ('descend'),
-%    Relative Mean Difference ('descend'), and finally raw p-value ('ascend').
-% Missing/NaN entries are always placed at the bottom of their significance group.
+% Apply a minimal floating-point tie guard (1e-12, consistent with HERA's zero tolerance)
+% ONLY to the sorting keys so IEEE-754 rounding noise (~1e-16, e.g., between rank-based and
+% matrix Cliff's Delta paths or opposite signs) does not prevent relative difference tie-breaking.
+% Map any non-finite values (NaN/Inf) to NaN in sort keys so 'MissingPlacement', 'last'
+% places them consistently without modifying the raw plotted values.
+sort_tol_digits = 12;
+abs_delta_sort = round(plot_data.abs_delta, sort_tol_digits);
+abs_delta_sort(~isfinite(abs_delta_sort)) = NaN;
+reldiff_sort = round(plot_data.reldiff, sort_tol_digits);
+reldiff_sort(~isfinite(reldiff_sort)) = NaN;
+p_sort = plot_data.p_values;
+p_sort(~isfinite(p_sort)) = NaN;
+
+plot_data.abs_delta_sort = abs_delta_sort;
+plot_data.reldiff_sort = reldiff_sort;
+plot_data.p_sort = p_sort;
+
+% Sort the data table for plotting using an effect-size-first hierarchy, cleanly decoupled
+% from the visual log-axis floor (1e-4) used in Subplot 1:
+% 1. Decision outcome ('is_significant_p', 'descend'): significant (non-neutral) pairs above neutral pairs.
+% 2. Statistical completeness ('has_complete_stats', 'descend'): complete finite pairs above untestable/incomplete pairs.
+% 3. Primary effect size ('abs_delta_sort', 'descend'): sign-invariant magnitude |Cliff's Delta|.
+% 4. Secondary effect size ('reldiff_sort', 'descend'): relative mean difference (breaks ties, e.g. at |d| = 1).
+% 5. Raw p-value ('p_sort', 'ascend'): unclamped statistical tie-breaker.
+% 6. Original pair index ('pair_idx', 'ascend'): deterministic fallback for exact ties.
+% Missing/NaN entries are always placed at the bottom of each subgroup.
 plot_data_sorted = sortrows(plot_data, ...
-    {'is_significant_p', 'p_display', 'abs_delta', 'reldiff', 'p_values'}, ...
-    {'descend', 'ascend', 'descend', 'descend', 'ascend'}, ...
+    {'is_significant_p', 'has_complete_stats', 'abs_delta_sort', 'reldiff_sort', 'p_sort', 'pair_idx'}, ...
+    {'descend', 'descend', 'descend', 'descend', 'ascend', 'ascend'}, ...
     'MissingPlacement', 'last');
 
 % Compute uniform physical figure width once across all pairs so every page of a
@@ -138,6 +173,9 @@ for page = 1:num_pages
     % Subplot 1: p-values (log scale)
     ax1 = nexttile;
     hold(ax1, 'on');
+    % Apply a display-only floor for the log p-value axis to prevent log(0) issues
+    % while keeping statistical ordering completely independent of axis clamping.
+    p_min_display_floor = 1e-4;
     % Add tiny random jitter to visually separate identical p-values while preserving NaN entries.
     jitter = (rand(size(page_data.p_values))) * 1e-9;
     p_values_for_plot = max(page_data.p_values + jitter, p_min_display_floor, 'includenan');
