@@ -1,6 +1,11 @@
 
+import io
+import json
+import re
+import sys
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 try:
     import numpy as np
@@ -22,6 +27,178 @@ except ImportError:
 
 # Config keys whose top-level sequence must remain a MATLAB cell array (not collapsed into a numeric matrix).
 _CELL_LIST_KEYS = frozenset({"custom_data", "metric_names", "dataset_names", "available_metrics"})
+
+# Patterns matching HERA's console log paths in run_ranking, run_unit_test, and convergence_analysis
+_LOG_FILE_LINE_RE = re.compile(r"^\s*Log File:\s+(.+?\.txt)(?:\s+\(.*\))?\s*$", re.MULTILINE)
+_RANKING_DIR_QUOTED_RE = re.compile(r'"([^"\r\n]*Ranking_\d{8}_\d{6}(?:_\d+)?)"')
+_SAVING_TO_DIR_RE = re.compile(
+    r"^\s*(?:Auto-Log Mode|Custom Log Path)\s+enabled\.\s+Saving to:\s+(.+?)(?:\s+\((?:Documents|TempDir).*\))?\s*$",
+    re.MULTILINE,
+)
+_DIARY_GLOB_PATTERNS: Tuple[str, ...] = (
+    "Ranking_*/Ranking_*.txt",
+    "HERA_Validation_*.txt",
+    "Robustness_Report_*/conv_log_*.txt",
+    "conv_log_*.txt",
+)
+
+
+class _TeeStringIO(io.StringIO):
+    """
+    ``io.StringIO`` subclass accepted by MATLAB Compiler SDK's ``stdout`` kwarg.
+
+    Mirrors MATLAB console output to Python's active ``sys.stdout`` while keeping
+    an in-memory buffer so empty MATLAB ``diary`` files created under ``matlab_pysdk``
+    can be backfilled on disk once the call finishes.
+    """
+
+    def write(self, s: str) -> int:
+        written = super().write(s)
+        target = sys.stdout
+        if target is not None and target is not self:
+            try:
+                target.write(s)
+                target.flush()
+            except Exception:
+                pass
+        return written
+
+
+def _extract_output_dir_from_config_file(config_path: str) -> Optional[Path]:
+    """Safely extracts ``output_dir`` from a HERA batch or convergence JSON config file."""
+    try:
+        raw = Path(config_path).read_text(encoding="utf-8")
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            return None
+        # Batch configs nest settings under "userInput"; convergence configs allow top-level keys
+        section = payload.get("userInput") if isinstance(payload.get("userInput"), dict) else payload
+        out_dir = section.get("output_dir")
+        if isinstance(out_dir, str) and out_dir.strip():
+            return Path(out_dir).expanduser()
+    except Exception:
+        pass
+    return None
+
+
+def _collect_base_dirs_from_start_args(args: Sequence[Any]) -> List[Path]:
+    """Derives candidate log/output directories from ``start_ranking`` arguments."""
+    dirs: List[Path] = []
+    if len(args) == 1 and isinstance(args[0], dict):
+        raw_out = args[0].get("output_dir")
+        if isinstance(raw_out, (str, Path)) and str(raw_out).strip():
+            dirs.append(Path(raw_out).expanduser())
+    else:
+        for idx in range(0, len(args) - 1, 2):
+            key = str(args[idx]).strip().lower()
+            val = args[idx + 1]
+            if key == "configfile" and isinstance(val, (str, Path)):
+                cfg_out = _extract_output_dir_from_config_file(str(val))
+                if cfg_out is not None:
+                    dirs.append(cfg_out)
+            elif key == "convergence" and isinstance(val, (str, Path)) and str(val).lower().endswith(".json"):
+                cfg_out = _extract_output_dir_from_config_file(str(val))
+                if cfg_out is not None:
+                    dirs.append(cfg_out)
+            elif key == "logpath" and isinstance(val, (str, Path)):
+                val_str = str(val).strip()
+                if val_str and val_str.lower() != "interactive":
+                    dirs.append(Path(val_str).expanduser())
+    dirs.append(Path.cwd())
+    return dirs
+
+
+def _backfill_empty_diary_log(
+    captured_text: str,
+    *,
+    call_start_ts: float,
+    base_dirs: Sequence[Path],
+    result: Any = None,
+) -> Optional[Path]:
+    """
+    Writes captured MATLAB stdout into the 0-byte ``diary`` file created during a
+    Python-SDK run (``Ranking_*.txt``, ``HERA_Validation_*.txt``, or ``conv_log_*.txt``).
+
+    Safety guarantees:
+    - Never creates new files; only populates an existing 0-byte file created by MATLAB.
+    - Never overwrites non-empty files (safe if a future MATLAB Runtime populates ``diary``).
+    - Never touches stale 0-byte files from earlier runs (verified via timestamp / exact path).
+    - Never raises I/O errors that could mask a completed ranking result.
+    """
+    if not captured_text:
+        return None
+
+    exact_candidates: List[Path] = []
+
+    # 1. Exact path from returned results.meta.timestamp + base_dirs (language-independent)
+    if isinstance(result, dict):
+        meta = result.get("meta")
+        ts = meta.get("timestamp") if isinstance(meta, dict) else None
+        if isinstance(ts, str) and ts.strip():
+            folder_name = f"Ranking_{ts.strip()}"
+            for base in base_dirs:
+                exact_candidates.append(base / folder_name / f"{folder_name}.txt")
+
+    # 2. Exact path printed by run_unit_test.m or convergence_analysis.m ("Log File: ...")
+    for match in _LOG_FILE_LINE_RE.finditer(captured_text):
+        exact_candidates.append(Path(match.group(1).strip()))
+
+    # 3. Exact run folder printed by run_ranking.m ('... "path/to/Ranking_<ts>"')
+    for match in _RANKING_DIR_QUOTED_RE.finditer(captured_text):
+        run_dir = Path(match.group(1).strip())
+        exact_candidates.append(run_dir / f"{run_dir.name}.txt")
+
+    normalized_text = captured_text.replace("\r\n", "\n")
+    seen: Set[str] = set()
+    for candidate in exact_candidates:
+        key = str(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if candidate.is_file() and candidate.stat().st_size == 0:
+                candidate.write_text(normalized_text, encoding="utf-8")
+                return candidate
+        except OSError:
+            continue
+
+    # 4. Early-abort fallback: find the newest 0-byte HERA diary created during this call
+    search_dirs: List[Path] = list(base_dirs)
+    for match in _SAVING_TO_DIR_RE.finditer(captured_text):
+        search_dirs.append(Path(match.group(1).strip()))
+
+    min_mtime = call_start_ts - 2.0
+    fallback_matches: List[Tuple[float, Path]] = []
+    seen_dirs: Set[str] = set()
+    for base in search_dirs:
+        dir_key = str(base)
+        if dir_key in seen_dirs:
+            continue
+        seen_dirs.add(dir_key)
+        try:
+            if not base.is_dir():
+                continue
+            for pattern in _DIARY_GLOB_PATTERNS:
+                for path in base.glob(pattern):
+                    try:
+                        st = path.stat()
+                        if path.is_file() and st.st_size == 0 and st.st_mtime >= min_mtime:
+                            fallback_matches.append((st.st_mtime, path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+    if fallback_matches:
+        fallback_matches.sort(key=lambda item: item[0], reverse=True)
+        target_log = fallback_matches[0][1]
+        try:
+            target_log.write_text(normalized_text, encoding="utf-8")
+            return target_log
+        except OSError:
+            return None
+
+    return None
 
 
 def _is_plain_number(val: Any) -> bool:
@@ -101,6 +278,11 @@ class HeraSmartWrapper:
     def start_ranking(self, *args: Any, **kwargs: Any) -> Any:
         """
         Delegates start_ranking to MATLAB Runtime after normalizing Path/scalar arguments.
+
+        When called synchronously without an explicit ``stdout`` stream, tees MATLAB
+        console output to ``sys.stdout`` and backfills the empty 0-byte MATLAB ``diary``
+        log file created under ``matlab_pysdk`` (``Ranking_*.txt``, ``HERA_Validation_*.txt``,
+        or ``conv_log_*.txt``).
         """
         converted_args: List[Any] = []
         for arg in args:
@@ -112,7 +294,27 @@ class HeraSmartWrapper:
                 converted_args.append(arg.item())
             else:
                 converted_args.append(arg)
-        return self._hera.start_ranking(*converted_args, **kwargs)
+
+        call_kwargs = dict(kwargs)
+        is_async = bool(call_kwargs.get("background") or call_kwargs.get("async"))
+        tee: Optional[_TeeStringIO] = None
+        call_start = time.time()
+        base_dirs: List[Path] = []
+
+        if "stdout" not in call_kwargs and not is_async:
+            tee = _TeeStringIO()
+            call_kwargs["stdout"] = tee
+            base_dirs = _collect_base_dirs_from_start_args(args)
+
+        try:
+            return self._hera.start_ranking(*converted_args, **call_kwargs)
+        finally:
+            if tee is not None:
+                _backfill_empty_diary_log(
+                    tee.getvalue(),
+                    call_start_ts=call_start,
+                    base_dirs=base_dirs,
+                )
 
     def run_ranking(self, userInput: Dict[str, Any], **kwargs: Any) -> Any:
         """
@@ -121,6 +323,10 @@ class HeraSmartWrapper:
         Recursively converts NumPy arrays, Pandas objects, numeric Python lists/tuples,
         NumPy scalars, Path objects, and None sentinels within the input dictionary
         into MATLAB-compatible types before passing them to the runtime.
+
+        When called synchronously without an explicit ``stdout`` stream, tees MATLAB
+        console output to ``sys.stdout`` and backfills the empty 0-byte ``Ranking_*.txt``
+        diary file created under ``matlab_pysdk``.
 
         Args:
             userInput: The configuration dictionary for the ranking.
@@ -131,13 +337,36 @@ class HeraSmartWrapper:
             arrays converted back to NumPy arrays (when NumPy is installed).
         """
         converted_input = self._convert_numpy_to_matlab(userInput)
-        result = self._hera.run_ranking(converted_input, **kwargs)
 
-        # Convert MATLAB arrays back to NumPy (only when both libraries are available)
-        if HAS_NUMPY and HAS_MATLAB:
-            return self._convert_matlab_to_python(result)
+        call_kwargs = dict(kwargs)
+        is_async = bool(call_kwargs.get("background") or call_kwargs.get("async"))
+        tee: Optional[_TeeStringIO] = None
+        call_start = time.time()
+        base_dirs: List[Path] = []
 
-        return result
+        if "stdout" not in call_kwargs and not is_async:
+            tee = _TeeStringIO()
+            call_kwargs["stdout"] = tee
+            raw_out = userInput.get("output_dir") if isinstance(userInput, dict) else None
+            if isinstance(raw_out, (str, Path)) and str(raw_out).strip():
+                base_dirs.append(Path(raw_out).expanduser())
+            base_dirs.append(Path.cwd())
+
+        result: Any = None
+        try:
+            result = self._hera.run_ranking(converted_input, **call_kwargs)
+            # Convert MATLAB arrays back to NumPy (only when both libraries are available)
+            if HAS_NUMPY and HAS_MATLAB:
+                result = self._convert_matlab_to_python(result)
+            return result
+        finally:
+            if tee is not None:
+                _backfill_empty_diary_log(
+                    tee.getvalue(),
+                    call_start_ts=call_start,
+                    base_dirs=base_dirs,
+                    result=result,
+                )
 
     def _convert_matlab_to_python(self, data: Any) -> Any:
         """

@@ -125,6 +125,156 @@ class TestRuntimeWrapper(unittest.TestCase):
         with self.assertRaises(TypeError):
             hera.run_ranking({"custom_data": [np.array([[1 + 2j, 3 + 4j]])]})
 
+    def test_diary_log_backfill_and_stdout_opt_out(self):
+        """
+        Verifies Python-SDK diary backfill in HeraSmartWrapper:
+        - Passes an io.StringIO subclass to matlab_pysdk, mirrors output to sys.stdout,
+          and backfills 0-byte Ranking_*.txt, HERA_Validation_*.txt (incl. nested parens),
+          and conv_log_*.txt files.
+        - Never overwrites non-empty logs or stale 0-byte logs from earlier runs.
+        - Backfills newly created 0-byte logs on early abort while propagating exceptions.
+        - Respects explicit caller stdout=..., stdout=None, and background=True untouched.
+        """
+        import contextlib
+        import io
+        import json
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            stale_dir = base / "Ranking_20250101_000000"
+            stale_dir.mkdir()
+            stale_log = stale_dir / "Ranking_20250101_000000.txt"
+            stale_log.touch()
+            old_ts = 1700000000.0
+            os.utime(stale_log, (old_ts, old_ts))
+
+            seen_kwargs = {}
+
+            class _DiaryMockHera:
+                def run_ranking(self, cfg, **kwargs):
+                    seen_kwargs["run"] = dict(kwargs)
+                    out_stream = kwargs.get("stdout")
+                    mode = cfg.get("test_case")
+                    if mode == "normal":
+                        self_run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120000"
+                        self_run_dir.mkdir(parents=True)
+                        (self_run_dir / "Ranking_20261214_120000.txt").touch()
+                        assert isinstance(out_stream, io.StringIO)
+                        out_stream.write("Ranking is starting...\r\nTotal execution time: 0.50 s\r\n")
+                        return {"meta": {"timestamp": "20261214_120000"}, "final_rank": _FakeMatlabDouble([[1.0]])}
+                    if mode == "non_empty":
+                        self_run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120001"
+                        self_run_dir.mkdir(parents=True)
+                        (self_run_dir / "Ranking_20261214_120001.txt").write_text("EXISTING_DIARY", encoding="utf-8")
+                        out_stream.write("SHOULD_NOT_OVERWRITE\n")
+                        return {"meta": {"timestamp": "20261214_120001"}}
+                    if mode == "abort":
+                        self_run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120002"
+                        self_run_dir.mkdir(parents=True)
+                        (self_run_dir / "Ranking_20261214_120002.txt").touch()
+                        out_stream.write("Partial header before abort\n")
+                        raise RuntimeError("mock matlab abort")
+                    return {"ok": True}
+
+                def start_ranking(self, *args, **kwargs):
+                    seen_kwargs["start"] = dict(kwargs)
+                    out_stream = kwargs.get("stdout")
+                    if args and args[0] == "runtest":
+                        val_log = base / "HERA_Validation_20261214_120003.txt"
+                        val_log.touch()
+                        out_stream.write(f"Log File: {val_log} (Documents (Persistent))\nAll unit tests completed.\n")
+                    elif args and args[0] == "convergence":
+                        if len(args) > 1 and str(args[1]).endswith(".json"):
+                            conv_cfg = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+                            rep_dir = Path(conv_cfg["output_dir"]) / "Robustness_Report_20261214_120006"
+                            rep_dir.mkdir(parents=True)
+                            (rep_dir / "conv_log_20261214_120006.txt").touch()
+                            out_stream.write(
+                                f"Auto-Log Mode enabled. Saving to: {conv_cfg['output_dir']} (Documents (Persistent))\n"
+                                "Partial convergence output before abort\n"
+                            )
+                            raise RuntimeError("mock convergence abort")
+                        rep_dir = base / "Robustness_Report_20261214_120004"
+                        rep_dir.mkdir(parents=True)
+                        conv_log = rep_dir / "conv_log_20261214_120004.txt"
+                        conv_log.touch()
+                        out_stream.write(f"Log File:              {conv_log}\nStudy Completed\n")
+                    elif args and args[0] == "configFile":
+                        cfg_data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+                        run_dir = Path(cfg_data["userInput"]["output_dir"]) / "Ranking_20261214_120005_1"
+                        run_dir.mkdir(parents=True)
+                        (run_dir / "Ranking_20261214_120005_1.txt").touch()
+                        out_stream.write(f'Ranking finished.\nAll outputs successfully saved in: "{run_dir}"\n')
+
+            hera = self.rw.HeraSmartWrapper(_DiaryMockHera())
+
+            # 1. Normal run_ranking: mirrors to sys.stdout and populates 0-byte Ranking_*.txt (LF normalized)
+            console_cap = io.StringIO()
+            with contextlib.redirect_stdout(console_cap):
+                hera.run_ranking({"test_case": "normal", "output_dir": str(base)}, nargout=1)
+            self.assertIn("Total execution time", console_cap.getvalue())
+            normal_log = (base / "Ranking_20261214_120000" / "Ranking_20261214_120000.txt").read_text(encoding="utf-8")
+            self.assertEqual(normal_log, "Ranking is starting...\nTotal execution time: 0.50 s\n")
+
+            # 2. Existing non-empty diary file must never be overwritten
+            with contextlib.redirect_stdout(io.StringIO()):
+                hera.run_ranking({"test_case": "non_empty", "output_dir": str(base)}, nargout=1)
+            self.assertEqual(
+                (base / "Ranking_20261214_120001" / "Ranking_20261214_120001.txt").read_text(encoding="utf-8"),
+                "EXISTING_DIARY",
+            )
+
+            # 3. Early abort still backfills the newly created 0-byte log while leaving stale 0-byte logs untouched
+            with contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "mock matlab abort"):
+                    hera.run_ranking({"test_case": "abort", "output_dir": str(base)}, nargout=1)
+            self.assertEqual(
+                (base / "Ranking_20261214_120002" / "Ranking_20261214_120002.txt").read_text(encoding="utf-8"),
+                "Partial header before abort\n",
+            )
+            self.assertEqual(stale_log.stat().st_size, 0, "Stale 0-byte log from earlier run must not be modified")
+
+            # 4. start_ranking modes: runtest (nested parens), convergence (complete & early abort), configFile (_1 collision suffix)
+            conv_auto_dir = base / "conv_auto"
+            conv_auto_dir.mkdir()
+            conv_cfg_json = base / "conv_cfg.json"
+            conv_cfg_json.write_text(json.dumps({"output_dir": str(conv_auto_dir)}), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                hera.start_ranking("runtest", "true", nargout=0)
+                hera.start_ranking("convergence", "true", nargout=0)
+                with self.assertRaisesRegex(RuntimeError, "mock convergence abort"):
+                    hera.start_ranking("convergence", conv_cfg_json, nargout=0)
+                cfg_json = base / "cfg.json"
+                cfg_json.write_text(json.dumps({"userInput": {"output_dir": str(base)}}), encoding="utf-8")
+                hera.start_ranking("configFile", cfg_json, nargout=0)
+            self.assertIn("All unit tests completed.", (base / "HERA_Validation_20261214_120003.txt").read_text(encoding="utf-8"))
+            self.assertIn(
+                "Study Completed",
+                (base / "Robustness_Report_20261214_120004" / "conv_log_20261214_120004.txt").read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "Partial convergence output before abort",
+                (conv_auto_dir / "Robustness_Report_20261214_120006" / "conv_log_20261214_120006.txt").read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "Ranking finished.",
+                (base / "Ranking_20261214_120005_1" / "Ranking_20261214_120005_1.txt").read_text(encoding="utf-8"),
+            )
+
+            # 5. Explicit stdout=..., stdout=None, and background=True are passed through untouched
+            custom_buf = io.StringIO()
+            hera.run_ranking({"test_case": "noop"}, stdout=custom_buf)
+            self.assertIs(seen_kwargs["run"]["stdout"], custom_buf)
+
+            hera.run_ranking({"test_case": "noop"}, stdout=None)
+            self.assertIsNone(seen_kwargs["run"]["stdout"])
+
+            hera.run_ranking({"test_case": "noop"}, background=True)
+            self.assertNotIn("stdout", seen_kwargs["run"])
+
+            hera.start_ranking("noop", background=True)
+            self.assertNotIn("stdout", seen_kwargs["start"])
+
 
 class TestPreparePyPI(unittest.TestCase):
     def test_cwd_independent_and_full_patching(self):

@@ -14,7 +14,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 * **JVM-Free macOS Standalone & `hera-python` Launcher:** Enabled `-R -nojvm` standalone builds on MATLAB R2025a+ (`deploy/build_HERA_matlab.m`) and added a cross-platform `hera-python` CLI launcher with `--install-kernel` Jupyter/IDE integration (`deploy/python_assets/launcher.py`), deferred CLI bootstrap in `__init__.py` (`prepare_pypi.py`), and `HERA_MATLAB_RUNTIME` parity in `install_runtime.py`, removing the manual JRE requirement on Apple Silicon macOS.
-* **Validation Guards, CI & Dark-Mode Assets:** Added fail-fast `config.ranking_mode` validation with localized error messages, a Python test CI workflow, dark-mode example plots, and expanded test coverage (61 MATLAB + 16 Python tests, including dynamic thresholds under missing data in Test 11).
+* **Validation Guards, CI & Dark-Mode Assets:** Added fail-fast `config.ranking_mode` validation with localized error messages, a Python test CI workflow, dark-mode example plots, and expanded test coverage (61 MATLAB + 17 Python tests, including dynamic thresholds under missing data in Test 11).
 
 ### Changed
 
@@ -23,7 +23,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-* **Console Log Truncation & Edge Cases:** Fixed RAII `diary` lifecycle handling in `setup_environment.m` (`Ranking_*.txt` completeness), hardened statistical/plotting edge cases (power analysis, jackknife, elbow detection, large-N/NaN/tick guards), and resolved mypy typing, multiprocessing, simulation CI, and release upload issues.
+* **Console Log Completeness & Edge Cases:** Fixed RAII `diary` lifecycle handling in `setup_environment.m` and added automatic Python-SDK `stdout`-tee diary backfill in `runtime_wrapper.py` (ensuring complete `Ranking_*.txt`, `HERA_Validation_*.txt`, and `conv_log_*.txt` logs across MATLAB, standalone, and Python runs), hardened statistical/plotting edge cases (power analysis, jackknife, elbow detection, large-N/NaN/tick guards), and resolved mypy typing, multiprocessing, simulation CI, and release upload issues.
 
 ---
 
