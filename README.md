@@ -84,6 +84,7 @@ For more information please refer to the Project
 * **For Standalone & Python Users (No MATLAB License Required)**:
   * **No MATLAB installation or commercial license needed!**
   * Both the Standalone Application and Python package operate entirely on the free, downloadable MATLAB Runtime (R2025b). No manual JRE setup is required (standalone builds use JVM-free `-R -nojvm` mode; Python ships with the cross-platform `hera-python` launcher and Jupyter kernel installer).
+  * **macOS Requirement**: MATLAB Runtime R2025b requires **macOS 14 (Sonoma) or newer** (macOS 13 Ventura and earlier are not supported).
 
 ### Setup
 
@@ -100,7 +101,7 @@ Use HERA directly in Python (`numpy`, `pandas`) without a MATLAB license:
 
 Run HERA without a MATLAB license:
 
-1. Download the pre-built installer ZIP (currently provided for **macOS Apple Silicon**) from [GitHub Releases](https://github.com/lerdmann1601/HERA-Matlab/releases).  
+1. Download the pre-built installer ZIP (currently provided for **macOS Apple Silicon, macOS 14 Sonoma or newer**) from [GitHub Releases](https://github.com/lerdmann1601/HERA-Matlab/releases).  
    *(Non-MATLAB users on Windows and Linux should use the **Python package** above, as compiling the standalone app from source requires a MATLAB Compiler license).*
 2. Run the installer (it automatically downloads and configures the free MATLAB Runtime).
 3. On macOS, authorize the files if prompted and simply double-click `HERA_Launcher.command` to start.

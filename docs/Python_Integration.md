@@ -20,7 +20,7 @@ pip3 install hera-matlab
 
 ### Step 2: Install MATLAB Runtime (Free Download)
 
-HERA utilizes the free **MATLAB Runtime R2025b (v25.2)**. No commercial license or MATLAB purchase is required.
+HERA utilizes the free **MATLAB Runtime R2025b (v25.2)** (requires **macOS 14 Sonoma or newer** on macOS; macOS 13 Ventura and earlier are not supported). No commercial license or MATLAB purchase is required.
 After installing the Python package, run the automated setup helper to check your system or obtain the official download link:
 
 ```bash

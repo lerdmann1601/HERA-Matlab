@@ -8,7 +8,11 @@ This package contains the standalone application and installer.
 NOTE: NO MATLAB LICENSE OR MANUAL JRE REQUIRED!
 Neither a commercial MATLAB license nor a manual Java (JRE) installation is needed.
 HERA is compiled in JVM-free mode (-R -nojvm) and runs entirely on the free,
-self-contained MATLAB Runtime.
+self-contained MATLAB Runtime (R2025b).
+
+SYSTEM REQUIREMENTS (macOS):
+Requires macOS 14 (Sonoma) or newer (macOS 13 Ventura and earlier are not supported
+by MATLAB Runtime R2025b and may fail during parallel pool initialization).
 
 1. Installation
 ===============

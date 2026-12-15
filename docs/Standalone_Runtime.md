@@ -7,7 +7,8 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
 >
 > * **Zero License Requirement**: You do **not** need a MATLAB license or commercial MATLAB installation.
 > * **No Manual JRE Installation**: You do **not** need to install a Java Runtime Environment (JRE) manually. Standalone builds compiled on MATLAB R2025a+ run in JVM-free mode (`-R -nojvm`), so HERA never loads Java—even on macOS Apple Silicon (`maca64`), where MathWorks does not bundle a JRE with the MATLAB Runtime.
-> * **Automatic Setup**: The installer automatically downloads and configures the free, self-contained MATLAB Runtime.
+> * **Automatic Setup**: The installer automatically downloads and configures the free, self-contained MATLAB Runtime (R2025b).
+> * **System Requirements (macOS)**: MATLAB Runtime R2025b requires **macOS 14 (Sonoma) or newer** (macOS 13 Ventura and earlier are not supported and may crash during parallel pool initialization).
 > * **Pre-Built Releases**: A pre-built installer is currently provided for **macOS (Apple Silicon)** in the [Releases](https://github.com/lerdmann1601/HERA-Matlab/releases) section. For **Windows and Linux**, non-MATLAB users should use the native [Python Integration](Python_Integration.md) (`hera-matlab`), which is pre-compiled, runs completely license-free on all operating systems, and requires no build steps. *(Compiling the standalone application from source on Windows or Linux requires a local MATLAB installation with the MATLAB Compiler toolbox).*
 
 ---
@@ -61,7 +62,7 @@ HERA is open-source academic software. While the binaries are ad-hoc signed, the
 To run the application, macOS requires you to authorize the software **twice**: once for the **Installer** and once for the **Launcher** (`HERA_Launcher.command`). You can choose between a **graphical workaround** (Option 1: via System Settings for individual sessions) or a **permanent terminal solution** (Option 2: clearing quarantine attributes):
 
 > [!IMPORTANT]
-> On recent macOS versions (such as Sequoia, Sonoma, or Ventura), Gatekeeper may require explicit authorization through System Settings. If macOS blocks execution, follow Option 1 or Option 2 below.
+> On supported macOS versions (Sonoma 14, Sequoia 15, or Tahoe 26), Gatekeeper may require explicit authorization through System Settings. If macOS blocks execution, follow Option 1 or Option 2 below.
 
 ---
 
@@ -228,6 +229,11 @@ MATLAB Runtime directory. If the execution script `run_HERA_Runtime.sh` is invok
 * **Solution**:
   * Always use the latest HERA standalone release from [GitHub Releases](https://github.com/lerdmann1601/HERA-Matlab/releases/latest) (compiled with `-R -nojvm`).
   * If you are running an older standalone release built prior to JVM-free compilation (e.g., `v1.4.7`–`v1.4.11`), either update to the latest release or install a free ARM64 OpenJDK (MathWorks officially recommends **Amazon Corretto 11**; see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)).
+
+### Q6: Why does the parallel pool fail to start (`worker(s) crashed`) on macOS?
+
+* **Explanation**: HERA standalone releases run on **MATLAB Runtime R2025b**, which requires **macOS 14 (Sonoma) or newer** (MathWorks dropped support for macOS 13 Ventura in R2025b). On unsupported older macOS versions, the main CLI may launch, but parallel worker processes (`parpool`) can abort immediately during startup with a dynamic-linker (`dyld`) crash.
+* **Solution**: Upgrade macOS to **macOS 14 (Sonoma)** or newer (see [MathWorks System Requirements](https://www.mathworks.com/support/requirements/matlab-system-requirements.html)).
 
 ---
 
