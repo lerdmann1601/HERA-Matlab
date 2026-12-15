@@ -7,7 +7,8 @@ Provides modular components for Monte Carlo ground-truth validation benchmarking
 - engine: HERA computational wrapper across PyPI and local MATLAB CLI
 - synthesis: Ground-truth generation, multivariate synthetic data, and Cliff's d
 - mcdm: Baseline decision methods (TOPSIS, Borda, Wilcoxon-Copeland) & ranking evaluation
-- reporting: Streaming CSV writers, checkpoints, FAIR metadata, and 300 DPI publication tables
+- output: Modular reporting, statistical aggregation, and FAIR configuration export sub-package (mirroring +HERA/+output)
+- reporting: Backwards-compatible facade re-exporting simulation.output
 - simulate: Sandboxed worker iteration logic and sliding-window parallel pipeline
 - plot: Modular publication visualization sub-package (mirroring +HERA/+plot)
 - plot_results: Publication visualization orchestrator, CLI, and backwards-compatible facade
