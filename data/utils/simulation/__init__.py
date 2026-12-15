@@ -9,7 +9,8 @@ Provides modular components for Monte Carlo ground-truth validation benchmarking
 - mcdm: Baseline decision methods (TOPSIS, Borda, Wilcoxon-Copeland) & ranking evaluation
 - reporting: Streaming CSV writers, checkpoints, FAIR metadata, and 300 DPI publication tables
 - simulate: Sandboxed worker iteration logic and sliding-window parallel pipeline
-- plot_results: Complete publication visualization suite
+- plot: Modular publication visualization sub-package (mirroring +HERA/+plot)
+- plot_results: Publication visualization orchestrator, CLI, and backwards-compatible facade
 
 Author: Lukas von Erdmannsdorff
 """

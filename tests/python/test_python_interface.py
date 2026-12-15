@@ -670,6 +670,261 @@ class TestSimulationUtils(unittest.TestCase):
         self.assertAlmostEqual(float(tau_row["PI95_Upper"]), float(tau_row["CI95_Upper"]), places=6)
 
 
+class TestSimulationPlotPackage(unittest.TestCase):
+    """Unit and integration tests for the modular ``simulation.plot`` visualization package."""
+
+    def setUp(self):
+        self._orig_seaborn = sys.modules.get("seaborn")
+        self._installed_stub = False
+        try:
+            import seaborn  # noqa: F401
+        except ImportError:
+            import matplotlib.pyplot as plt
+
+            stub = types.ModuleType("seaborn")
+            stub.set_theme = lambda **kwargs: None
+
+            def _stub_lineplot(data, x, y, ax, color="C0", label=None, estimator="mean", errorbar=None, **kwargs):
+                if data is not None and not data.empty:
+                    agg = "mean" if estimator == "mean" else "median"
+                    grp = data.groupby(x, sort=True)[y].agg(agg).dropna()
+                    plot_kws = {k: v for k, v in kwargs.items() if k != "dashes"}
+                    ax.plot(grp.index.values, grp.values, color=color, label=label, **plot_kws)
+                return ax
+
+            def _stub_barplot(data, x, y, hue=None, order=None, palette=None, ax=None, **kwargs):
+                ax = ax if ax is not None else plt.gca()
+                if data is None or data.empty:
+                    return ax
+                cats = list(order) if order is not None else list(dict.fromkeys(data[x].dropna().tolist()))
+                vals = [float(data[data[x] == c][y].mean()) if not data[data[x] == c].empty else 0.0 for c in cats]
+                ax.bar(np.arange(len(cats)), vals, label=str(hue or y))
+                ax.set_xticks(np.arange(len(cats)))
+                ax.set_xticklabels([str(c) for c in cats])
+                return ax
+
+            def _stub_boxplot(data, x, y, order=None, ax=None, **kwargs):
+                ax = ax if ax is not None else plt.gca()
+                if data is None or data.empty:
+                    return ax
+                cats = list(order) if order is not None else list(dict.fromkeys(data[x].dropna().tolist()))
+                series = [data[data[x] == c][y].dropna().values for c in cats]
+                series = [arr if len(arr) > 0 else np.array([0.0]) for arr in series]
+                ax.boxplot(series, positions=np.arange(len(cats)))
+                return ax
+
+            stub.lineplot = _stub_lineplot
+            stub.barplot = _stub_barplot
+            stub.boxplot = _stub_boxplot
+            sys.modules["seaborn"] = stub
+            self._installed_stub = True
+
+            # Clear previously cached plot modules so they bind cleanly
+            for mod_name in list(sys.modules):
+                if mod_name in ("plot_results", "simulation.plot_results") or mod_name.startswith("simulation.plot"):
+                    sys.modules.pop(mod_name, None)
+
+    def tearDown(self):
+        if self._installed_stub:
+            for mod_name in list(sys.modules):
+                if mod_name in ("plot_results", "simulation.plot_results") or mod_name.startswith("simulation.plot"):
+                    sys.modules.pop(mod_name, None)
+            if self._orig_seaborn is None:
+                sys.modules.pop("seaborn", None)
+            else:
+                sys.modules["seaborn"] = self._orig_seaborn
+
+    def test_plot_package_exports_and_path_resolution(self):
+        """Verifies modular simulation.plot path resolution and 100% backwards-compatible facade exports."""
+        import plot_results as top_pr
+        import simulation.plot as sim_plot
+        import simulation.plot_results as pkg_pr
+
+        expected_data_dir = (REPO_ROOT / "data").resolve()
+        self.assertEqual(sim_plot.DATA_DIR, expected_data_dir)
+        self.assertEqual(pkg_pr.DATA_DIR, expected_data_dir)
+        self.assertEqual(pkg_pr.UTILS_DIR, expected_data_dir / "utils")
+        self.assertEqual(pkg_pr.BASE_DIR, expected_data_dir / "utils" / "simulation")
+        self.assertEqual(pkg_pr.RESULTS_FILE, expected_data_dir / "simulation_results.csv")
+
+        # Top-level wrapper and package facade share identical __all__ and bound objects
+        self.assertEqual(top_pr.__all__, pkg_pr.__all__)
+        for symbol in pkg_pr.__all__:
+            self.assertIs(getattr(top_pr, symbol), getattr(pkg_pr, symbol))
+
+        # Facade routes cleanly to dedicated modular submodules
+        self.assertIs(pkg_pr.plot_master_overview, sim_plot.overview.plot_master_overview)
+        self.assertIs(pkg_pr.plot_faceted_top_choice, sim_plot.faceted.plot_faceted_top_choice)
+        self.assertIs(pkg_pr.plot_effect_sensitivity, sim_plot.sensitivity.plot_effect_sensitivity)
+        self.assertIs(pkg_pr.plot_compensatory_failure, sim_plot.stress.plot_compensatory_failure)
+        self.assertIs(pkg_pr.plot_candidate_rank_stability, sim_plot.stability.plot_candidate_rank_stability)
+        self.assertIs(pkg_pr.plot_pooled_core_distributions, sim_plot.pooled.plot_pooled_core_distributions)
+        self.assertIs(pkg_pr.plot_superordinate_table_figure, sim_plot.tables.plot_superordinate_table_figure)
+        self.assertIs(pkg_pr.generate_consolidated_pdf_reports, sim_plot.reports.generate_consolidated_pdf_reports)
+
+        for method in ("HERA", "TOPSIS", "Borda", "Wilcoxon-Copeland", "Copeland"):
+            self.assertIn(method, pkg_pr.COLORS)
+            self.assertIn(method, pkg_pr.METHOD_SPECS)
+
+    def test_plot_pipeline_end_to_end_and_edge_cases(self):
+        """Verifies end-to-end rendering of all figures, PDFs, fallbacks, and TopChoiceRankRegret augmentation."""
+        import simulation.plot_results as pr
+
+        methods = ["HERA", "TOPSIS", "Borda", "Wilcoxon-Copeland"]
+        res_rows = []
+        rank_rows = []
+        for suite in ("Core", "Compensatory", "Sample Size Sensitivity", "Effect Magnitude Sensitivity", "Correlation Sensitivity"):
+            for N in (10, 12):
+                for noise in (2.0, 4.0):
+                    sample_sizes = (25, 100) if suite == "Sample Size Sensitivity" else (50,)
+                    effects = ("Small", "Large") if suite == "Effect Magnitude Sensitivity" else ("Medium",)
+                    corrs = (0.5,) if suite == "Correlation Sensitivity" else (0.0,)
+                    for n_s in sample_sizes:
+                        for eff in effects:
+                            for corr in corrs:
+                                scen_id = f"SC_{suite[:2]}_{N}_{int(noise)}_{n_s}_{eff[0]}_{corr}"
+                                for it in range(3):
+                                    for m_idx, m in enumerate(methods):
+                                        res_rows.append({
+                                            "ScenarioID": scen_id,
+                                            "Suite": suite,
+                                            "Candidates": N,
+                                            "SampleSize": n_s,
+                                            "Noise": noise,
+                                            "EffectMagnitude": eff,
+                                            "Correlation": corr,
+                                            "Iteration": it,
+                                            "Method": m,
+                                            "TopChoice": 1.0 if m == "HERA" else 0.5,
+                                            "CompleteRank": 1.0 if m == "HERA" else 0.0,
+                                            "KendallTau": 0.9 - 0.05 * m_idx,
+                                            "SpearmanRho": 0.92 - 0.04 * m_idx,
+                                            "FalseSuperiority": 0.02 + 0.02 * m_idx,
+                                            "CompensatoryError": 0.0 if m == "HERA" else 0.3,
+                                            "RankDisplacement": 0.2 * m_idx,
+                                        })
+                                        for c_idx in range(1, N + 1):
+                                            rank_rows.append({
+                                                "ScenarioID": scen_id,
+                                                "Suite": suite,
+                                                "Candidates": N,
+                                                "SampleSize": n_s,
+                                                "Noise": noise,
+                                                "EffectMagnitude": eff,
+                                                "Correlation": corr,
+                                                "Iteration": it,
+                                                "Method": m,
+                                                "Candidate": f"C{c_idx}",
+                                                "TrueRank": c_idx,
+                                                "PredictedRank": c_idx if (m == "HERA" or c_idx > 2) else (3 - c_idx),
+                                            })
+
+        df_res = pd.DataFrame(res_rows)
+        df_ranks = pd.DataFrame(rank_rows)
+
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td) / "Simulation_Output_20261215_120000"
+            csv_dir = run_dir / "CSVs"
+            csv_dir.mkdir(parents=True)
+            res_csv = csv_dir / "simulation_results_20261215_120000.csv"
+            ranks_csv = csv_dir / "candidate_ranks_20261215_120000.csv"
+            df_res.to_csv(res_csv, index=False)
+            df_ranks.to_csv(ranks_csv, index=False)
+
+            # Verify load_data augments TopChoiceRankRegret from candidate_ranks CSV
+            df_loaded, _ = pr.load_data(results_file=res_csv)
+            self.assertIn("TopChoiceRankRegret", df_loaded.columns)
+            self.assertEqual(pr.get_runs_per_point(df_loaded), 3)
+            self.assertFalse(pr._filter_noise_sweep_baseline(df_loaded).empty)
+
+            # Full orchestrator pipeline
+            graphics_dir, reports_dir = pr.generate_all_plots(
+                results_file=res_csv,
+                timestamp="20261215_120000",
+            )
+            expected_pngs = [
+                "validation_overview_20261215_120000.png",
+                "top_choice_recovery_vs_noise_20261215_120000.png",
+                "complete_rank_recovery_vs_noise_20261215_120000.png",
+                "rank_displacement_vs_noise_20261215_120000.png",
+                "false_superiority_vs_noise_20261215_120000.png",
+                "rank_correlation_vs_sample_20261215_120000.png",
+                "effect_magnitude_sensitivity_20261215_120000.png",
+                "correlation_sensitivity_20261215_120000.png",
+                "compensatory_failure_vs_noise_20261215_120000.png",
+                "candidate_rank_stability_20261215_120000.png",
+                "pooled_core_distributions_20261215_120000.png",
+            ]
+            for name in expected_pngs:
+                p = graphics_dir / name
+                self.assertTrue(p.is_file() and p.stat().st_size > 0, f"Missing or empty PNG: {name}")
+            self.assertTrue((run_dir / "Global_Summary_20261215_120000.pdf").is_file())
+            self.assertTrue((reports_dir / "Executive_Summary_20261215_120000.pdf").is_file())
+
+            # Additional standalone figures, pooled helpers, and fallback branches without candidate_ranks.csv
+            extra_dir = Path(td) / "extra" / "sub"
+            extra_dir.mkdir(parents=True)
+            pr.plot_faceted_regret(df_loaded, extra_dir / "regret.png")
+            pr.plot_effect_sensitivity(df_loaded, extra_dir / "eff_fb.png", rank_data_path=None)
+            pr.plot_correlation_sensitivity(df_loaded, extra_dir / "corr_fb.png", rank_data_path=None)
+            pr.plot_candidate_rank_stability(extra_dir / "stab_pooled.png", rank_data_path=ranks_csv, noise_filter=None)
+            self.assertIsNotNone(pr.plot_pooled_core_marginal_scales(df_loaded, extra_dir / "marginal.png"))
+            self.assertIsNotNone(pr.plot_pooled_compensatory_stress(df_loaded, extra_dir / "comp_stress.png"))
+            self.assertIsNotNone(pr.plot_pooled_sensitivity_summary(df_loaded, extra_dir / "sens_sum.png"))
+            self.assertIsNotNone(pr.plot_superordinate_table_figure(pd.DataFrame(), extra_dir / "table_empty.png"))
+            df_super = pd.DataFrame([{
+                "Benchmark_Suite": "Core",
+                "Method": "HERA",
+                "N_Trials": 12,
+                "TopChoice_Rate (%)": 100.0,
+                "CompleteRank_Rate (%)": 95.0,
+                "KendallTau_Median": 0.98,
+                "KendallTau_IQR": 0.02,
+                "FalseSuperiority_Median (%)": 0.5,
+                "FalseSuperiority_IQR (%)": 0.1,
+                "RankDisplacement_Median (Ranks)": 0.1,
+                "RankDisplacement_IQR (Ranks)": 0.05,
+                "CompensatoryError_Rate (%)": 0.0,
+            }])
+            self.assertIsNotNone(pr.plot_superordinate_table_figure(df_super, extra_dir / "table_pop.png"))
+            for fname in ("regret.png", "eff_fb.png", "corr_fb.png", "stab_pooled.png", "marginal.png", "comp_stress.png", "sens_sum.png", "table_empty.png", "table_pop.png"):
+                self.assertTrue((extra_dir / fname).is_file(), f"Missing extra figure: {fname}")
+
+    def test_plot_cli_entrypoints_and_direct_import(self):
+        """Verifies CLI entry points (wrapper, direct script, python -m) and direct import fallback."""
+        utils_dir = REPO_ROOT / "data" / "utils"
+        sim_dir = utils_dir / "simulation"
+
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "seaborn.py").write_text(
+                "def set_theme(**kw): pass\ndef lineplot(**kw): pass\ndef barplot(**kw): pass\ndef boxplot(**kw): pass\n",
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env["PYTHONPATH"] = td + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+
+            for cmd, cwd in (
+                ([sys.executable, str(utils_dir / "plot_results.py"), "--help"], str(utils_dir)),
+                ([sys.executable, str(sim_dir / "plot_results.py"), "--help"], str(sim_dir)),
+                ([sys.executable, "-m", "simulation.plot_results", "--help"], str(utils_dir)),
+            ):
+                proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+                self.assertIn("Generate publication plots", proc.stdout)
+
+            # Direct script import pattern used by run_simulation.py and eval_rank_stability.py
+            env_direct = env.copy()
+            env_direct["PYTHONPATH"] = f"{sim_dir}{os.pathsep}{td}"
+            p_direct = subprocess.run(
+                [sys.executable, "-c", "import plot_results; assert hasattr(plot_results, 'generate_all_plots')"],
+                cwd=str(sim_dir),
+                env=env_direct,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_direct.returncode, 0, msg=p_direct.stdout + p_direct.stderr)
+
+
 class TestLauncher(unittest.TestCase):
     """Unit and subprocess integration tests for the cross-platform ``hera-python`` launcher."""
 
