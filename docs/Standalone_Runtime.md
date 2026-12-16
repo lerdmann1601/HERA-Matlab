@@ -62,7 +62,7 @@ HERA is open-source academic software. While the binaries are ad-hoc signed, the
 To run the application, macOS requires you to authorize the software **twice**: once for the **Installer** and once for the **Launcher** (`HERA_Launcher.command`). You can choose between a **graphical workaround** (Option 1: via System Settings for individual sessions) or a **permanent terminal solution** (Option 2: clearing quarantine attributes):
 
 > [!IMPORTANT]
-> On supported macOS versions (Sonoma 14, Sequoia 15, or Tahoe 26), Gatekeeper may require explicit authorization through System Settings. If macOS blocks execution, follow Option 1 or Option 2 below.
+> On supported macOS versions (Sonoma 14 or newer), Gatekeeper may require explicit authorization through System Settings. If macOS blocks execution, follow Option 1 or Option 2 below.
 
 ---
 
@@ -147,10 +147,10 @@ Run a full ranking analysis using a JSON configuration file, bypassing all inter
   /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b configFile "/absolute/path/to/config.json"
   ```
 
-  *Alternatively, if your MATLAB Runtime is installed in a standard location, you can simply use the launcher without specifying the runtime path:*
-  
+  *Alternatively, if your MATLAB Runtime is installed in a standard location, you can simply use the launcher from the extracted folder without specifying the runtime path:*
+
   ```bash
-  /Applications/HERA_Runtime/application/HERA_Launcher.command configFile "/absolute/path/to/config.json"
+  /path/to/HERA_Launcher.command configFile "/absolute/path/to/config.json"
   ```
 
 * **Linux**:
@@ -172,7 +172,7 @@ For configuration parameter specifications and templates, see [Configuration & P
 Execute the comprehensive 61-test validation suite to verify algorithmic integrity on your system:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true`
-  *Or simply:* `/Applications/HERA_Runtime/application/HERA_Launcher.command runtest true`
+  *Or simply:* `/path/to/HERA_Launcher.command runtest true`
 * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> runtest true`
 * **Windows**: `HERA_Runtime.exe runtest true`
 
@@ -181,7 +181,7 @@ Execute the comprehensive 61-test validation suite to verify algorithmic integri
 Perform the robust convergence verification study:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b convergence true`
-  *Or simply:* `/Applications/HERA_Runtime/application/HERA_Launcher.command convergence true`
+  *Or simply:* `/path/to/HERA_Launcher.command convergence true`
 * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> convergence true`
 * **Windows**: `HERA_Runtime.exe convergence true`
 
@@ -191,16 +191,21 @@ For further details, refer to the [Convergence Analysis Documentation](Convergen
 
 ## 3. Troubleshooting & FAQ (End Users)
 
-### Q1: What causes dynamic library errors (`dyld: Library not loaded`) on macOS?
+### Q1: What causes dynamic library errors (`dyld: Library not loaded`) or `Missing or invalid MATLAB Runtime directory` on macOS?
 
-* **Explanation**: On macOS, compiled MATLAB applications require dynamic library references to be linked against the
-MATLAB Runtime directory. If the execution script `run_HERA_Runtime.sh` is invoked directly in a terminal without passing the MATLAB Runtime path as its first argument, the dynamic linker cannot find the required libraries.
+* **Explanation**: On macOS, compiled MATLAB applications require `DYLD_LIBRARY_PATH` to point to the matching **MATLAB Runtime (R2025b)** directory. Launching `HERA_Runtime.app` directly (bypassing `HERA_Launcher.command` or `run_HERA_Runtime.sh`) or pointing to an incompatible Runtime version triggers `dyld: Library not loaded`. Invoking `run_HERA_Runtime.sh` directly without a valid Runtime path as its first argument is caught by its built-in validation guard (`ERROR: Missing or invalid MATLAB Runtime directory`).
 * **Solution**:
-  * For **interactive mode**, double-click `HERA_Launcher.command` in Finder (it automatically discovers your MATLAB Runtime installation and supplies all paths).
-  * For **command-line or script usage**, always provide the runtime directory path as the first argument:
+  * For **interactive mode**, double-click `HERA_Launcher.command` in Finder (it automatically discovers your MATLAB Runtime installation and configures all library paths).
+  * For **command-line or script usage**, pass your arguments directly to `HERA_Launcher.command` (it auto-detects the Runtime and forwards all arguments, including in headless scripts):
 
     ```bash
-    /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b
+    /path/to/HERA_Launcher.command configFile "/absolute/path/to/config.json"
+    ```
+
+  * If your MATLAB Runtime is installed in a custom location, invoke `run_HERA_Runtime.sh` directly with the Runtime root directory as its first argument:
+
+    ```bash
+    /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b configFile "/absolute/path/to/config.json"
     ```
 
 ### Q2: How should I run HERA in terminal scripts or non-interactive environments?
@@ -209,7 +214,7 @@ MATLAB Runtime directory. If the execution script `run_HERA_Runtime.sh` is invok
 * **Solution**:
   * **Interactive CLI**: Double-click `HERA_Launcher.command` in Finder (macOS) or `HERA_Runtime.exe` (Windows) to run the guided step-by-step prompt in a dedicated terminal window.
   * **Terminal & Automated Pipelines**: Pass your analysis parameters via a JSON configuration file using the `configFile` parameter. This executes headlessly without prompting and writes all results directly to disk:
-    * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh <Path_to_Runtime> configFile "/path/to/config.json"` (or use `HERA_Launcher.command`)
+    * **macOS**: `/path/to/HERA_Launcher.command configFile "/path/to/config.json"` (or `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh <Path_to_Runtime> configFile "/path/to/config.json"`)
     * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> configFile "/path/to/config.json"`
     * **Windows**: `HERA_Runtime.exe configFile "C:\path\to\config.json"`
 
@@ -225,7 +230,7 @@ MATLAB Runtime directory. If the execution script `run_HERA_Runtime.sh` is invok
 
 ### Q5: Why does the MathWorks installer mention Java (JRE) on Apple Silicon, or why does an older release show `Java Runtime Not Found`?
 
-* **Explanation**: Unlike Windows, Linux, and Intel macOS, MathWorks does not bundle a Java Runtime Environment (JRE) with the MATLAB Runtime on **macOS Apple Silicon (`maca64`)**. Current HERA standalone builds compiled on MATLAB R2025a+ use JVM-free mode (`-R -nojvm`), so they run completely without Java and you can safely ignore the generic MathWorks installer notice.
+* **Explanation**: Unlike Windows, Linux, and Intel macOS, MathWorks does not bundle a Java Runtime Environment (JRE) with the MATLAB Runtime on **macOS Apple Silicon (`maca64`)**. Current HERA standalone builds compiled on MATLAB R2025b+ use JVM-free mode (`-R -nojvm`), so they run completely without Java and you can safely ignore the generic MathWorks installer notice.
 * **Solution**:
   * Always use the latest HERA standalone release from [GitHub Releases](https://github.com/lerdmann1601/HERA-Matlab/releases/latest) (compiled with `-R -nojvm`).
   * If you are running an older standalone release built prior to JVM-free compilation (e.g., `v1.4.7`–`v1.4.11`), either update to the latest release or install a free ARM64 OpenJDK (MathWorks officially recommends **Amazon Corretto 11**; see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)).
