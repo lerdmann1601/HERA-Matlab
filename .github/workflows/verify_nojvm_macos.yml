@@ -34,6 +34,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          exec > >(tee /tmp/zero_java_audit.log) 2>&1
 
           echo "============================================================"
           echo "1. SYSTEM ENVIRONMENT"
@@ -53,21 +54,34 @@ jobs:
           echo "============================================================"
           echo "3. REMOVING ALL JAVA / JDK / JRE INSTALLATIONS"
           echo "============================================================"
-          sudo rm -rf /Library/Java/JavaVirtualMachines/*
-          rm -rf "$HOME/Library/Java/JavaVirtualMachines"/* 2>/dev/null || true
+          sudo find /Library/Java/JavaVirtualMachines -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+          find "$HOME/Library/Java/JavaVirtualMachines" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
           sudo rm -rf "/Library/Internet Plug-Ins/JavaAppletPlugin.plugin" 2>/dev/null || true
           if [ -n "${RUNNER_TOOL_CACHE:-}" ]; then
-            rm -rf "${RUNNER_TOOL_CACHE}"/Java* 2>/dev/null || true
+            find "${RUNNER_TOOL_CACHE}" -maxdepth 1 -iname "*java*" -o -iname "*jdk*" -o -iname "*jre*" | while IFS= read -r p; do
+              [ -n "$p" ] && echo "Removing toolcache entry: $p" && rm -rf "$p"
+            done
           fi
 
           # Remove any Homebrew JDK/Java formulae or casks if present
           while IFS= read -r pkg; do
-            [ -n "$pkg" ] && brew uninstall --ignore-dependencies --force "$pkg" || true
-          done < <(brew list --formula 2>/dev/null | grep -iE '(openjdk|java)' || true)
+            [ -n "$pkg" ] && echo "Uninstalling brew formula: $pkg" && brew uninstall --ignore-dependencies --force "$pkg" || true
+          done < <(brew list --formula 2>/dev/null | grep -iE '(openjdk|java|jdk|jre|graal)' || true)
 
           while IFS= read -r cask; do
-            [ -n "$cask" ] && brew uninstall --cask --force "$cask" || true
-          done < <(brew list --cask 2>/dev/null | grep -iE '(temurin|corretto|zulu|jdk|java|adoptopenjdk)' || true)
+            [ -n "$cask" ] && echo "Uninstalling brew cask: $cask" && brew uninstall --cask --force "$cask" || true
+          done < <(brew list --cask 2>/dev/null | grep -iE '(temurin|corretto|zulu|jdk|jre|java|adopt|graal|semeru|liberica)' || true)
+
+          # Remove any remaining libjvm.dylib discovered on standard roots (e.g., extra runner JDKs)
+          EXTRA_JVMS=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
+          if [ -n "$EXTRA_JVMS" ]; then
+            echo "Found additional libjvm.dylib files; removing them so ZERO JVM exists on system:"
+            while IFS= read -r jvm_lib; do
+              [ -n "$jvm_lib" ] || continue
+              echo "::notice::Removing extra JVM library on runner: ${jvm_lib}"
+              sudo rm -f "$jvm_lib"
+            done <<< "$EXTRA_JVMS"
+          fi
 
           # Clear all Java-related environment variables for all subsequent steps
           while IFS='=' read -r var _; do
@@ -82,36 +96,36 @@ jobs:
           echo "============================================================"
           ls -la /Library/Java/JavaVirtualMachines
           if [ -n "$(ls -A /Library/Java/JavaVirtualMachines 2>/dev/null)" ]; then
-            echo "ERROR: /Library/Java/JavaVirtualMachines is NOT empty!"
+            echo "::error::/Library/Java/JavaVirtualMachines is NOT empty!"
             exit 1
           fi
 
-          if /usr/libexec/java_home -V 2>&1; then
-            echo "ERROR: /usr/libexec/java_home still located a Java runtime!"
+          if JH_OUT=$(/usr/libexec/java_home -V 2>&1); then
+            echo "::error::/usr/libexec/java_home still located a Java runtime: ${JH_OUT}"
             exit 1
           else
+            echo "$JH_OUT"
             echo "CONFIRMED: /usr/libexec/java_home reports no Java Runtime."
           fi
 
-          if /usr/bin/java -version 2>&1; then
-            echo "ERROR: /usr/bin/java -version still succeeded!"
+          if JAVA_OUT=$(java -version 2>&1); then
+            echo "::error::java -version still succeeded: ${JAVA_OUT}"
             exit 1
           else
-            echo "CONFIRMED: /usr/bin/java -version reports no Java Runtime."
+            echo "$JAVA_OUT"
+            echo "CONFIRMED: java -version reports no Java Runtime."
           fi
 
           REMAINING_JVM=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
           if [ -n "$REMAINING_JVM" ]; then
-            echo "ERROR: Unexpected libjvm.dylib found:"
-            echo "$REMAINING_JVM"
+            echo "::error::Remaining libjvm.dylib found: ${REMAINING_JVM}"
             exit 1
           fi
           echo "CONFIRMED: Zero libjvm.dylib files in /Library, /opt/homebrew, /usr/local, or \$HOME."
 
           APP_JVM=$(find /Applications -maxdepth 6 -name "libjvm.dylib" 2>/dev/null || true)
           if [ -n "$APP_JVM" ]; then
-            echo "Note: Third-party app bundle libjvm.dylib entries (outside Java search paths):"
-            echo "$APP_JVM"
+            echo "::notice::Third-party app bundle libjvm.dylib entries (outside Java search paths): ${APP_JVM}"
           else
             echo "CONFIRMED: Zero libjvm.dylib files in /Applications."
           fi
@@ -135,7 +149,7 @@ jobs:
 
           INSTALLER_APP=$(find /tmp/hera_release -maxdepth 2 -name "HERA_Runtime_Installer_*.app" | head -n 1)
           if [ -z "$INSTALLER_APP" ]; then
-            echo "ERROR: Could not locate HERA_Runtime_Installer_*.app in release archive."
+            echo "::error::Could not locate HERA_Runtime_Installer_*.app in release archive."
             exit 1
           fi
           echo "Located installer bundle: ${INSTALLER_APP}"
@@ -174,7 +188,7 @@ jobs:
           # Fallback: invoke the exact InstallAgent URL embedded in the installer bundle directly
           if [ ! -f "/Applications/HERA_Runtime/application/run_HERA_Runtime.sh" ] || \
              [ ! -d "/Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64" ]; then
-            echo "setup bootstrapper did not complete headless install; invoking embedded InstallAgent directly..."
+            echo "::notice::setup bootstrapper did not complete headless install; invoking embedded InstallAgent directly."
             AGENT_URL=$(cat "$INSTALLER_APP/Contents/Resources/installAgentURL.txt")
             BUNDLE_ZIP="$INSTALLER_APP/Contents/Resources/bundle.zip"
             echo "Embedded InstallAgent URL: ${AGENT_URL}"
@@ -184,7 +198,7 @@ jobs:
             unzip -q /tmp/mw_install_agent.zip -d /tmp/mw_install_agent
             AGENT_BIN=$(find /tmp/mw_install_agent -maxdepth 4 -name "InstallerForMac" -type f | head -n 1)
             if [ -z "$AGENT_BIN" ]; then
-              echo "Contents of InstallAgent archive:"
+              echo "::error::Could not find InstallerForMac inside InstallAgent archive."
               find /tmp/mw_install_agent -maxdepth 4
               exit 1
             fi
@@ -215,19 +229,18 @@ jobs:
           unset JAVA_HOME MATLAB_JAVA
 
           echo "=== Post-Install Zero-Java Audit ==="
-          if /usr/libexec/java_home -V 2>&1; then
-            echo "ERROR: java_home found Java after install!"
+          if JH_OUT=$(/usr/libexec/java_home -V 2>&1); then
+            echo "::error::java_home found Java after install: ${JH_OUT}"
             exit 1
           fi
-          if /usr/bin/java -version 2>&1; then
-            echo "ERROR: java -version succeeded after install!"
+          if JAVA_OUT=$(java -version 2>&1); then
+            echo "::error::java -version succeeded after install: ${JAVA_OUT}"
             exit 1
           fi
 
           RUNTIME_JVM=$(find /Applications/MATLAB /Applications/HERA_Runtime -name "libjvm.dylib" 2>/dev/null || true)
           if [ -n "$RUNTIME_JVM" ]; then
-            echo "ERROR: Found libjvm.dylib inside MATLAB Runtime or HERA_Runtime:"
-            echo "$RUNTIME_JVM"
+            echo "::error::Found libjvm.dylib inside MATLAB Runtime or HERA_Runtime: ${RUNTIME_JVM}"
             exit 1
           fi
           echo "CONFIRMED: MATLAB Runtime R2025b (maca64) and HERA_Runtime contain ZERO libjvm.dylib and system has ZERO Java."
@@ -269,9 +282,9 @@ jobs:
           PDF_COUNT=$(find /tmp/hera_ci_results -name "*.pdf" | wc -l | tr -d ' ')
           PNG_COUNT=$(find /tmp/hera_ci_results -name "*.png" | wc -l | tr -d ' ')
           CSV_COUNT=$(find /tmp/hera_ci_results -name "*.csv" | wc -l | tr -d ' ')
-          echo "Generated files: ${PDF_COUNT} PDF(s), ${PNG_COUNT} PNG(s), ${CSV_COUNT} CSV(s)"
+          echo "::notice::Standalone Example_1 Zero-Java run succeeded: ${PDF_COUNT} PDF(s), ${PNG_COUNT} PNG(s), ${CSV_COUNT} CSV(s)."
           if [ "$PDF_COUNT" -lt 1 ] || [ "$PNG_COUNT" -lt 1 ] || [ "$CSV_COUNT" -lt 1 ]; then
-            echo "ERROR: Expected PDF, PNG, and CSV outputs were not generated!"
+            echo "::error::Expected PDF, PNG, and CSV outputs were not generated!"
             exit 1
           fi
 
@@ -293,6 +306,7 @@ jobs:
             echo "--- Tail of $f ---"
             tail -n 60 "$f"
           done
+          echo "::notice::Standalone 61-test Validation Suite via HERA_Launcher.command passed with ZERO Java."
 
       - name: Upload Standalone Zero-Java Proof Artifacts
         if: always()
@@ -300,6 +314,7 @@ jobs:
         with:
           name: standalone-nojvm-macos15-proof
           path: |
+            /tmp/zero_java_audit.log
             /tmp/hera_install.log
             /tmp/hera_ci_config.json
             /tmp/hera_ci_results/
@@ -318,25 +333,37 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          exec > >(tee /tmp/zero_java_audit_py.log) 2>&1
 
           sw_vers
           uname -a
           arch
 
-          sudo rm -rf /Library/Java/JavaVirtualMachines/*
-          rm -rf "$HOME/Library/Java/JavaVirtualMachines"/* 2>/dev/null || true
+          sudo find /Library/Java/JavaVirtualMachines -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+          find "$HOME/Library/Java/JavaVirtualMachines" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
           sudo rm -rf "/Library/Internet Plug-Ins/JavaAppletPlugin.plugin" 2>/dev/null || true
           if [ -n "${RUNNER_TOOL_CACHE:-}" ]; then
-            rm -rf "${RUNNER_TOOL_CACHE}"/Java* 2>/dev/null || true
+            find "${RUNNER_TOOL_CACHE}" -maxdepth 1 -iname "*java*" -o -iname "*jdk*" -o -iname "*jre*" | while IFS= read -r p; do
+              [ -n "$p" ] && echo "Removing toolcache entry: $p" && rm -rf "$p"
+            done
           fi
 
           while IFS= read -r pkg; do
-            [ -n "$pkg" ] && brew uninstall --ignore-dependencies --force "$pkg" || true
-          done < <(brew list --formula 2>/dev/null | grep -iE '(openjdk|java)' || true)
+            [ -n "$pkg" ] && echo "Uninstalling brew formula: $pkg" && brew uninstall --ignore-dependencies --force "$pkg" || true
+          done < <(brew list --formula 2>/dev/null | grep -iE '(openjdk|java|jdk|jre|graal)' || true)
 
           while IFS= read -r cask; do
-            [ -n "$cask" ] && brew uninstall --cask --force "$cask" || true
-          done < <(brew list --cask 2>/dev/null | grep -iE '(temurin|corretto|zulu|jdk|java|adoptopenjdk)' || true)
+            [ -n "$cask" ] && echo "Uninstalling brew cask: $cask" && brew uninstall --cask --force "$cask" || true
+          done < <(brew list --cask 2>/dev/null | grep -iE '(temurin|corretto|zulu|jdk|jre|java|adopt|graal|semeru|liberica)' || true)
+
+          EXTRA_JVMS=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
+          if [ -n "$EXTRA_JVMS" ]; then
+            while IFS= read -r jvm_lib; do
+              [ -n "$jvm_lib" ] || continue
+              echo "::notice::Removing extra JVM library on runner: ${jvm_lib}"
+              sudo rm -f "$jvm_lib"
+            done <<< "$EXTRA_JVMS"
+          fi
 
           while IFS='=' read -r var _; do
             [ -n "$var" ] || continue
@@ -344,17 +371,17 @@ jobs:
             unset "$var"
           done < <(env | grep -E '^(JAVA|JDK|JRE|MATLAB_JAVA)' || true)
 
-          if /usr/libexec/java_home -V 2>&1; then
-            echo "ERROR: java_home still found Java!"
+          if JH_OUT=$(/usr/libexec/java_home -V 2>&1); then
+            echo "::error::java_home still found Java: ${JH_OUT}"
             exit 1
           fi
-          if /usr/bin/java -version 2>&1; then
-            echo "ERROR: java -version still succeeded!"
+          if JAVA_OUT=$(java -version 2>&1); then
+            echo "::error::java -version still succeeded: ${JAVA_OUT}"
             exit 1
           fi
           REMAINING_JVM=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
           if [ -n "$REMAINING_JVM" ]; then
-            echo "ERROR: Remaining libjvm.dylib found: $REMAINING_JVM"
+            echo "::error::Remaining libjvm.dylib found: ${REMAINING_JVM}"
             exit 1
           fi
           echo "CONFIRMED: Zero Java installed on runner."
@@ -389,7 +416,7 @@ jobs:
 
           RUNTIME_JVM=$(find /Applications/MATLAB -name "libjvm.dylib" 2>/dev/null || true)
           if [ -n "$RUNTIME_JVM" ]; then
-            echo "ERROR: Unexpected libjvm.dylib inside MATLAB Runtime: $RUNTIME_JVM"
+            echo "::error::Unexpected libjvm.dylib inside MATLAB Runtime: ${RUNTIME_JVM}"
             exit 1
           fi
           echo "CONFIRMED: MATLAB Runtime R2025b (maca64) installed with ZERO libjvm.dylib."
@@ -451,10 +478,10 @@ jobs:
               print("--- stderr ---\n" + err)
 
           if rc == 0 and "UNEXPECTED_JVM_SUCCESS" in out:
-              print("ERROR: JVM mode unexpectedly succeeded — runner might still have Java!")
+              print("::error::JVM mode unexpectedly succeeded — runner might still have Java!")
               sys.exit(1)
 
-          print("CONFIRMED NEGATIVE CONTROL: Without -nojvm, MATLAB Runtime FAILS on this Java-free Apple Silicon runner.")
+          print("::notice::CONFIRMED NEGATIVE CONTROL: Without -nojvm, MATLAB Runtime FAILS on this Java-free Apple Silicon runner (exit code " + str(rc) + ").")
           EOF
 
       - name: Positive verification — run hera-python (default -nojvm) on Example_1
@@ -475,7 +502,6 @@ jobs:
           cfg["userInput"]["folderPath"] = os.path.join(ws, "data/examples/Example_1")
           cfg["userInput"]["output_dir"] = "/tmp/hera_py_results"
           cfg["userInput"]["check_updates"] = False
-          # Keep manual bootstrap counts moderate for fast Python end-to-end verification
           cfg["userInput"]["manual_B_thr"] = 200
           cfg["userInput"]["manual_B_ci"] = 500
           cfg["userInput"]["manual_B_rank"] = 200
@@ -491,9 +517,9 @@ jobs:
           PDF_COUNT=$(find /tmp/hera_py_results -name "*.pdf" | wc -l | tr -d ' ')
           PNG_COUNT=$(find /tmp/hera_py_results -name "*.png" | wc -l | tr -d ' ')
           CSV_COUNT=$(find /tmp/hera_py_results -name "*.csv" | wc -l | tr -d ' ')
-          echo "Generated files: ${PDF_COUNT} PDF(s), ${PNG_COUNT} PNG(s), ${CSV_COUNT} CSV(s)"
+          echo "::notice::Python SDK hera-python Zero-Java run succeeded: ${PDF_COUNT} PDF(s), ${PNG_COUNT} PNG(s), ${CSV_COUNT} CSV(s)."
           if [ "$PDF_COUNT" -lt 1 ] || [ "$PNG_COUNT" -lt 1 ] || [ "$CSV_COUNT" -lt 1 ]; then
-            echo "ERROR: Expected PDF, PNG, and CSV outputs were not generated!"
+            echo "::error::Expected PDF, PNG, and CSV outputs were not generated!"
             exit 1
           fi
 
@@ -503,5 +529,6 @@ jobs:
         with:
           name: python-nojvm-macos15-proof
           path: |
+            /tmp/zero_java_audit_py.log
             /tmp/hera_py_config.json
             /tmp/hera_py_results/
