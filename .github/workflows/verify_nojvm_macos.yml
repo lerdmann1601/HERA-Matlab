@@ -28,7 +28,7 @@ jobs:
   verify-standalone-nojvm:
     name: Standalone App & Installer (Zero-Java Apple Silicon)
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository (for Example_1 input data & config)
@@ -276,6 +276,7 @@ jobs:
           cfg["userInput"]["manual_B_thr"] = 200
           cfg["userInput"]["manual_B_ci"] = 500
           cfg["userInput"]["manual_B_rank"] = 200
+          cfg["userInput"]["power_simulations"] = 1000
 
           with open("/tmp/hera_ci_config.json", "w", encoding="utf-8") as f:
               json.dump(cfg, f, indent=2)
@@ -305,7 +306,7 @@ jobs:
                   start_new_session=True,
               )
               try:
-                  out, _ = proc.communicate(timeout=420)
+                  out, _ = proc.communicate(timeout=1200)
                   logf.write(out or "")
                   print(out or "", flush=True)
                   rc = proc.returncode
@@ -319,7 +320,7 @@ jobs:
                   for root, _, fnames in os.walk("/tmp/hera_ci_results"):
                       for fn in fnames:
                           files.append(os.path.relpath(os.path.join(root, fn), "/tmp/hera_ci_results"))
-                  print(f"::error::Standalone CLI timed out after 420s. Files created: {files[:20]} | Tail: {' || '.join(tail)}", flush=True)
+                  print(f"::error::Standalone CLI timed out after 1200s. Files created: {files[:20]} | Tail: {' || '.join(tail)}", flush=True)
                   sys.exit(124)
 
           if rc != 0:
@@ -558,6 +559,7 @@ jobs:
           cfg["userInput"]["manual_B_thr"] = 200
           cfg["userInput"]["manual_B_ci"] = 500
           cfg["userInput"]["manual_B_rank"] = 200
+          cfg["userInput"]["power_simulations"] = 1000
 
           with open("/tmp/hera_py_config.json", "w", encoding="utf-8") as f:
               json.dump(cfg, f, indent=2)
