@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: verify-nojvm-macos-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   RELEASE_TAG: ${{ inputs.release_tag || 'v1.5.0' }}
 
@@ -175,10 +179,10 @@ jobs:
               proc.wait()
           PYEOF
 
-          # Wait if setup handed off asynchronously to InstallerForMac
+          # Wait if setup handed off asynchronously to MATLABRuntimeInstaller
           for i in $(seq 1 120); do
-            if pgrep -f "InstallerForMac|InstallAgent" >/dev/null 2>&1; then
-              echo "Waiting for InstallAgent/InstallerForMac to finish (${i})..."
+            if pgrep -f "MATLABRuntimeInstaller|InstallAgent" >/dev/null 2>&1; then
+              echo "Waiting for MATLABRuntimeInstaller to finish (${i})..."
               sleep 10
             else
               break
@@ -188,7 +192,7 @@ jobs:
           # Fallback: invoke the exact InstallAgent URL embedded in the installer bundle directly
           if [ ! -f "/Applications/HERA_Runtime/application/run_HERA_Runtime.sh" ] || \
              [ ! -d "/Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64" ]; then
-            echo "::notice::setup bootstrapper did not complete headless install; invoking embedded InstallAgent directly."
+            echo "::notice::setup bootstrapper did not complete headless install; invoking embedded InstallAgent (./install) directly."
             AGENT_URL=$(cat "$INSTALLER_APP/Contents/Resources/installAgentURL.txt")
             BUNDLE_ZIP="$INSTALLER_APP/Contents/Resources/bundle.zip"
             echo "Embedded InstallAgent URL: ${AGENT_URL}"
@@ -196,20 +200,27 @@ jobs:
             curl -fL --retry 3 -o /tmp/mw_install_agent.zip "$AGENT_URL"
             mkdir -p /tmp/mw_install_agent
             unzip -q /tmp/mw_install_agent.zip -d /tmp/mw_install_agent
-            AGENT_BIN=$(find /tmp/mw_install_agent -maxdepth 4 -name "InstallerForMac" -type f | head -n 1)
-            if [ -z "$AGENT_BIN" ]; then
-              echo "::error::Could not find InstallerForMac inside InstallAgent archive."
-              find /tmp/mw_install_agent -maxdepth 4
-              exit 1
-            fi
-            chmod +x "$AGENT_BIN"
-            "$AGENT_BIN" -agreeToLicense yes -installbundle "$BUNDLE_ZIP" -outputFile /tmp/hera_install.log
-            rm -rf /tmp/mw_install_agent /tmp/mw_install_agent.zip
+            rm -f /tmp/mw_install_agent.zip
+            chmod +x /tmp/mw_install_agent/install /tmp/mw_install_agent/bin/maca64/MATLABRuntimeInstaller 2>/dev/null || true
+            set +e
+            /tmp/mw_install_agent/install -agreeToLicense yes -installbundle "$BUNDLE_ZIP" -outputFile /tmp/hera_install.log 2>&1 | tee /tmp/hera_agent_stdout.log
+            AGENT_EXIT=${PIPESTATUS[0]}
+            set -e
+            echo "InstallAgent exited with code: ${AGENT_EXIT}"
+            rm -rf /tmp/mw_install_agent
           fi
 
           if [ -f /tmp/hera_install.log ]; then
             echo "=== Installer Log ==="
             cat /tmp/hera_install.log
+          fi
+
+          if [ ! -f "/Applications/HERA_Runtime/application/run_HERA_Runtime.sh" ] || \
+             [ ! -f "/Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64/libmwmclmcrrt.25.2.dylib" ]; then
+            ERR_TAIL=$(tail -n 20 /tmp/hera_install.log /tmp/hera_agent_stdout.log 2>/dev/null | tr '\n' ' ' | cut -c1-800)
+            echo "::error::Standalone install incomplete. Tail: ${ERR_TAIL}"
+            ls -la /Applications /Applications/HERA_Runtime /Applications/MATLAB /Applications/MATLAB/MATLAB_Runtime 2>&1 || true
+            exit 1
           fi
 
           echo "=== Verifying Installed Application & MATLAB Runtime ==="
@@ -316,6 +327,7 @@ jobs:
           path: |
             /tmp/zero_java_audit.log
             /tmp/hera_install.log
+            /tmp/hera_agent_stdout.log
             /tmp/hera_ci_config.json
             /tmp/hera_ci_results/
             /tmp/hera_ci_test_logs/
@@ -386,23 +398,47 @@ jobs:
           fi
           echo "CONFIRMED: Zero Java installed on runner."
 
-      - name: Install MATLAB Runtime R2025b (maca64) via MathWorks mpm
+      - name: Install MATLAB Runtime R2025b Update 7 (maca64) from official MathWorks DMG
         shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
 
-          curl -fL --retry 3 -o /tmp/mpm https://www.mathworks.com/mpm/maca64/mpm
-          chmod +x /tmp/mpm
+          DMG_ZIP_URL="https://ssd.mathworks.com/supportfiles/downloads/R2025b/Release/7/deployment_files/installer/complete/maca64/MATLAB_Runtime_R2025b_Update_7_maca64.dmg.zip"
+          echo "Downloading official MATLAB Runtime R2025b Update 7 (maca64): ${DMG_ZIP_URL}"
+          curl -fL --retry 3 -o /tmp/mcr_r2025b.dmg.zip "$DMG_ZIP_URL"
+          mkdir -p /tmp/mcr_extract
+          unzip -q /tmp/mcr_r2025b.dmg.zip -d /tmp/mcr_extract
+          rm -f /tmp/mcr_r2025b.dmg.zip
+
+          DMG_FILE=$(find /tmp/mcr_extract -maxdepth 2 -name "*.dmg" | head -n 1)
+          echo "Mounting DMG: ${DMG_FILE}"
+          mkdir -p /tmp/mcr_dmg
+          hdiutil attach "$DMG_FILE" -nobrowse -readonly -mountpoint /tmp/mcr_dmg
+          ls -la /tmp/mcr_dmg
+
+          cat << 'EOF' > /tmp/mcr_input.txt
+          destinationFolder=/Applications/MATLAB/MATLAB_Runtime
+          agreeToLicense=yes
+          outputFile=/tmp/mcr_install.log
+          EOF
 
           sudo mkdir -p /Applications/MATLAB/MATLAB_Runtime
-          sudo /tmp/mpm install \
-            --release=R2025b \
-            --products=MATLAB_Runtime \
-            --destination=/Applications/MATLAB/MATLAB_Runtime
-          rm -f /tmp/mpm
+          if [ -x /tmp/mcr_dmg/install ]; then
+            sudo /tmp/mcr_dmg/install -inputfile /tmp/mcr_input.txt
+          else
+            INSTALLER_BIN=$(find /tmp/mcr_dmg -maxdepth 4 -path "*.app/Contents/MacOS/InstallForMacOSAppleSilicon" | head -n 1)
+            sudo "$INSTALLER_BIN" -agreeToLicense yes -destinationFolder /Applications/MATLAB/MATLAB_Runtime -outputFile /tmp/mcr_install.log
+          fi
 
-          # Verify whether mpm nested R2025b/ (default) or installed directly under destination
+          hdiutil detach /tmp/mcr_dmg -quiet || true
+          rm -rf /tmp/mcr_extract /tmp/mcr_dmg
+
+          if [ -f /tmp/mcr_install.log ]; then
+            echo "=== MATLAB Runtime Installer Log ==="
+            tail -n 40 /tmp/mcr_install.log
+          fi
+
           ls -la /Applications/MATLAB/MATLAB_Runtime
           if [ ! -f /Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64/libmwmclmcrrt.25.2.dylib ] && \
              [ -f /Applications/MATLAB/MATLAB_Runtime/runtime/maca64/libmwmclmcrrt.25.2.dylib ]; then
@@ -530,5 +566,6 @@ jobs:
           name: python-nojvm-macos15-proof
           path: |
             /tmp/zero_java_audit_py.log
+            /tmp/mcr_install.log
             /tmp/hera_py_config.json
             /tmp/hera_py_results/
