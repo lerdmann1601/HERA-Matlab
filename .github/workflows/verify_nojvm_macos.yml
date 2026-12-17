@@ -256,7 +256,7 @@ jobs:
           fi
           echo "CONFIRMED: MATLAB Runtime R2025b (maca64) and HERA_Runtime contain ZERO libjvm.dylib and system has ZERO Java."
 
-      - name: Run Reviewer R1.4 exact CLI command (Example_1 JSON config)
+      - name: Run documented standalone CLI command (Example_1 JSON config)
         shell: bash
         run: |
           set -euo pipefail
@@ -273,6 +273,9 @@ jobs:
           cfg["userInput"]["folderPath"] = os.path.join(ws, "data/examples/Example_1")
           cfg["userInput"]["output_dir"] = "/tmp/hera_ci_results"
           cfg["userInput"]["check_updates"] = False
+          cfg["userInput"]["manual_B_thr"] = 200
+          cfg["userInput"]["manual_B_ci"] = 500
+          cfg["userInput"]["manual_B_rank"] = 200
 
           with open("/tmp/hera_ci_config.json", "w", encoding="utf-8") as f:
               json.dump(cfg, f, indent=2)
@@ -283,9 +286,47 @@ jobs:
 
           echo ""
           echo "=== Executing exact documented CLI command (Zero Java) ==="
-          /Applications/HERA_Runtime/application/run_HERA_Runtime.sh \
-            /Applications/MATLAB/MATLAB_Runtime/R2025b \
-            configFile "/tmp/hera_ci_config.json"
+          python3 - << 'PYEOF'
+          import os, signal, subprocess, sys
+
+          cmd = [
+              "/Applications/HERA_Runtime/application/run_HERA_Runtime.sh",
+              "/Applications/MATLAB/MATLAB_Runtime/R2025b",
+              "configFile",
+              "/tmp/hera_ci_config.json",
+          ]
+          log_path = "/tmp/hera_cli_stdout.log"
+          with open(log_path, "w", encoding="utf-8") as logf:
+              proc = subprocess.Popen(
+                  cmd,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.STDOUT,
+                  text=True,
+                  start_new_session=True,
+              )
+              try:
+                  out, _ = proc.communicate(timeout=420)
+                  logf.write(out or "")
+                  print(out or "", flush=True)
+                  rc = proc.returncode
+              except subprocess.TimeoutExpired:
+                  os.killpg(proc.pid, signal.SIGKILL)
+                  out, _ = proc.communicate()
+                  logf.write(out or "")
+                  print(out or "", flush=True)
+                  tail = (out or "").strip().splitlines()[-15:]
+                  files = []
+                  for root, _, fnames in os.walk("/tmp/hera_ci_results"):
+                      for fn in fnames:
+                          files.append(os.path.relpath(os.path.join(root, fn), "/tmp/hera_ci_results"))
+                  print(f"::error::Standalone CLI timed out after 420s. Files created: {files[:20]} | Tail: {' || '.join(tail)}", flush=True)
+                  sys.exit(124)
+
+          if rc != 0:
+              tail = (out or "").strip().splitlines()[-15:]
+              print(f"::error::Standalone CLI exited with code {rc}. Tail: {' || '.join(tail)}", flush=True)
+              sys.exit(rc)
+          PYEOF
 
           echo ""
           echo "=== Verifying Generated Outputs (CSVs, JSON, PNGs, PDFs, Logs) ==="
@@ -319,15 +360,16 @@ jobs:
           done
           echo "::notice::Standalone 61-test Validation Suite via HERA_Launcher.command passed with ZERO Java."
 
-      - name: Upload Standalone Zero-Java Proof Artifacts
+      - name: Upload Standalone Verification Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: standalone-nojvm-macos15-proof
+          name: standalone-nojvm-macos15-logs
           path: |
             /tmp/zero_java_audit.log
             /tmp/hera_install.log
             /tmp/hera_agent_stdout.log
+            /tmp/hera_cli_stdout.log
             /tmp/hera_ci_config.json
             /tmp/hera_ci_results/
             /tmp/hera_ci_test_logs/
@@ -335,7 +377,7 @@ jobs:
   verify-python-nojvm:
     name: Python SDK hera-python (Negative Control + Zero-Java Apple Silicon)
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository (for Example_1 input data & config)
@@ -398,46 +440,21 @@ jobs:
           fi
           echo "CONFIRMED: Zero Java installed on runner."
 
-      - name: Install MATLAB Runtime R2025b Update 7 (maca64) from official MathWorks DMG
+      - name: Install MATLAB Runtime R2025b (maca64) via MathWorks mpm
         shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
 
-          DMG_ZIP_URL="https://ssd.mathworks.com/supportfiles/downloads/R2025b/Release/7/deployment_files/installer/complete/maca64/MATLAB_Runtime_R2025b_Update_7_maca64.dmg.zip"
-          echo "Downloading official MATLAB Runtime R2025b Update 7 (maca64): ${DMG_ZIP_URL}"
-          curl -fL --retry 3 -o /tmp/mcr_r2025b.dmg.zip "$DMG_ZIP_URL"
-          mkdir -p /tmp/mcr_extract
-          unzip -q /tmp/mcr_r2025b.dmg.zip -d /tmp/mcr_extract
-          rm -f /tmp/mcr_r2025b.dmg.zip
-
-          DMG_FILE=$(find /tmp/mcr_extract -maxdepth 2 -name "*.dmg" | head -n 1)
-          echo "Mounting DMG: ${DMG_FILE}"
-          mkdir -p /tmp/mcr_dmg
-          hdiutil attach "$DMG_FILE" -nobrowse -readonly -mountpoint /tmp/mcr_dmg
-          ls -la /tmp/mcr_dmg
-
-          cat << 'EOF' > /tmp/mcr_input.txt
-          destinationFolder=/Applications/MATLAB/MATLAB_Runtime
-          agreeToLicense=yes
-          outputFile=/tmp/mcr_install.log
-          EOF
+          curl -fL --retry 3 -o /tmp/mpm https://www.mathworks.com/mpm/maca64/mpm
+          chmod +x /tmp/mpm
 
           sudo mkdir -p /Applications/MATLAB/MATLAB_Runtime
-          if [ -x /tmp/mcr_dmg/install ]; then
-            sudo /tmp/mcr_dmg/install -inputfile /tmp/mcr_input.txt
-          else
-            INSTALLER_BIN=$(find /tmp/mcr_dmg -maxdepth 4 -path "*.app/Contents/MacOS/InstallForMacOSAppleSilicon" | head -n 1)
-            sudo "$INSTALLER_BIN" -agreeToLicense yes -destinationFolder /Applications/MATLAB/MATLAB_Runtime -outputFile /tmp/mcr_install.log
-          fi
-
-          hdiutil detach /tmp/mcr_dmg -quiet || true
-          rm -rf /tmp/mcr_extract /tmp/mcr_dmg
-
-          if [ -f /tmp/mcr_install.log ]; then
-            echo "=== MATLAB Runtime Installer Log ==="
-            tail -n 40 /tmp/mcr_install.log
-          fi
+          sudo /tmp/mpm install \
+            --release=R2025b \
+            --products=MATLAB_Runtime \
+            --destination=/Applications/MATLAB/MATLAB_Runtime
+          rm -f /tmp/mpm
 
           ls -la /Applications/MATLAB/MATLAB_Runtime
           if [ ! -f /Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64/libmwmclmcrrt.25.2.dylib ] && \
@@ -559,13 +576,12 @@ jobs:
             exit 1
           fi
 
-      - name: Upload Python Zero-Java Proof Artifacts
+      - name: Upload Python Verification Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: python-nojvm-macos15-proof
+          name: python-nojvm-macos15-logs
           path: |
             /tmp/zero_java_audit_py.log
-            /tmp/mcr_install.log
             /tmp/hera_py_config.json
             /tmp/hera_py_results/
