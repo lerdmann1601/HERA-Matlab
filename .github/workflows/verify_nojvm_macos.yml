@@ -1,3 +1,32 @@
+# ==============================================================================
+# Verify JVM-Free Runtime (macOS Apple Silicon)
+#
+# Manually triggered end-to-end verification of published HERA-Matlab releases
+# on clean, Java-free GitHub-hosted Apple Silicon (macos-15 / maca64) runners.
+# Requires NO commercial MATLAB license (uses only the free MATLAB Runtime).
+#
+# Architecture (2 parallel jobs):
+#   1. verify-standalone-nojvm:
+#      - Purges all preinstalled JDKs/JREs via .github/scripts/purge_java_macos.sh.
+#      - Downloads and installs HERA_Runtime_<tag>_maca64.zip + MATLAB Runtime R2025b.
+#      - Re-verifies zero Java after runtime installation.
+#      - Runs the documented CLI command (`run_HERA_Runtime.sh ... configFile ...`)
+#        on Example_1 and verifies PDF, PNG, CSV, JSON, and log outputs.
+#      - Runs the full 61-test validation suite via `HERA_Launcher.command runtest true`.
+#
+#   2. verify-python-nojvm:
+#      - Purges all preinstalled JDKs/JREs via .github/scripts/purge_java_macos.sh.
+#      - Installs full MATLAB Runtime R2025b (incl. Python Target addon 35055) via `mpm`.
+#      - Installs the published `hera_matlab` wheel in Python 3.12.
+#      - Executes a negative control (`hera-python --with-jvm`) confirming JVM startup
+#        fails on the Java-free Apple Silicon runner.
+#      - Executes the positive verification (`hera-python`, default `-mlstartup -nojvm`)
+#        on Example_1 and verifies PDF, PNG, CSV, JSON, and log outputs.
+#
+# Trigger:
+#   GitHub Actions -> "Verify JVM-Free Runtime (macOS Apple Silicon)" -> Run workflow
+# ==============================================================================
+
 name: Verify JVM-Free Runtime (macOS Apple Silicon)
 
 on:
@@ -9,139 +38,64 @@ on:
         default: 'v1.5.0'
         type: string
 
+# Least-privilege permissions (read-only repository access)
 permissions:
   contents: read
 
+# Cancel superseded manual runs on the same ref to conserve macOS runner minutes
 concurrency:
-  group: verify-nojvm-macos-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
 
 env:
   RELEASE_TAG: ${{ inputs.release_tag || 'v1.5.0' }}
+  RUNTIME_ROOT: /Applications/MATLAB/MATLAB_Runtime/R2025b
+  HERA_APP_DIR: /Applications/HERA_Runtime/application
 
 jobs:
+  # ----------------------------------------------------------------------------
+  # Job 1: Standalone Application, Installer, CLI & 61-Test Validation Suite
+  # ----------------------------------------------------------------------------
   verify-standalone-nojvm:
     name: Standalone App & Installer (Zero-Java Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 55
 
     steps:
-      - name: Checkout repository (for Example_1 input data & config)
-        uses: actions/checkout@v4
+      - name: Checkout repository (Example_1 data & helper scripts)
+        uses: actions/checkout@v7
 
-      - name: Purge all preinstalled Java runtimes and verify zero-Java system
-        shell: bash
+      - name: Validate release tag input
         run: |
           set -euo pipefail
-          exec > >(tee /tmp/zero_java_audit.log) 2>&1
-
-          echo "============================================================"
-          echo "1. SYSTEM ENVIRONMENT"
-          echo "============================================================"
-          sw_vers
-          uname -a
-          arch
-
-          echo ""
-          echo "============================================================"
-          echo "2. PRE-PURGE JAVA AUDIT (GitHub runner default image)"
-          echo "============================================================"
-          ls -la /Library/Java/JavaVirtualMachines || true
-          /usr/libexec/java_home -V 2>&1 || true
-
-          echo ""
-          echo "============================================================"
-          echo "3. REMOVING ALL JAVA / JDK / JRE INSTALLATIONS"
-          echo "============================================================"
-          sudo find /Library/Java/JavaVirtualMachines -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-          find "$HOME/Library/Java/JavaVirtualMachines" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-          sudo rm -rf "/Library/Internet Plug-Ins/JavaAppletPlugin.plugin" 2>/dev/null || true
-          if [ -n "${RUNNER_TOOL_CACHE:-}" ]; then
-            find "${RUNNER_TOOL_CACHE}" -maxdepth 1 -iname "*java*" -o -iname "*jdk*" -o -iname "*jre*" | while IFS= read -r p; do
-              [ -n "$p" ] && echo "Removing toolcache entry: $p" && rm -rf "$p"
-            done
-          fi
-
-          # Remove any Homebrew JDK/Java formulae or casks if present
-          while IFS= read -r pkg; do
-            [ -n "$pkg" ] && echo "Uninstalling brew formula: $pkg" && brew uninstall --ignore-dependencies --force "$pkg" || true
-          done < <(brew list --formula 2>/dev/null | grep -iE '(openjdk|java|jdk|jre|graal)' || true)
-
-          while IFS= read -r cask; do
-            [ -n "$cask" ] && echo "Uninstalling brew cask: $cask" && brew uninstall --cask --force "$cask" || true
-          done < <(brew list --cask 2>/dev/null | grep -iE '(temurin|corretto|zulu|jdk|jre|java|adopt|graal|semeru|liberica)' || true)
-
-          # Remove any remaining libjvm.dylib discovered on standard roots (e.g., extra runner JDKs)
-          EXTRA_JVMS=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
-          if [ -n "$EXTRA_JVMS" ]; then
-            echo "Found additional libjvm.dylib files; removing them so ZERO JVM exists on system:"
-            while IFS= read -r jvm_lib; do
-              [ -n "$jvm_lib" ] || continue
-              echo "::notice::Removing extra JVM library on runner: ${jvm_lib}"
-              sudo rm -f "$jvm_lib"
-            done <<< "$EXTRA_JVMS"
-          fi
-
-          # Clear all Java-related environment variables for all subsequent steps
-          while IFS='=' read -r var _; do
-            [ -n "$var" ] || continue
-            echo "${var}=" >> "$GITHUB_ENV"
-            unset "$var"
-          done < <(env | grep -E '^(JAVA|JDK|JRE|MATLAB_JAVA)' || true)
-
-          echo ""
-          echo "============================================================"
-          echo "4. HARD VERIFICATION: ZERO JAVA PRESENT"
-          echo "============================================================"
-          ls -la /Library/Java/JavaVirtualMachines
-          if [ -n "$(ls -A /Library/Java/JavaVirtualMachines 2>/dev/null)" ]; then
-            echo "::error::/Library/Java/JavaVirtualMachines is NOT empty!"
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release_tag format: '${RELEASE_TAG}' (expected semver tag like v1.5.0)."
             exit 1
           fi
+          echo "Verified release_tag: ${RELEASE_TAG}"
 
-          if JH_OUT=$(/usr/libexec/java_home -V 2>&1); then
-            echo "::error::/usr/libexec/java_home still located a Java runtime: ${JH_OUT}"
-            exit 1
-          else
-            echo "$JH_OUT"
-            echo "CONFIRMED: /usr/libexec/java_home reports no Java Runtime."
-          fi
+      - name: Purge all preinstalled Java runtimes and verify zero-Java system
+        run: |
+          chmod +x .github/scripts/purge_java_macos.sh
+          .github/scripts/purge_java_macos.sh --log-file /tmp/zero_java_audit.log
 
-          if JAVA_OUT=$(java -version 2>&1); then
-            echo "::error::java -version still succeeded: ${JAVA_OUT}"
-            exit 1
-          else
-            echo "$JAVA_OUT"
-            echo "CONFIRMED: java -version reports no Java Runtime."
-          fi
-
-          REMAINING_JVM=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
-          if [ -n "$REMAINING_JVM" ]; then
-            echo "::error::Remaining libjvm.dylib found: ${REMAINING_JVM}"
-            exit 1
-          fi
-          echo "CONFIRMED: Zero libjvm.dylib files in /Library, /opt/homebrew, /usr/local, or \$HOME."
-
-          APP_JVM=$(find /Applications -maxdepth 6 -name "libjvm.dylib" 2>/dev/null || true)
-          if [ -n "$APP_JVM" ]; then
-            echo "::notice::Third-party app bundle libjvm.dylib entries (outside Java search paths): ${APP_JVM}"
-          else
-            echo "CONFIRMED: Zero libjvm.dylib files in /Applications."
-          fi
-
-      - name: Download & install published HERA Standalone Release (${{ env.RELEASE_TAG }})
-        shell: bash
+      - name: Download & install published HERA Standalone Release
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
 
-          ASSET_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/HERA_Runtime_${RELEASE_TAG}_maca64.zip"
+          ASSET_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/HERA_Runtime_${RELEASE_TAG}_maca64.zip"
           echo "Downloading published release asset: ${ASSET_URL}"
           curl -fL --retry 3 -o /tmp/hera_release.zip "$ASSET_URL"
 
           rm -rf /tmp/hera_release
           mkdir -p /tmp/hera_release
           unzip -q /tmp/hera_release.zip -d /tmp/hera_release
+          rm -f /tmp/hera_release.zip
           sudo xattr -cr /tmp/hera_release
           chmod +x /tmp/hera_release/HERA_Launcher.command
           ls -la /tmp/hera_release
@@ -153,14 +107,15 @@ jobs:
           fi
           echo "Located installer bundle: ${INSTALLER_APP}"
 
-          # Pre-create standard installation targets writable by runner so the Cocoa setup
-          # bootstrapper can run in the active Aqua session without sudo WindowServer issues.
+          # Pre-create standard installation targets owned by runner so the Cocoa setup
+          # bootstrapper can run in the active Aqua session without sudo WindowServer conflicts.
           sudo mkdir -p /Applications/HERA_Runtime /Applications/MATLAB
           sudo chown -R "$USER":admin /Applications/HERA_Runtime /Applications/MATLAB
 
-          echo "=== Running official HERA_Runtime_Installer non-interactively (-agreeToLicense yes) ==="
+          echo "=== Running HERA_Runtime_Installer non-interactively (-agreeToLicense yes) ==="
           python3 - "$INSTALLER_APP/Contents/MacOS/setup" << 'PYEOF'
           import os, signal, subprocess, sys
+
           setup_bin = sys.argv[1]
           cmd = [setup_bin, "-agreeToLicense", "yes", "-outputFile", "/tmp/hera_install.log"]
           print("Launching:", " ".join(cmd), flush=True)
@@ -174,7 +129,7 @@ jobs:
               proc.wait()
           PYEOF
 
-          # Wait if setup handed off asynchronously to MATLABRuntimeInstaller
+          # Wait if the Cocoa bootstrapper handed off asynchronously to MATLABRuntimeInstaller
           for i in $(seq 1 120); do
             if pgrep -f "MATLABRuntimeInstaller|InstallAgent" >/dev/null 2>&1; then
               echo "Waiting for MATLABRuntimeInstaller to finish (${i})..."
@@ -184,18 +139,21 @@ jobs:
             fi
           done
 
-          # Fallback: invoke the exact InstallAgent URL embedded in the installer bundle directly
-          if [ ! -f "/Applications/HERA_Runtime/application/run_HERA_Runtime.sh" ] || \
-             [ ! -d "/Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64" ]; then
+          # Headless CI fallback: invoke the exact InstallAgent embedded in the installer bundle
+          # (reads Contents/Resources/installAgentURL.txt and passes -installbundle bundle.zip).
+          if [ ! -f "${HERA_APP_DIR}/run_HERA_Runtime.sh" ] || \
+             [ ! -d "${RUNTIME_ROOT}/runtime/maca64" ]; then
             echo "::notice::setup bootstrapper did not complete headless install; invoking embedded InstallAgent (./install) directly."
             AGENT_URL=$(cat "$INSTALLER_APP/Contents/Resources/installAgentURL.txt")
             BUNDLE_ZIP="$INSTALLER_APP/Contents/Resources/bundle.zip"
             echo "Embedded InstallAgent URL: ${AGENT_URL}"
+
             rm -rf /tmp/mw_install_agent /tmp/mw_install_agent.zip
             curl -fL --retry 3 -o /tmp/mw_install_agent.zip "$AGENT_URL"
             mkdir -p /tmp/mw_install_agent
             unzip -q /tmp/mw_install_agent.zip -d /tmp/mw_install_agent
             rm -f /tmp/mw_install_agent.zip
+
             chmod +x /tmp/mw_install_agent/install /tmp/mw_install_agent/bin/maca64/MATLABRuntimeInstaller 2>/dev/null || true
             set +e
             /tmp/mw_install_agent/install -agreeToLicense yes -installbundle "$BUNDLE_ZIP" -outputFile /tmp/hera_install.log 2>&1 | tee /tmp/hera_agent_stdout.log
@@ -210,8 +168,9 @@ jobs:
             cat /tmp/hera_install.log
           fi
 
-          if [ ! -f "/Applications/HERA_Runtime/application/run_HERA_Runtime.sh" ] || \
-             [ ! -f "/Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64/libmwmclmcrrt.25.2.dylib" ]; then
+          # Assert both the HERA standalone app and MATLAB Runtime R2025b installed cleanly
+          if [ ! -f "${HERA_APP_DIR}/run_HERA_Runtime.sh" ] || \
+             [ ! -f "${RUNTIME_ROOT}/runtime/maca64/libmwmclmcrrt.25.2.dylib" ]; then
             ERR_TAIL=$(tail -n 20 /tmp/hera_install.log /tmp/hera_agent_stdout.log 2>/dev/null | tr '\n' ' ' | cut -c1-800)
             echo "::error::Standalone install incomplete. Tail: ${ERR_TAIL}"
             ls -la /Applications /Applications/HERA_Runtime /Applications/MATLAB /Applications/MATLAB/MATLAB_Runtime 2>&1 || true
@@ -219,17 +178,16 @@ jobs:
           fi
 
           echo "=== Verifying Installed Application & MATLAB Runtime ==="
-          ls -la /Applications/HERA_Runtime/application
-          ls -la /Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64/libmwmclmcrrt.25.2.dylib
+          ls -la "${HERA_APP_DIR}"
+          ls -la "${RUNTIME_ROOT}/runtime/maca64/libmwmclmcrrt.25.2.dylib"
 
           echo "=== Verifying -nojvm Embedded in Installed Manifest ==="
-          MANIFEST="/Applications/HERA_Runtime/application/HERA_Runtime.app/Contents/Resources/HERA_Runtime_mcr/.META/manifest.xml"
+          MANIFEST="${HERA_APP_DIR}/HERA_Runtime.app/Contents/Resources/HERA_Runtime_mcr/.META/manifest.xml"
           if [ -f "$MANIFEST" ]; then
             grep -o '<runtime-options>.*</runtime-options>' "$MANIFEST" || true
           fi
 
       - name: Re-verify ZERO Java after MATLAB Runtime installation
-        shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
@@ -252,19 +210,20 @@ jobs:
           echo "CONFIRMED: MATLAB Runtime R2025b (maca64) and HERA_Runtime contain ZERO libjvm.dylib and system has ZERO Java."
 
       - name: Run documented standalone CLI command (Example_1 JSON config)
-        shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
 
           mkdir -p /tmp/hera_ci_results
-          python3 - << 'EOF'
+          python3 - << 'PYEOF'
           import json, os
 
           ws = os.environ["GITHUB_WORKSPACE"]
           with open(os.path.join(ws, "data/results/HERA_Example_1/configuration.json"), "r", encoding="utf-8") as f:
               cfg = json.load(f)
 
+          # Use deterministic manual bootstrap counts for bounded runtime on 3-vCPU macOS VMs
+          # while exercising the full ranking, parallel pool, sensitivity, power, PNG, and PDF pipeline.
           cfg["userInput"]["folderPath"] = os.path.join(ws, "data/examples/Example_1")
           cfg["userInput"]["output_dir"] = "/tmp/hera_ci_results"
           cfg["userInput"]["check_updates"] = False
@@ -275,19 +234,19 @@ jobs:
 
           with open("/tmp/hera_ci_config.json", "w", encoding="utf-8") as f:
               json.dump(cfg, f, indent=2)
-          EOF
+          PYEOF
 
           echo "=== Generated CI config.json ==="
           cat /tmp/hera_ci_config.json
 
           echo ""
-          echo "=== Executing exact documented CLI command (Zero Java) ==="
+          echo "=== Executing documented standalone CLI command (Zero Java) ==="
           python3 - << 'PYEOF'
           import os, signal, subprocess, sys
 
           cmd = [
-              "/Applications/HERA_Runtime/application/run_HERA_Runtime.sh",
-              "/Applications/MATLAB/MATLAB_Runtime/R2025b",
+              os.path.join(os.environ["HERA_APP_DIR"], "run_HERA_Runtime.sh"),
+              os.environ["RUNTIME_ROOT"],
               "configFile",
               "/tmp/hera_ci_config.json",
           ]
@@ -311,11 +270,15 @@ jobs:
                   logf.write(out or "")
                   print(out or "", flush=True)
                   tail = (out or "").strip().splitlines()[-15:]
-                  files = []
-                  for root, _, fnames in os.walk("/tmp/hera_ci_results"):
-                      for fn in fnames:
-                          files.append(os.path.relpath(os.path.join(root, fn), "/tmp/hera_ci_results"))
-                  print(f"::error::Standalone CLI timed out after 1200s. Files created: {files[:20]} | Tail: {' || '.join(tail)}", flush=True)
+                  files = [
+                      os.path.relpath(os.path.join(root, fn), "/tmp/hera_ci_results")
+                      for root, _, fnames in os.walk("/tmp/hera_ci_results")
+                      for fn in fnames
+                  ]
+                  print(
+                      f"::error::Standalone CLI timed out after 1200s. Files created: {files[:20]} | Tail: {' || '.join(tail)}",
+                      flush=True,
+                  )
                   sys.exit(124)
 
           if rc != 0:
@@ -336,8 +299,15 @@ jobs:
             exit 1
           fi
 
+          {
+            echo "### Standalone App & Installer (${RELEASE_TAG}, macOS Apple Silicon)"
+            echo "| Check | Outcome |"
+            echo "| :--- | :--- |"
+            echo "| Pre/post-install Java audit | Zero Java / 0 \`libjvm.dylib\` |"
+            echo "| Example_1 CLI (\`run_HERA_Runtime.sh\`) | Pass (${PDF_COUNT} PDF, ${PNG_COUNT} PNG, ${CSV_COUNT} CSV) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run 61-test Validation Suite via HERA_Launcher.command (Zero Java)
-        shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
@@ -355,12 +325,15 @@ jobs:
             tail -n 60 "$f"
           done
           echo "::notice::Standalone 61-test Validation Suite via HERA_Launcher.command passed with ZERO Java."
+          echo "| 61-test validation suite (\`HERA_Launcher.command\`) | Pass (exit code 0) |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Standalone Verification Artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: standalone-nojvm-macos15-logs
+          if-no-files-found: warn
+          retention-days: 90
           path: |
             /tmp/zero_java_audit.log
             /tmp/hera_install.log
@@ -370,78 +343,39 @@ jobs:
             /tmp/hera_ci_results/
             /tmp/hera_ci_test_logs/
 
+  # ----------------------------------------------------------------------------
+  # Job 2: Python SDK (hera-python) — Negative Control + Zero-Java Execution
+  # ----------------------------------------------------------------------------
   verify-python-nojvm:
     name: Python SDK hera-python (Negative Control + Zero-Java Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 55
 
     steps:
-      - name: Checkout repository (for Example_1 input data & config)
-        uses: actions/checkout@v4
+      - name: Checkout repository (Example_1 data & helper scripts)
+        uses: actions/checkout@v7
 
-      - name: Purge all preinstalled Java runtimes and verify zero-Java system
-        shell: bash
+      - name: Validate release tag input
         run: |
           set -euo pipefail
-          exec > >(tee /tmp/zero_java_audit_py.log) 2>&1
-
-          sw_vers
-          uname -a
-          arch
-
-          sudo find /Library/Java/JavaVirtualMachines -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-          find "$HOME/Library/Java/JavaVirtualMachines" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-          sudo rm -rf "/Library/Internet Plug-Ins/JavaAppletPlugin.plugin" 2>/dev/null || true
-          if [ -n "${RUNNER_TOOL_CACHE:-}" ]; then
-            find "${RUNNER_TOOL_CACHE}" -maxdepth 1 -iname "*java*" -o -iname "*jdk*" -o -iname "*jre*" | while IFS= read -r p; do
-              [ -n "$p" ] && echo "Removing toolcache entry: $p" && rm -rf "$p"
-            done
-          fi
-
-          while IFS= read -r pkg; do
-            [ -n "$pkg" ] && echo "Uninstalling brew formula: $pkg" && brew uninstall --ignore-dependencies --force "$pkg" || true
-          done < <(brew list --formula 2>/dev/null | grep -iE '(openjdk|java|jdk|jre|graal)' || true)
-
-          while IFS= read -r cask; do
-            [ -n "$cask" ] && echo "Uninstalling brew cask: $cask" && brew uninstall --cask --force "$cask" || true
-          done < <(brew list --cask 2>/dev/null | grep -iE '(temurin|corretto|zulu|jdk|jre|java|adopt|graal|semeru|liberica)' || true)
-
-          EXTRA_JVMS=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
-          if [ -n "$EXTRA_JVMS" ]; then
-            while IFS= read -r jvm_lib; do
-              [ -n "$jvm_lib" ] || continue
-              echo "::notice::Removing extra JVM library on runner: ${jvm_lib}"
-              sudo rm -f "$jvm_lib"
-            done <<< "$EXTRA_JVMS"
-          fi
-
-          while IFS='=' read -r var _; do
-            [ -n "$var" ] || continue
-            echo "${var}=" >> "$GITHUB_ENV"
-            unset "$var"
-          done < <(env | grep -E '^(JAVA|JDK|JRE|MATLAB_JAVA)' || true)
-
-          if JH_OUT=$(/usr/libexec/java_home -V 2>&1); then
-            echo "::error::java_home still found Java: ${JH_OUT}"
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release_tag format: '${RELEASE_TAG}' (expected semver tag like v1.5.0)."
             exit 1
           fi
-          if JAVA_OUT=$(java -version 2>&1); then
-            echo "::error::java -version still succeeded: ${JAVA_OUT}"
-            exit 1
-          fi
-          REMAINING_JVM=$(find /Library /opt/homebrew /usr/local "$HOME" -name "libjvm.dylib" 2>/dev/null || true)
-          if [ -n "$REMAINING_JVM" ]; then
-            echo "::error::Remaining libjvm.dylib found: ${REMAINING_JVM}"
-            exit 1
-          fi
-          echo "CONFIRMED: Zero Java installed on runner."
+          echo "Verified release_tag: ${RELEASE_TAG}"
+
+      - name: Purge all preinstalled Java runtimes and verify zero-Java system
+        run: |
+          chmod +x .github/scripts/purge_java_macos.sh
+          .github/scripts/purge_java_macos.sh --log-file /tmp/zero_java_audit_py.log
 
       - name: Install MATLAB Runtime R2025b (maca64) via MathWorks mpm
-        shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
 
+          # Use MathWorks Package Manager (mpm) to install the full MATLAB Runtime R2025b
+          # including the Python Target Runtime Addon (product ID 35055 / bin/mwpython).
           curl -fL --retry 3 -o /tmp/mpm https://www.mathworks.com/mpm/maca64/mpm
           chmod +x /tmp/mpm
 
@@ -452,37 +386,51 @@ jobs:
             --destination=/Applications/MATLAB/MATLAB_Runtime
           rm -f /tmp/mpm
 
+          # Normalize layout if mpm installed directly into destination rather than R2025b/
           ls -la /Applications/MATLAB/MATLAB_Runtime
-          if [ ! -f /Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64/libmwmclmcrrt.25.2.dylib ] && \
-             [ -f /Applications/MATLAB/MATLAB_Runtime/runtime/maca64/libmwmclmcrrt.25.2.dylib ]; then
+          if [ ! -f "${RUNTIME_ROOT}/runtime/maca64/libmwmclmcrrt.25.2.dylib" ] && \
+             [ -f "/Applications/MATLAB/MATLAB_Runtime/runtime/maca64/libmwmclmcrrt.25.2.dylib" ]; then
             sudo mkdir -p /Applications/MATLAB/MATLAB_Runtime_tmp
             sudo mv /Applications/MATLAB/MATLAB_Runtime/* /Applications/MATLAB/MATLAB_Runtime_tmp/
-            sudo mv /Applications/MATLAB/MATLAB_Runtime_tmp /Applications/MATLAB/MATLAB_Runtime/R2025b
+            sudo mv /Applications/MATLAB/MATLAB_Runtime_tmp "${RUNTIME_ROOT}"
           fi
 
-          ls -la /Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython
-          ls -la /Applications/MATLAB/MATLAB_Runtime/R2025b/runtime/maca64/libmwmclmcrrt.25.2.dylib
+          ls -la "${RUNTIME_ROOT}/bin/mwpython"
+          ls -la "${RUNTIME_ROOT}/runtime/maca64/libmwmclmcrrt.25.2.dylib"
+
+      - name: Re-verify ZERO Java after MATLAB Runtime installation
+        run: |
+          set -euo pipefail
+          unset JAVA_HOME MATLAB_JAVA
+
+          if JH_OUT=$(/usr/libexec/java_home -V 2>&1); then
+            echo "::error::java_home found Java after install: ${JH_OUT}"
+            exit 1
+          fi
+          if JAVA_OUT=$(java -version 2>&1); then
+            echo "::error::java -version succeeded after install: ${JAVA_OUT}"
+            exit 1
+          fi
 
           RUNTIME_JVM=$(find /Applications/MATLAB -name "libjvm.dylib" 2>/dev/null || true)
           if [ -n "$RUNTIME_JVM" ]; then
             echo "::error::Unexpected libjvm.dylib inside MATLAB Runtime: ${RUNTIME_JVM}"
             exit 1
           fi
-          echo "CONFIRMED: MATLAB Runtime R2025b (maca64) installed with ZERO libjvm.dylib."
+          echo "CONFIRMED: MATLAB Runtime R2025b (maca64) installed with ZERO libjvm.dylib and system has ZERO Java."
 
-      - name: Set up Python 3.12 and install published hera-matlab wheel
-        uses: actions/setup-python@v5
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
-      - name: Install hera-matlab (${{ env.RELEASE_TAG }}) & verify runtime detection
-        shell: bash
+      - name: Install published hera-matlab wheel & verify runtime detection
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
 
           VERSION="${RELEASE_TAG#v}"
-          WHEEL_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/hera_matlab-${VERSION}-py3-none-any.whl"
+          WHEEL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/hera_matlab-${VERSION}-py3-none-any.whl"
           echo "Downloading published wheel: ${WHEEL_URL}"
           curl -fL --retry 3 -o "/tmp/hera_matlab-${VERSION}-py3-none-any.whl" "$WHEEL_URL"
 
@@ -494,18 +442,22 @@ jobs:
           python -m hera_matlab.install_runtime
 
       - name: Negative control — confirm JVM mode (--with-jvm) FAILS without Java
-        shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
           source /tmp/hera_venv/bin/activate
 
-          python3 - << 'EOF'
+          python3 - << 'PYEOF'
           import os, signal, subprocess, sys
 
           print("=== NEGATIVE CONTROL: Running hera-python --with-jvm on Java-free macOS ===")
           proc = subprocess.Popen(
-              ["hera-python", "--with-jvm", "-c", "import hera_matlab; h = hera_matlab.initialize(); h.terminate(); print('UNEXPECTED_JVM_SUCCESS')"],
+              [
+                  "hera-python",
+                  "--with-jvm",
+                  "-c",
+                  "import hera_matlab; h = hera_matlab.initialize(); h.terminate(); print('UNEXPECTED_JVM_SUCCESS')",
+              ],
               stdout=subprocess.PIPE,
               stderr=subprocess.PIPE,
               text=True,
@@ -530,18 +482,19 @@ jobs:
               print("::error::JVM mode unexpectedly succeeded — runner might still have Java!")
               sys.exit(1)
 
-          print("::notice::CONFIRMED NEGATIVE CONTROL: Without -nojvm, MATLAB Runtime FAILS on this Java-free Apple Silicon runner (exit code " + str(rc) + ").")
-          EOF
+          print(
+              f"::notice::CONFIRMED NEGATIVE CONTROL: Without -nojvm, MATLAB Runtime FAILS on this Java-free Apple Silicon runner (exit code {rc})."
+          )
+          PYEOF
 
       - name: Positive verification — run hera-python (default -nojvm) on Example_1
-        shell: bash
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
           source /tmp/hera_venv/bin/activate
 
           mkdir -p /tmp/hera_py_results
-          python3 - << 'EOF'
+          python3 - << 'PYEOF'
           import json, os
 
           ws = os.environ["GITHUB_WORKSPACE"]
@@ -558,7 +511,7 @@ jobs:
 
           with open("/tmp/hera_py_config.json", "w", encoding="utf-8") as f:
               json.dump(cfg, f, indent=2)
-          EOF
+          PYEOF
 
           echo "=== POSITIVE TEST: Running hera-python (JVM-free mode) on Example_1 ==="
           hera-python -c "import hera_matlab; h = hera_matlab.initialize(); h.start_ranking('configFile', '/tmp/hera_py_config.json', nargout=0); h.terminate(); print('HERA_PYTHON_NOJVM_OK')"
@@ -573,11 +526,22 @@ jobs:
             exit 1
           fi
 
+          {
+            echo "### Python SDK hera-python (${RELEASE_TAG}, macOS Apple Silicon)"
+            echo "| Check | Outcome |"
+            echo "| :--- | :--- |"
+            echo "| Pre/post-install Java audit | Zero Java / 0 \`libjvm.dylib\` |"
+            echo "| Negative control (\`hera-python --with-jvm\`) | Failed as expected without Java |"
+            echo "| Positive test (\`hera-python\` default \`-nojvm\`) | Pass (${PDF_COUNT} PDF, ${PNG_COUNT} PNG, ${CSV_COUNT} CSV) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Python Verification Artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-nojvm-macos15-logs
+          if-no-files-found: warn
+          retention-days: 90
           path: |
             /tmp/zero_java_audit_py.log
             /tmp/hera_py_config.json
