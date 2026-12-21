@@ -8,7 +8,7 @@ This guide covers everything for MATLAB users and developers: from installing th
 
 ### System Requirements
 
-* **MATLAB**: Version R2020b or later (R2025b recommended).
+* **MATLAB**: Version R2022a or later (R2025b recommended).
 * **Statistics and Machine Learning Toolbox** (Required for non-parametric tests and distributions).
 * **Parallel Computing Toolbox** (Required for parallelized bootstrap execution).
 
@@ -66,7 +66,7 @@ For parameter specifications and templates, see [Configuration & Parameters](Con
 
 ### 3. Verification & Unit Testing
 
-Execute the built-in 60-test validation suite to verify algorithmic integrity:
+Execute the built-in 65-test validation suite to verify algorithmic integrity:
 
 ```matlab
 HERA.start_ranking('runtest', 'true')
@@ -137,7 +137,7 @@ For the complete reference of all returned fields, see [Results Structure Refere
 
 ### Developer Requirements
 
-* **MATLAB** (R2020b or later, R2025b recommended).
+* **MATLAB** (R2022a or later, R2025b recommended).
 * A clean working directory with the appropriate release tag checked out (e.g., `v1.5.0`).
 
 ### Packaging Procedure

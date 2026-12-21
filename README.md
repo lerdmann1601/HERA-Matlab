@@ -78,7 +78,7 @@ For more information please refer to the Project
 ### Requirements
 
 * **For MATLAB Users (Toolbox / Source Code)**:
-  * MATLAB (R2020b or later)
+  * MATLAB (R2022a or later)
   * Statistics and Machine Learning Toolbox (Required)
   * Parallel Computing Toolbox (Required for performance)
 * **For Standalone & Python Users (No MATLAB License Required)**:
@@ -274,12 +274,13 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
-comprising **61 test cases** organized into four suites:
+comprising **65 test cases** organized into four suites:
 
-1. **Unit Tests** (24 cases): Checks individual components, helper functions,
+1. **Unit Tests** (28 cases): Checks individual components, helper functions,
     execution logic (Run/Start packages), RAM-aware batch sizing, configuration
-    validation/defaults (including fail-fast `ranking_mode` validation), and
-    Borda edge cases to ensure specific parts of the code work correctly.
+    validation/defaults (including fail-fast `ranking_mode` validation),
+    visual plot invariants, and Borda edge cases to ensure specific parts of the
+    code work correctly.
 2. **Statistical Tests** (13 cases): Verifies the core mathematical functions
     (e.g., Jackknife, Cliff's Delta, Relative Difference, BCa intervals, elbow
     detection, convergence checks), chunked RNG hardware-invariance, column-order
@@ -293,7 +294,7 @@ comprising **61 test cases** organized into four suites:
     data handling, quiet report/output integrity, and subject-ID alignment
     validation are working correctly.
 
-In addition, the repository includes **17 Python unit tests**
+In addition, the repository includes **22 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
 diary log capture, the cross-platform `hera-python` launcher & Jupyter kernel
 installer, runtime health checking, PyPI packaging, and simulation utilities.

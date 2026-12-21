@@ -251,7 +251,7 @@ For further details, refer to the [Convergence Analysis Documentation](Convergen
 
 ### Developer Requirements
 
-* **MATLAB** (R2020b or later, R2025b recommended)
+* **MATLAB** (R2022a or later, R2025b recommended)
 * **MATLAB Compiler** toolbox (`compiler.build` and `compiler.package`)
 * **Statistics and Machine Learning Toolbox**
 * **Parallel Computing Toolbox**
