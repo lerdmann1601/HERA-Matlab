@@ -1,9 +1,10 @@
-function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, num_iterations, bytes_per_iteration)
+function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, num_iterations, bytes_per_iteration, target_min_batches)
 % GET_BATCH_CONFIG - Calculates optimal batch sizes for parallel processing.
 %
 % Syntax:
 %   [batch_size, num_batches] = HERA.run.get_batch_config(config, num_iterations, bytes_per_iteration)
 %   [batch_size, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, num_iterations, bytes_per_iteration)
+%   [batch_size, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, num_iterations, bytes_per_iteration, target_min_batches)
 %
 % Description:
 %   Calculates the optimal batch configuration for parallel processing to ensure
@@ -11,6 +12,9 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
 %   physical RAM batch sizes based on available system resources and estimated memory
 %   footprint per iteration, while aligning batch boundaries to the configured logical
 %   RNG chunk size ('rng_chunk_size') so downstream chunked RNG avoids wasted draws.
+%   When target_min_batches > 1 is provided (e.g., for outer parfor loops over batches),
+%   batch_size is additionally capped downward to a chunk-aligned multiple so all
+%   active workers can run in a single balanced parallel wave without exceeding RAM.
 %
 % Workflow:
 %   1. System Configuration:
@@ -26,6 +30,8 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
 %      - If Total Memory <= Effective Memory: Takes all items (capped by max_batch_size).
 %      - If Total Memory > Effective Memory: Splits iterations into RAM-safe batches
 %        aligned to multiples of rng_chunk_size.
+%      - If target_min_batches > 1: Caps batch_size downward to chunk-aligned slices
+%        across target_min_batches workers (single-wave makespan minimization).
 %   5. Final Validation:
 %      Applies defensive checks (NaN/Inf/positive bounds) to guarantee valid
 %      scalar outputs for downstream parallel loops.
@@ -40,6 +46,9 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
 %                           .num_workers                       (optional)
 %   num_iterations      - (double) Total number of iterations/samples to process (e.g., B).
 %   bytes_per_iteration - (double) Estimated memory usage per single iteration in bytes.
+%   target_min_batches  - (double, optional) Desired parallel worker split count (>= 1, default: 1).
+%                         Used by outer parfor-over-batches loops to saturate available workers
+%                         with chunk-aligned single-wave batches.
 %
 % Outputs:
 %   batch_size          - (double) Number of iterations to process in one physical batch.
@@ -55,6 +64,7 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
         config (1,1) struct
         num_iterations (1,1) double
         bytes_per_iteration (1,1) double
+        target_min_batches (1,1) double {mustBeFinite, mustBePositive, mustBeInteger} = 1
     end
 
     % 1. Resolve customizable system heuristics with defensive fallbacks
@@ -152,6 +162,18 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
             else
                 batch_size = raw_batch;
             end
+        end
+    end
+
+    % 5b. Worker-Aware Single-Wave Splitting (Optional, for outer parfor-over-batches loops)
+    %     Caps batch_size downward to a clean multiple of rng_chunk_size so active workers
+    %     execute in one balanced parallel wave without ever exceeding the RAM-safe limit.
+    if target_min_batches > 1 && num_iterations > rng_chunk_size
+        total_chunks = ceil(double(num_iterations) / rng_chunk_size);
+        chunks_per_worker = max(1, ceil(total_chunks / target_min_batches));
+        worker_batch_size = chunks_per_worker * rng_chunk_size;
+        if worker_batch_size < batch_size
+            batch_size = worker_batch_size;
         end
     end
 

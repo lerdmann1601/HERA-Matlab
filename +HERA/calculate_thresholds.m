@@ -161,9 +161,9 @@ min_rel_thresh = min_rel_dynamic; % Assigns the result to the output variable.
 %
 % Workflow:
 %   a) Iterate sequentially over B-values (B_start:B_step:B_end).
-%   b) Iterate sequentially over each effect type / metric.
-%   c) Parallelize stability trials: Execute n_trials in parallel using `parfor`.
-%      This ensures maximum CPU utilization even with few metrics.
+%   b) Parallelize flattened (EffectType x Trial) tasks in a single `parfor` per B-step
+%      (switching to zero-IPC serial execution below the empirical Processes-pool crossover).
+%   c) Aggregate threshold dispersion (IQR / Median) per effect type / metric.
 %   d) Convergence detection: Uses HERA.stats.check_convergence.
 %   e) Fallback: Uses HERA.stats.find_elbow_point.
 %
@@ -217,6 +217,30 @@ else
     converged = false;
     overall_stability_thr = NaN(1, numel(B_vector));
     
+    % Total effect types (Metric x [Delta, RelDiff]) and invariant data hoisted outside the B-loop.
+    n_effect_types = num_metrics * 2;
+    % Extract values once per effect type (reused for all trials and B-steps).
+    vals_cell = cell(1, n_effect_types);
+    n_vals_vec = zeros(1, n_effect_types);
+    for m = 1:n_effect_types
+        is_delta = m <= num_metrics;
+        actual_metric_idx = mod(m - 1, num_metrics) + 1;
+        if is_delta
+            all_vals = abs(d_vals_all(:, actual_metric_idx));
+        else
+            all_vals = rel_vals_all(:, actual_metric_idx);
+        end
+        vals_cell{m} = all_vals(~isnan(all_vals));
+        n_vals_vec(m) = numel(vals_cell{m});
+    end
+
+    % --- Parallel Worker Limit ---
+    % Limits the number of workers if config.num_workers is set, otherwise utilizes the full pool.
+    parfor_limit = HERA.run.get_parfor_limit(config);
+    n_trials_int = double(int32(round(cfg_thr.n_trials)));
+    trial_stride = max(1000, n_trials_int + 10);
+    total_tasks_thr = n_effect_types * n_trials_int;
+
     % Main loop: Iterates over different numbers of bootstrap samples (B).
     for i = 1:numel(B_vector)
         B_current = B_vector(i);
@@ -224,100 +248,98 @@ else
             fprintf([' -> ' lang.ranking.checking_stability '\n'], B_current, cfg_thr.n_trials);
         end
         % Dynamic vector size based on num_metrics
-        temp_stability_vector = zeros(1, num_metrics * 2); % Vector for [d1..dN, r1..rN]
-        
-        % Total effect types (Metric x [Delta, RelDiff]).
-        n_effect_types = num_metrics * 2;
-        
-        % Extract values once per effect type (reused for all trials).
-        vals_cell = cell(1, n_effect_types);
-        n_vals_vec = zeros(1, n_effect_types);
+        temp_stability_vector = zeros(1, n_effect_types); % Vector for [d1..dN, r1..rN]
+
+        % --- Pre-Calculation of Safety Batching Parameters per Effect Type ---
+        % Workflow (Memory Safety):
+        %   a) Memory-aware batch sizing: Splits B into chunks if RAM is tight.
+        %   b) Vectorized Bootstrap: Each batch computed efficiently.
+        %   c) Aggregation: Prevents OOM errors for large N.
+        %
+        % RNG Strategy:
+        %   - Preserves bit-perfect sequences via column-wise randi generation.
+        % Dynamic batch sizing
+        bytes_per_double = 8;
+        bytes_per_int = 4;
+        batch_sz_vec = zeros(1, n_effect_types);
+        num_batches_vec = zeros(1, n_effect_types, 'int32');
+        total_ops_thr = 0;
+
         for m = 1:n_effect_types
-            is_delta = m <= num_metrics;
-            actual_metric_idx = mod(m - 1, num_metrics) + 1;
-            if is_delta
-                all_vals = abs(d_vals_all(:, actual_metric_idx));
-            else
-                all_vals = rel_vals_all(:, actual_metric_idx);
-            end
-            vals_cell{m} = all_vals(~isnan(all_vals));
-            n_vals_vec(m) = numel(vals_cell{m});
-        end
-        
-        % --- Parallel Worker Limit ---
-        % Limits the number of workers if config.num_workers is set, otherwise utilizes the full pool.
-        parfor_limit = HERA.run.get_parfor_limit(config);
-        
-        % Data Preparation for all effect types (minimizing broadcast overhead)
-        % vals_cell and n_vals_vec are already prepared above.
-        
-        % Loop over effect types SEQUENTIALLY
-        for m = 1:n_effect_types
-            
-            vals = vals_cell{m};
             n_vals = n_vals_vec(m);
-            
             % Skip calculation if no valid data
-            if isempty(vals) || n_vals < 2
-                temp_stability_vector(m) = 0; % Or handle as needed
+            if n_vals < 2
                 continue;
             end
-            
-            % --- Pre-Calculation of Safety Batching Parameters ---
-            % Workflow (Memory Safety):
-            %   a) Memory-aware batch sizing: Splits B into chunks if RAM is tight.
-            %   b) Vectorized Bootstrap: Each batch computed efficiently.
-            %   c) Aggregation: Prevents OOM errors for large N.
-            %
-            % RNG Strategy:
-            %   - Preserves bit-perfect sequences via column-wise randi generation.
-
-            % Dynamic batch sizing
-            bytes_per_double = 8;
-            bytes_per_int = 4;
             bytes_per_sample = (n_vals * bytes_per_int) + ...    % Bootstrap indices
                                (n_vals * bytes_per_double) + ... % Temp data matrix
                                bytes_per_double;                 % Median result
-            
             % Use helper to determine batch size
-            [BATCH_SIZE_PAR, num_batches_par] = HERA.run.get_batch_config(config, B_current, bytes_per_sample);
+            [batch_sz_vec(m), num_batches_vec(m)] = HERA.run.get_batch_config(config, B_current, bytes_per_sample);
+            total_ops_thr = total_ops_thr + (n_vals * B_current * n_trials_int);
+        end
 
-            % --- Inner Parallel Loop (Trials) ---
-            % Parallelizes the bootstrap trials to ensure maximum core utilization.
-            n_trials_int = double(int32(round(cfg_thr.n_trials)));
-            trial_stride = max(1000, n_trials_int + 10);
-            thr_trials = zeros(n_trials_int, 1);
-            
-            parfor (t = 1:n_trials_int, parfor_limit)
-                % RNG: Deterministic substream based on EffectType and Trial index.
-                s_worker = s;
-                s_worker.Substream = (m - 1) * trial_stride + t;
-                
-                % Initialize accumulation vector
-                bootstat = zeros(1, B_current);
-                
-                for b_loc = 1:num_batches_par
-                     start_idx_loc = (b_loc - 1) * BATCH_SIZE_PAR + 1;
-                     end_idx_loc = min(b_loc * BATCH_SIZE_PAR, B_current);
-                     current_n_loc = end_idx_loc - start_idx_loc + 1;
-                
-                     
-                     % Generate indices for this batch [N x Batch]
-                     boot_indices = randi(s_worker, n_vals, [n_vals, current_n_loc], 'int32');
-                     
-                     % Calculate stats
-                     bootstat(start_idx_loc:end_idx_loc) = median(vals(boot_indices), 1); %#ok<PFBNS> Full 1D vector required for bootstrap resampling
-                end
-                
-                % Estimate threshold (Lower CI bound)
-                ci_tmp = quantile(bootstat, [alpha_level / 2, 1 - alpha_level / 2]);
-                thr_trials(t) = ci_tmp(1);
+        % Skip Processes-pool dispatch overhead when total element work is cheaper serially
+        % (empirical crossover ~5e7 elements where compiled serial median beats Processes IPC)
+        if total_ops_thr < 5e7
+            eff_parfor_limit_thr = 0;
+        else
+            eff_parfor_limit_thr = parfor_limit;
+        end
+
+        % --- Coarsened Parallel Loop over (EffectType x Trial) ---
+        % Single parfor dispatch per B-step instead of 2 * num_metrics separate dispatches.
+        thr_tasks = NaN(total_tasks_thr, 1);
+        parfor (task_idx = 1:total_tasks_thr, eff_parfor_limit_thr)
+            m = floor((task_idx - 1) / n_trials_int) + 1;
+            t = mod(task_idx - 1, n_trials_int) + 1;
+            n_vals = n_vals_vec(m); %#ok<PFBNS> Tiny 1D vector of per-metric counts
+            if n_vals < 2
+                continue;
             end
-            
+
+            vals = vals_cell{m}; %#ok<PFBNS> Small cell of 1D pair-effect vectors
+            BATCH_SIZE_PAR = batch_sz_vec(m); %#ok<PFBNS> Tiny 1D vector of batch sizes
+            num_batches_par = num_batches_vec(m); %#ok<PFBNS> Tiny 1D vector of batch counts
+
+            % RNG: Deterministic substream based on EffectType and Trial index.
+            s_worker = s;
+            s_worker.Substream = (m - 1) * trial_stride + t;
+
+            % Initialize accumulation vector
+            bootstat = zeros(1, B_current);
+
+            for b_loc = 1:num_batches_par
+                start_idx_loc = (b_loc - 1) * BATCH_SIZE_PAR + 1;
+                end_idx_loc = min(b_loc * BATCH_SIZE_PAR, B_current);
+                current_n_loc = end_idx_loc - start_idx_loc + 1;
+
+                % Generate indices for this batch [N x Batch]
+                boot_indices = randi(s_worker, n_vals, [n_vals, current_n_loc], 'int32');
+
+                % Calculate stats
+                bootstat(start_idx_loc:end_idx_loc) = median(vals(boot_indices), 1);
+            end
+
+            % Estimate threshold (Lower CI bound)
+            ci_tmp = quantile(bootstat, [alpha_level / 2, 1 - alpha_level / 2]);
+            thr_tasks(task_idx) = ci_tmp(1);
+        end
+
+        % Aggregate stability (IQR / Median) per effect type
+        thr_matrix = reshape(thr_tasks, n_trials_int, n_effect_types);
+        for m = 1:n_effect_types
+            % Skip calculation if no valid data
+            if isempty(vals_cell{m}) || n_vals_vec(m) < 2
+                temp_stability_vector(m) = 0; % Or handle as needed
+                continue;
+            end
+
             % Calculates stability as a relative measure of dispersion (IQR / Median).
+            thr_trials = thr_matrix(:, m);
             med_thr = median(thr_trials);
             iqr_thr = iqr(thr_trials);
-            
+
             if med_thr == 0
                 if iqr_thr == 0
                     temp_stability_vector(m) = 0;
@@ -451,7 +473,7 @@ d_thresh = zeros(1, num_metrics);
 rel_thresh = zeros(1, num_metrics); 
 all_bootstat_d = cell(1, num_metrics); 
 all_bootstat_rel = cell(1, num_metrics);
-parfor_limit_final = HERA.run.get_parfor_limit(config);
+[parfor_limit_final, active_workers_final] = HERA.run.get_parfor_limit(config);
 
 % Determine base offset and disjoint substream strides (independent of num_batches / hardware)
 if isfield(config, 'bootstrap_seed_offset') && ~isempty(config.bootstrap_seed_offset)
@@ -486,13 +508,23 @@ for metric_idx = 1:num_metrics
                            (n_data_d * bytes_per_double) + ... % Temp data matrix
                            bytes_per_double;                   % Median result
         
-        % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase)
-        [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample);
+        % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase).
+        % Split across workers only when element work justifies Processes-pool IPC overhead (>= 2e6 elements).
+        target_batches_d = 1;
+        if (n_data_d * selected_B) >= 2e6
+            target_batches_d = active_workers_final;
+        end
+        [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample, target_batches_d);
+        eff_parfor_limit_d = parfor_limit_final;
+        if num_batches <= 1
+            % Skip Processes-pool IPC overhead when the entire final bootstrap fits in a single batch
+            eff_parfor_limit_d = 0;
+        end
         
         % Parallel bootstrap computation with hardware-independent chunked RNG.
         results_cell_d = cell(1, num_batches);
         
-        parfor (b = 1:num_batches, parfor_limit_final)
+        parfor (b = 1:num_batches, eff_parfor_limit_d)
             start_idx = (b - 1) * BATCH_SIZE + 1;
             end_idx = min(b * BATCH_SIZE, selected_B);
             current_n = end_idx - start_idx + 1;
@@ -526,13 +558,23 @@ for metric_idx = 1:num_metrics
                            (n_data_rel * bytes_per_double) + ... % Temp data matrix
                            bytes_per_double;                     % Median result
         
-        % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase)
-        [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample);
+        % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase).
+        % Split across workers only when element work justifies Processes-pool IPC overhead (>= 2e6 elements).
+        target_batches_rel = 1;
+        if (n_data_rel * selected_B) >= 2e6
+            target_batches_rel = active_workers_final;
+        end
+        [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample, target_batches_rel);
+        eff_parfor_limit_rel = parfor_limit_final;
+        if num_batches <= 1
+            % Skip Processes-pool IPC overhead when the entire final bootstrap fits in a single batch
+            eff_parfor_limit_rel = 0;
+        end
         
         % Parallel bootstrap computation with hardware-independent chunked RNG.
         results_cell_rel = cell(1, num_batches);
         
-        parfor (b = 1:num_batches, parfor_limit_final)
+        parfor (b = 1:num_batches, eff_parfor_limit_rel)
             start_idx = (b - 1) * BATCH_SIZE + 1;
             end_idx = min(b * BATCH_SIZE, selected_B);
             current_n = end_idx - start_idx + 1;

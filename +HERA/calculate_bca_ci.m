@@ -117,9 +117,10 @@ if ~isfield(config, 'create_csvs'), write_csv = ~quiet_mode; end % Default for b
 %
 % Workflow:
 %   a) Iterate sequentially over B-values (B_start:B_step:B_end).
-%   b) Iterate sequentially over each effect type (Metric x [Delta, RelDiff]).
-%   c) Parallelize stability trials: Execute n_trials in parallel using `parfor`.
-%      This ensures maximum CPU utilization even with few metrics.
+%   b) Parallelize flattened (Metric x EffectType x Trial) tasks in a single `parfor`
+%      per B-step (eliminating fine-grained per-pair dispatch overhead while preserving
+%      exact trial-level substream reproducibility and reusing clean-metric indices).
+%   c) Aggregate CI width dispersion (IQR / Median) per pair and metric.
 %   d) Convergence detection: Uses HERA.stats.check_convergence to detect plateau.
 %   e) Fallback: If no convergence, uses HERA.stats.find_elbow_point.
 %
@@ -304,6 +305,61 @@ else
     end
     has_precalc_a = true;
 
+    % --- Parallel Worker Limit & Pre-Loop Setup ---
+    % Limits the number of workers if config.num_workers is set, otherwise utilizes the full pool.
+    % Hoist worker limits, RNG parameters, normal quantiles, and pairwise-clean data
+    % outside the B-loop so Phase 1 launches a single parfor per B-step instead of
+    % 2 * num_metrics * num_pairs fine-grained dispatches (100% bit-identical).
+    [parfor_limit, active_workers_p1] = HERA.run.get_parfor_limit(config);
+    n_trials_int = double(int32(round(cfg_ci.n_trials)));
+    trial_stride = max(1000, n_trials_int + 10);
+    n_metric_eff = num_metrics * 2;
+    total_tasks_p1 = n_metric_eff * n_trials_int;
+    z1_p1 = norminv(alpha_level / 2);
+    z2_p1 = norminv(1 - alpha_level / 2);
+    p1_theta_hat = [p_d_vals_all, p_rel_vals_all];
+
+    % Check for NaNs once per metric (checking original data once is enough) and
+    % pre-extract pairwise-clean vectors only for metrics containing missing values.
+    has_nans_metric_p1 = false(1, num_metrics);
+    p1_clean_x = cell(num_pairs, num_metrics);
+    p1_clean_y = cell(num_pairs, num_metrics);
+    p1_n_boot = repmat(num_probanden, num_pairs, num_metrics);
+    for mid = 1:num_metrics
+        mat_mid = p_all_data{mid};
+        has_nans_metric_p1(mid) = any(isnan(mat_mid), 'all');
+        if has_nans_metric_p1(mid)
+            for k_p1 = 1:num_pairs
+                idx1 = p_pair_idx_all(k_p1, 1);
+                idx2 = p_pair_idx_all(k_p1, 2);
+                dx = mat_mid(:, idx1);
+                dy = mat_mid(:, idx2);
+                % Pairwise pre-filtering before resampling (consistent with Phase 3)
+                valid_mask = ~isnan(dx) & ~isnan(dy);
+                p1_clean_x{k_p1, mid} = dx(valid_mask);
+                p1_clean_y{k_p1, mid} = dy(valid_mask);
+                p1_n_boot(k_p1, mid) = sum(valid_mask);
+            end
+        end
+    end
+
+    % Guarded parallel.pool.Constant for large datasets (> 5 MB) across multiple B iterations:
+    % Only created on the client with an active multi-worker pool (never inside parfeval workers or serial runs).
+    use_const_p1 = false;
+    all_data_const_p1 = [];
+    try
+        if active_workers_p1 > 1 && numel(B_vector_ci) > 1
+            ad_info = whos('p_all_data');
+            if ad_info.bytes > 5 * 1024^2
+                all_data_const_p1 = parallel.pool.Constant(p_all_data);
+                use_const_p1 = true;
+            end
+        end
+    catch
+        use_const_p1 = false;
+        all_data_const_p1 = [];
+    end
+
     % Main loop: Iterates over different numbers of bootstrap samples (B).
     for i = 1:numel(B_vector_ci)
         B_ci_current = B_vector_ci(i);
@@ -313,150 +369,80 @@ else
         % Reset temp vector for each B value
         temp_stability_ci_vector(:) = 0;
 
-        % --- Parallel Worker Limit ---
-        % Limits the number of workers if config.num_workers is set, otherwise utilizes the full pool.
-        parfor_limit = HERA.run.get_parfor_limit(config);
+        % --- Pre-Calculation of Safety Batching Parameters (Clean-Metric Fast Path) ---
+        % Workflow (Memory Safety):
+        %   a) Memory-aware batch sizing: Splits B into chunks if RAM is tight.
+        %   b) Vectorized Bootstrap: Each batch computed efficiently.
+        %   c) Aggregation: Prevents OOM errors for large N.
+        %
+        % RNG Strategy:
+        %   - Preserves bit-perfect sequences via column-wise randi generation.
+        %   - Substream = (metric_idx - 1) * trial_stride + t is shared across pairs,
+        %     so clean metrics reuse identical boot_indices across all pairs without redundant randi calls.
+        % Dynamic batch sizing (accounts for 3D matrix footprint in cliffs_delta when n^2 < delta_mat_limit)
+        bytes_per_double = 8;
+        bytes_per_int = 4;
+        if num_probanden * num_probanden < eff_delta_mat_limit
+            delta_3d_bytes_clean = 2 * num_probanden * num_probanden; % Two logical (n x n x B) arrays in cliffs_delta
+        else
+            delta_3d_bytes_clean = 0;
+        end
+        bytes_per_sample_delta_clean = (num_probanden * bytes_per_int) + ... % Bootstrap indices
+            (num_probanden * 2 * bytes_per_double) + ...                     % Temp boot_x/boot_y
+            delta_3d_bytes_clean + ...                                       % 3D cliffs_delta workspace
+            bytes_per_double;                                                % boot_stats result
+        bytes_per_sample_rel_clean = (num_probanden * bytes_per_int) + ...   % Bootstrap indices
+            (num_probanden * 2 * bytes_per_double) + ...                     % Temp boot_x/boot_y
+            bytes_per_double;                                                % boot_stats result
 
-        % Loop over metrics and effect types
-        for metric_idx = 1:(num_metrics * 2)
+        % Use helper to determine batch size
+        [batch_sz_delta_clean, num_batches_delta_clean] = HERA.run.get_batch_config(config, B_ci_current, bytes_per_sample_delta_clean);
+        [batch_sz_rel_clean, num_batches_rel_clean] = HERA.run.get_batch_config(config, B_ci_current, bytes_per_sample_rel_clean);
 
-            % Logic to determine effect type and metric index
-            is_delta = metric_idx <= num_metrics;
-            actual_metric_idx = mod(metric_idx-1, num_metrics) + 1;
-            stability_all_pairs = zeros(num_pairs, 1);
+        % --- Coarsened Parallel Loop over (Metric x EffectType x Trial) ---
+        % Single parfor dispatch per B-step (heavy Delta tasks ordered first for dynamic load balancing).
+        % Separate parfor branches ensure 'p_all_data' is never broadcast when 'all_data_const_p1' is active.
+        ci_widths_tasks = NaN(num_pairs, total_tasks_p1);
+        if use_const_p1
+            parfor (task_idx = 1:total_tasks_p1, parfor_limit)
+                ci_widths_tasks(:, task_idx) = run_bca_stability_task( ...
+                    all_data_const_p1.Value, p_pair_idx_all, p1_theta_hat, precalc_a, ...
+                    has_nans_metric_p1, p1_clean_x, p1_clean_y, p1_n_boot, ...
+                    num_probanden, num_metrics, num_pairs, n_trials_int, trial_stride, ...
+                    B_ci_current, batch_sz_delta_clean, num_batches_delta_clean, ...
+                    batch_sz_rel_clean, num_batches_rel_clean, ...
+                    config, eff_delta_mat_limit, delta_mat_limit, ...
+                    alpha_level, z1_p1, z2_p1, s, task_idx);
+            end
+        else
+            parfor (task_idx = 1:total_tasks_p1, parfor_limit)
+                ci_widths_tasks(:, task_idx) = run_bca_stability_task( ...
+                    p_all_data, p_pair_idx_all, p1_theta_hat, precalc_a, ...
+                    has_nans_metric_p1, p1_clean_x, p1_clean_y, p1_n_boot, ...
+                    num_probanden, num_metrics, num_pairs, n_trials_int, trial_stride, ...
+                    B_ci_current, batch_sz_delta_clean, num_batches_delta_clean, ...
+                    batch_sz_rel_clean, num_batches_rel_clean, ...
+                    config, eff_delta_mat_limit, delta_mat_limit, ...
+                    alpha_level, z1_p1, z2_p1, s, task_idx);
+            end
+        end
 
-            % Loop over all dataset pairs (Sequential)
+        % Aggregate CI width dispersion (IQR / Median) per pair and metric
+        ci_widths_3d = reshape(ci_widths_tasks, num_pairs, n_trials_int, n_metric_eff);
+        for metric_idx = 1:n_metric_eff
+            actual_metric_idx = mod(metric_idx - 1, num_metrics) + 1;
+            stability_all_pairs = NaN(num_pairs, 1);
+
             for k = 1:num_pairs
-                idx1=p_pair_idx_all(k,1); idx2=p_pair_idx_all(k,2);
-                % Access data using dynamic index
-                data_x_orig=p_all_data{actual_metric_idx}(:,idx1);
-                data_y_orig=p_all_data{actual_metric_idx}(:,idx2);
-
-                % Check for NaNs once per pair (checking original data once is enough)
-                has_nans = any(isnan(data_x_orig)) || any(isnan(data_y_orig));
-                if has_nans
-                    % Pairwise pre-filtering before resampling (consistent with Phase 3)
-                    valid_mask = ~isnan(data_x_orig) & ~isnan(data_y_orig);
-                    data_x_boot = data_x_orig(valid_mask);
-                    data_y_boot = data_y_orig(valid_mask);
-                    n_boot = sum(valid_mask);
-                else
-                    data_x_boot = data_x_orig;
-                    data_y_boot = data_y_orig;
-                    n_boot = num_probanden;
-                end
-
-                % Retrieve pre-calculated 'a'
-                a = precalc_a(k, metric_idx);
-
-                % Pre-calculate values needed for inner loop to avoid overhead
-                % Access effect size using dynamic index
-                if is_delta, theta_hat = p_d_vals_all(k, actual_metric_idx);
-                else, theta_hat = p_rel_vals_all(k, actual_metric_idx); end
-
-                if n_boot < 2 || isnan(theta_hat)
+                if p1_n_boot(k, actual_metric_idx) < 2 || isnan(p1_theta_hat(k, metric_idx))
                     stability_all_pairs(k) = NaN;
                     continue;
                 end
 
-                ci_widths_trial = zeros(double(int32(round(cfg_ci.n_trials))), 1);
-
-                % --- Pre-Calculation of Safety Batching Parameters ---
-                % Workflow (Memory Safety):
-                %   a) Memory-aware batch sizing: Splits B into chunks if RAM is tight.
-                %   b) Vectorized Bootstrap: Each batch computed efficiently.
-                %   c) Aggregation: Prevents OOM errors for large N.
-                %
-                % RNG Strategy:
-                %   - Preserves bit-perfect sequences via column-wise randi generation.
-
-                % Dynamic batch sizing (accounts for 3D matrix footprint in cliffs_delta when n^2 < delta_mat_limit)
-                bytes_per_double = 8;
-                bytes_per_int = 4;
-                if is_delta && (n_boot * n_boot < eff_delta_mat_limit)
-                    delta_3d_bytes = 2 * n_boot * n_boot; % Two logical (n x n x B) arrays in cliffs_delta
-                else
-                    delta_3d_bytes = 0;
-                end
-                bytes_per_sample = (n_boot * bytes_per_int) + ... % Bootstrap indices
-                    (n_boot * 2 * bytes_per_double) + ...         % Temp boot_x/boot_y
-                    delta_3d_bytes + ...                          % 3D cliffs_delta workspace
-                    bytes_per_double;                             % boot_stats result
-
-                % Use helper to determine batch size
-                [BATCH_SIZE_PAR, num_batches_par] = HERA.run.get_batch_config(config, B_ci_current, bytes_per_sample);
-
-                % --- Inner Parallel Loop (Trials) ---
-                % Parallelizes the bootstrap trials to ensure maximum core utilization.
-                n_trials_int = double(int32(round(cfg_ci.n_trials)));
-                trial_stride = max(1000, n_trials_int + 10);
-                parfor (t = 1:n_trials_int, double(int32(round(parfor_limit))))
-                    % RNG: Deterministic substream based on EffectType and Trial index.
-                    s_worker = s;
-                    s_worker.Substream = (metric_idx - 1) * trial_stride + t;
-
-                    % Initialize accumulation vectors
-                    boot_stats = zeros(1, B_ci_current);
-
-                    for b_loc = 1:num_batches_par
-                        start_idx_loc = (b_loc - 1) * BATCH_SIZE_PAR + 1;
-                        end_idx_loc = min(b_loc * BATCH_SIZE_PAR, B_ci_current);
-                        current_n_loc = end_idx_loc - start_idx_loc + 1;
-
-                        % Generate bootstrap indices for this batch [n_boot x Batch]
-                        boot_indices = randi(s_worker, n_boot, [n_boot, current_n_loc], 'int32');
-
-                        % Direct indexing on pairwise-clean data (bit-identical fast path)
-                        boot_x = data_x_boot(boot_indices); %#ok<PFBNS> Full 1D vector required for bootstrap resampling
-                        boot_y = data_y_boot(boot_indices); %#ok<PFBNS> Full 1D vector required for bootstrap resampling
-
-                        if is_delta
-                            batch_res = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
-                        else
-                            batch_res = HERA.stats.relative_difference(boot_x, boot_y);
-                        end
-
-                        boot_stats(start_idx_loc:end_idx_loc) = batch_res;
-                    end
-
-                    % Calculate BCa correction factors (z0 for bias):
-                    % If z0 is non-finite (e.g., all samples on one side of theta_hat),
-                    % we set z0 = 0 to disable bias correction but retain acceleration (a).
-                    z0 = norminv(sum(boot_stats < theta_hat) / B_ci_current);
-                    if ~isfinite(z0), z0 = 0; end
-
-                    % Calculate BCa correction factors (a for acceleration):
-                    % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite
-                    % values, or inverted quantiles by falling back to standard percentiles.
-                    z1 = norminv(alpha_level / 2); z2 = norminv(1 - alpha_level / 2);
-                    denom1 = 1 - a * (z0 + z1);
-                    denom2 = 1 - a * (z0 + z2);
-                    if denom1 <= 0 || ~isfinite(denom1)
-                        a1 = alpha_level / 2;
-                    else
-                        a1 = normcdf(z0 + (z0 + z1) / denom1);
-                    end
-                    if denom2 <= 0 || ~isfinite(denom2)
-                        a2 = 1 - alpha_level / 2;
-                    else
-                        a2 = normcdf(z0 + (z0 + z2) / denom2);
-                    end
-                    if isnan(a1) || isnan(a2) || a1 > a2
-                        a1 = alpha_level / 2;
-                        a2 = 1 - alpha_level / 2;
-                    end
-
-                    % Read confidence interval from the sorted bootstrap distribution and save the width.
-                    sorted_boots = sort(boot_stats);
-                    idx_lo = min(B_ci_current, max(1, floor(B_ci_current * a1)));
-                    idx_hi = min(B_ci_current, max(1, ceil(B_ci_current * a2)));
-                    ci_lower = sorted_boots(idx_lo);
-                    ci_upper = sorted_boots(idx_hi);
-                    ci_widths_trial(t) = ci_upper - ci_lower;
-                end
-
                 % Calculate stability as a relative dispersion measure (IQR / Median) of the CI widths.
-                med_w = median(ci_widths_trial); iqr_w = iqr(ci_widths_trial);
+                ci_widths_trial = ci_widths_3d(k, :, metric_idx)';
+                med_w = median(ci_widths_trial);
+                iqr_w = iqr(ci_widths_trial);
                 if med_w == 0
                     if iqr_w == 0
                         stability_all_pairs(k) = 0;
@@ -517,6 +503,7 @@ else
             break; % Break the loop if convergence is reached.
         end
     end % End of the for-loop for stability check.
+    clear all_data_const_p1; % Release worker-side constant before final phase allocation
 
     % Final B-value determination
     B_tested_vector_ci = B_vector_ci(1:final_i_ci);
@@ -609,7 +596,7 @@ if isfield(config, 'bootstrap_ci') && isfield(config.bootstrap_ci, 'n_trials') .
 end
 phase1_span_ci = 2 * num_metrics * max(1000, round(n_trials_ci) + 10);
 chunk_stride_ci = 100000;
-parfor_limit_final = HERA.run.get_parfor_limit(config);
+[parfor_limit_final, active_workers_final] = HERA.run.get_parfor_limit(config);
 
 % --- Optimization for Jackknife Calculation ---
 % Empirical benchmark (M1 MBP,Dec 2025) determined N ~ 300-400 as the crossover point
@@ -768,7 +755,12 @@ for metric_idx = 1:num_metrics
         delta_3d_bytes + ...                                % 3D cliffs_delta workspace
         bytes_per_double;                                   % boot_stats result
 
-    [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, B_ci, bytes_per_sample);
+    [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, B_ci, bytes_per_sample, active_workers_final);
+    eff_parfor_limit_final = parfor_limit_final;
+    if num_batches <= 1
+        % Skip Processes-pool IPC overhead when the entire final bootstrap fits in a single batch
+        eff_parfor_limit_final = 0;
+    end
 
     % Fixed substream base for this metric (independent of num_batches and hardware)
     metric_base_offset = OFFSET_BASE_CI + phase1_span_ci + (metric_idx - 1) * num_pairs * chunk_stride_ci;
@@ -786,7 +778,7 @@ for metric_idx = 1:num_metrics
     boot_d_all_batch = cell(num_batches, 1);
     boot_r_all_batch = cell(num_batches, 1);
 
-    parfor (b = 1:num_batches, parfor_limit_final)
+    parfor (b = 1:num_batches, eff_parfor_limit_final)
         % Determine batch range.
         start_idx = (b - 1) * BATCH_SIZE + 1;
         end_idx = min(b * BATCH_SIZE, B_ci);
@@ -943,6 +935,234 @@ if isfield(config, 'create_reports') && config.create_reports
         z0_d_all, a_d_all, z0_r_all, a_r_all, ci_d_all, ci_r_all, metric_names, styles, lang, graphics_dir, ts, B_ci);
 end
 
+end
+
+function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_theta_hat, precalc_a, ...
+    has_nans_metric_p1, p1_clean_x, p1_clean_y, p1_n_boot, ...
+    num_probanden, num_metrics, num_pairs, n_trials_int, trial_stride, ...
+    B_ci_current, batch_sz_delta_clean, num_batches_delta_clean, ...
+    batch_sz_rel_clean, num_batches_rel_clean, ...
+    config, eff_delta_mat_limit, delta_mat_limit, ...
+    alpha_level, z1, z2, s, task_idx)
+% RUN_BCA_STABILITY_TASK - Executes one (metric, effect_type, trial) stability task across all pairs.
+    % Logic to determine effect type, metric index, and trial index
+    metric_idx = floor((task_idx - 1) / n_trials_int) + 1;
+    t = mod(task_idx - 1, n_trials_int) + 1;
+    is_delta = metric_idx <= num_metrics;
+    actual_metric_idx = mod(metric_idx - 1, num_metrics) + 1;
+    % RNG: Deterministic substream based on EffectType and Trial index.
+    substream_id = (metric_idx - 1) * trial_stride + t;
+
+    % Retrieve pre-calculated effect sizes and acceleration factors ('a') for this metric/effect type
+    theta_hat_vec = p1_theta_hat(:, metric_idx);
+    a_vec = precalc_a(:, metric_idx);
+    col_widths = NaN(num_pairs, 1);
+
+    if ~has_nans_metric_p1(actual_metric_idx)
+        % --- Clean-Metric Fast Path ---
+        % All pairs share identical n_boot == num_probanden and identical substream_id,
+        % so boot_indices can be drawn once and reused across all pairs (bit-identical).
+        if num_probanden < 2
+            return;
+        end
+
+        data_mat = task_all_data{actual_metric_idx};
+        if is_delta
+            BATCH_SIZE_PAR = batch_sz_delta_clean;
+            num_batches_par = num_batches_delta_clean;
+        else
+            BATCH_SIZE_PAR = batch_sz_rel_clean;
+            num_batches_par = num_batches_rel_clean;
+        end
+
+        if num_batches_par == 1
+            % Single-batch case (common): draw indices once, compute BCa width per pair with O(B) RAM.
+            s_worker = s;
+            s_worker.Substream = substream_id;
+            % Generate bootstrap indices for all pairs [n_boot x B]
+            boot_indices = randi(s_worker, num_probanden, [num_probanden, B_ci_current], 'int32');
+
+            for k = 1:num_pairs
+                theta_hat = theta_hat_vec(k);
+                if isnan(theta_hat), continue; end
+
+                idx1 = p_pair_idx_all(k, 1);
+                idx2 = p_pair_idx_all(k, 2);
+                col_x = data_mat(:, idx1);
+                col_y = data_mat(:, idx2);
+                % Direct indexing on pairwise-clean data (bit-identical fast path)
+                boot_x = col_x(boot_indices);
+                boot_y = col_y(boot_indices);
+
+                if is_delta
+                    boot_stats = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
+                else
+                    boot_stats = HERA.stats.relative_difference(boot_x, boot_y);
+                end
+                col_widths(k) = compute_bca_ci_width(boot_stats, theta_hat, a_vec(k), B_ci_current, alpha_level, z1, z2);
+            end
+        elseif num_pairs * B_ci_current * 8 <= 16 * 1024^2
+            % Multi-batch case with modest accumulation buffer (<= 16 MB/worker): reuse indices per batch.
+            boot_stats_all = NaN(num_pairs, B_ci_current);
+            s_worker = s;
+            s_worker.Substream = substream_id;
+
+            for b_loc = 1:num_batches_par
+                start_idx_loc = (b_loc - 1) * BATCH_SIZE_PAR + 1;
+                end_idx_loc = min(b_loc * BATCH_SIZE_PAR, B_ci_current);
+                current_n_loc = end_idx_loc - start_idx_loc + 1;
+
+                % Generate bootstrap indices for this batch [n_boot x Batch]
+                boot_indices = randi(s_worker, num_probanden, [num_probanden, current_n_loc], 'int32');
+                for k = 1:num_pairs
+                    if isnan(theta_hat_vec(k)), continue; end
+
+                    idx1 = p_pair_idx_all(k, 1);
+                    idx2 = p_pair_idx_all(k, 2);
+                    col_x = data_mat(:, idx1);
+                    col_y = data_mat(:, idx2);
+                    % Direct indexing on pairwise-clean data (bit-identical fast path)
+                    boot_x = col_x(boot_indices);
+                    boot_y = col_y(boot_indices);
+
+                    if is_delta
+                        boot_stats_all(k, start_idx_loc:end_idx_loc) = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
+                    else
+                        boot_stats_all(k, start_idx_loc:end_idx_loc) = HERA.stats.relative_difference(boot_x, boot_y);
+                    end
+                end
+            end
+
+            for k = 1:num_pairs
+                theta_hat = theta_hat_vec(k);
+                if isnan(theta_hat), continue; end
+                col_widths(k) = compute_bca_ci_width(boot_stats_all(k, :), theta_hat, a_vec(k), B_ci_current, alpha_level, z1, z2);
+            end
+        else
+            % Extreme multi-batch fallback: strictly O(B) memory per worker.
+            for k = 1:num_pairs
+                theta_hat = theta_hat_vec(k);
+                if isnan(theta_hat), continue; end
+
+                idx1 = p_pair_idx_all(k, 1);
+                idx2 = p_pair_idx_all(k, 2);
+                col_x = data_mat(:, idx1);
+                col_y = data_mat(:, idx2);
+
+                % RNG: Deterministic substream based on EffectType and Trial index.
+                s_worker = s;
+                s_worker.Substream = substream_id;
+                % Initialize accumulation vector
+                boot_stats = zeros(1, B_ci_current);
+                for b_loc = 1:num_batches_par
+                    start_idx_loc = (b_loc - 1) * BATCH_SIZE_PAR + 1;
+                    end_idx_loc = min(b_loc * BATCH_SIZE_PAR, B_ci_current);
+                    current_n_loc = end_idx_loc - start_idx_loc + 1;
+
+                    % Generate bootstrap indices for this batch [n_boot x Batch]
+                    boot_indices = randi(s_worker, num_probanden, [num_probanden, current_n_loc], 'int32');
+                    % Direct indexing on pairwise-clean data (bit-identical fast path)
+                    boot_x = col_x(boot_indices);
+                    boot_y = col_y(boot_indices);
+
+                    if is_delta
+                        boot_stats(start_idx_loc:end_idx_loc) = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
+                    else
+                        boot_stats(start_idx_loc:end_idx_loc) = HERA.stats.relative_difference(boot_x, boot_y);
+                    end
+                end
+                col_widths(k) = compute_bca_ci_width(boot_stats, theta_hat, a_vec(k), B_ci_current, alpha_level, z1, z2);
+            end
+        end
+    else
+        % --- NaN-Aware Robust Path ---
+        % Each pair may have a distinct valid sample count n_boot; draw per pair with identical substream.
+        bytes_per_double = 8;
+        bytes_per_int = 4;
+        for k = 1:num_pairs
+            n_boot = p1_n_boot(k, actual_metric_idx);
+            theta_hat = theta_hat_vec(k);
+            if n_boot < 2 || isnan(theta_hat)
+                continue;
+            end
+
+            data_x_boot = p1_clean_x{k, actual_metric_idx};
+            data_y_boot = p1_clean_y{k, actual_metric_idx};
+
+            % Dynamic batch sizing (accounts for 3D matrix footprint in cliffs_delta when n^2 < delta_mat_limit)
+            if is_delta && (n_boot * n_boot < eff_delta_mat_limit)
+                delta_3d_bytes = 2 * n_boot * n_boot; % Two logical (n x n x B) arrays in cliffs_delta
+            else
+                delta_3d_bytes = 0;
+            end
+            bytes_per_sample = (n_boot * bytes_per_int) + ... % Bootstrap indices
+                (n_boot * 2 * bytes_per_double) + ...         % Temp boot_x/boot_y
+                delta_3d_bytes + ...                          % 3D cliffs_delta workspace
+                bytes_per_double;                             % boot_stats result
+            % Use helper to determine batch size
+            [BATCH_SIZE_PAR, num_batches_par] = HERA.run.get_batch_config(config, B_ci_current, bytes_per_sample);
+
+            % RNG: Deterministic substream based on EffectType and Trial index.
+            s_worker = s;
+            s_worker.Substream = substream_id;
+            % Initialize accumulation vector
+            boot_stats = zeros(1, B_ci_current);
+
+            for b_loc = 1:num_batches_par
+                start_idx_loc = (b_loc - 1) * BATCH_SIZE_PAR + 1;
+                end_idx_loc = min(b_loc * BATCH_SIZE_PAR, B_ci_current);
+                current_n_loc = end_idx_loc - start_idx_loc + 1;
+
+                % Generate bootstrap indices for this batch [n_boot x Batch]
+                boot_indices = randi(s_worker, n_boot, [n_boot, current_n_loc], 'int32');
+                % Direct indexing on pairwise-clean data (bit-identical fast path)
+                boot_x = data_x_boot(boot_indices);
+                boot_y = data_y_boot(boot_indices);
+
+                if is_delta
+                    boot_stats(start_idx_loc:end_idx_loc) = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
+                else
+                    boot_stats(start_idx_loc:end_idx_loc) = HERA.stats.relative_difference(boot_x, boot_y);
+                end
+            end
+            col_widths(k) = compute_bca_ci_width(boot_stats, theta_hat, a_vec(k), B_ci_current, alpha_level, z1, z2);
+        end
+    end
+end
+
+function ci_width = compute_bca_ci_width(boot_stats, theta_hat, a, B_ci_current, alpha_level, z1, z2)
+% COMPUTE_BCA_CI_WIDTH - Computes BCa confidence interval width from bootstrap distribution.
+    % Calculate BCa correction factors (z0 for bias):
+    % If z0 is non-finite (e.g., all samples on one side of theta_hat),
+    % we set z0 = 0 to disable bias correction but retain acceleration (a).
+    z0 = norminv(sum(boot_stats < theta_hat) / B_ci_current);
+    if ~isfinite(z0), z0 = 0; end
+
+    % Calculate BCa correction factors (a for acceleration):
+    % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite
+    % values, or inverted quantiles by falling back to standard percentiles.
+    denom1 = 1 - a * (z0 + z1);
+    denom2 = 1 - a * (z0 + z2);
+    if denom1 <= 0 || ~isfinite(denom1)
+        a1 = alpha_level / 2;
+    else
+        a1 = normcdf(z0 + (z0 + z1) / denom1);
+    end
+    if denom2 <= 0 || ~isfinite(denom2)
+        a2 = 1 - alpha_level / 2;
+    else
+        a2 = normcdf(z0 + (z0 + z2) / denom2);
+    end
+    if isnan(a1) || isnan(a2) || a1 > a2
+        a1 = alpha_level / 2;
+        a2 = 1 - alpha_level / 2;
+    end
+
+    % Read confidence interval from the sorted bootstrap distribution and return the width.
+    sorted_boots = sort(boot_stats);
+    idx_lo = min(B_ci_current, max(1, floor(B_ci_current * a1)));
+    idx_hi = min(B_ci_current, max(1, ceil(B_ci_current * a2)));
+    ci_width = sorted_boots(idx_hi) - sorted_boots(idx_lo);
 end
 
 

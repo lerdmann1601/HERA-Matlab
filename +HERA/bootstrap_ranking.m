@@ -390,9 +390,14 @@ mem_per_iter_bytes = (n_subj_b * bytes_per_int) + ...              % Bootstrap i
     delta_3d_bytes_final + ...                                     % 3D cliffs_delta workspace
     (size(pair_idx_all, 1) * num_metrics * 2 * bytes_per_double);  % Result matrix
 
-% Use helper to determine RAM-safe batch size and logical RNG chunk size
-[BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B_final, mem_per_iter_bytes);
-parfor_limit_final = HERA.run.get_parfor_limit(config);
+% Use helper to determine RAM-safe, worker-balanced batch size and logical RNG chunk size (Final Phase)
+[parfor_limit_final, active_workers_final] = HERA.run.get_parfor_limit(config);
+[BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B_final, mem_per_iter_bytes, active_workers_final);
+eff_parfor_limit_final = parfor_limit_final;
+if num_batches <= 1
+    % Skip Processes-pool IPC overhead when the entire final bootstrap fits in a single batch
+    eff_parfor_limit_final = 0;
+end
 
 rank_batches = cell(1, num_batches);
 
@@ -410,7 +415,7 @@ else
     OFFSET_BOOTSTRAP = base_offset + 1000;
 end
 
-parfor (b_idx = 1:num_batches, parfor_limit_final)
+parfor (b_idx = 1:num_batches, eff_parfor_limit_final)
     % Determine batch range.
     start_idx = (b_idx - 1) * BATCH_SIZE + 1;
     end_idx = min(b_idx * BATCH_SIZE, selected_B_final);
