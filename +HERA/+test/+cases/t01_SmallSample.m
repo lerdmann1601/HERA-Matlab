@@ -51,7 +51,8 @@ function passed = t01_SmallSample(default_config, thresholds, ~, ~, lang)
     
     try
         % Run Ranking calculation for just this data with full output (suppress internal logs)
-        [~] = evalc('[final_order, ~, all_sig, ~, p_vals_small] = calculate_ranking({data_small}, eff_small, thresholds, config, {''A'',''B''}, [1 2], lang);');
+        [final_order, ~, all_sig, ~, p_vals_small] = TestHelper.runQuiet(@() ...
+            calculate_ranking({data_small}, eff_small, thresholds, config, {'A','B'}, [1 2], lang));
         p_val = p_vals_small{1}(1,2);
         
         % --- Assertion 1: P-Value is Valid ---

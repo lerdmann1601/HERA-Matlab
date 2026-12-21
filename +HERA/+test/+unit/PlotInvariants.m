@@ -89,7 +89,7 @@ classdef PlotInvariants
             mkdir(tmp_dir);
             cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
 
-            [~, handles] = evalc('HERA.plot.detail_comparison(1, results, thresholds, shared_info, styles, lang, tmp_dir);');
+            handles = HERA.test.TestHelper.runQuiet(@() HERA.plot.detail_comparison(1, results, thresholds, shared_info, styles, lang, tmp_dir));
             cleanup_fig = onCleanup(@() close(handles(isgraphics(handles))));
 
             testCase.verifyEqual(numel(handles), 1, 'Expected a single figure page for 11 pairs');
@@ -183,7 +183,7 @@ classdef PlotInvariants
             mkdir(tmp_dir);
             cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
 
-            [~, h_fig] = evalc('HERA.plot.final_summary(results, shared_info, styles, lang, tmp_dir);');
+            h_fig = HERA.test.TestHelper.runQuiet(@() HERA.plot.final_summary(results, shared_info, styles, lang, tmp_dir));
             cleanup_fig = onCleanup(@() close(h_fig(isgraphics(h_fig))));
 
             testCase.verifyTrue(isgraphics(h_fig), 'final_summary must return a valid figure handle');
@@ -260,7 +260,7 @@ classdef PlotInvariants
             mkdir(tmp_dir);
             cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
 
-            [~, h_fig] = evalc('HERA.plot.win_loss_matrix(results, shared_info, styles, lang, tmp_dir);');
+            h_fig = HERA.test.TestHelper.runQuiet(@() HERA.plot.win_loss_matrix(results, shared_info, styles, lang, tmp_dir));
             cleanup_fig = onCleanup(@() close(h_fig(isgraphics(h_fig))));
 
             ax_all = findall(h_fig, 'Type', 'axes');
@@ -287,7 +287,7 @@ classdef PlotInvariants
 
             % Fallback guard: missing final_rank preserves input order without error
             results_no_rank = rmfield(results, 'final_rank');
-            [~, h_fig_fb] = evalc('HERA.plot.win_loss_matrix(results_no_rank, shared_info, styles, lang, tmp_dir);');
+            h_fig_fb = HERA.test.TestHelper.runQuiet(@() HERA.plot.win_loss_matrix(results_no_rank, shared_info, styles, lang, tmp_dir));
             cleanup_fb = onCleanup(@() close(h_fig_fb(isgraphics(h_fig_fb))));
             ax_fb = findall(h_fig_fb, 'Type', 'axes');
             ax_fb = ax_fb(strcmp({ax_fb.Visible}, 'on'));
@@ -325,13 +325,13 @@ classdef PlotInvariants
             cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
 
             % Run 1: Original signs
-            [~, h_thr_1, h_raw_1] = evalc( ...
-                'HERA.plot.threshold_distributions(boot_d, boot_r, d_mat, r_mat, d_thr, r_thr, r_thr_b, 100, metric_names, styles, lang, tmp_dir, cfg);');
+            [h_thr_1, h_raw_1] = HERA.test.TestHelper.runQuiet(@() ...
+                HERA.plot.threshold_distributions(boot_d, boot_r, d_mat, r_mat, d_thr, r_thr, r_thr_b, 100, metric_names, styles, lang, tmp_dir, cfg));
             cleanup_1 = onCleanup(@() close([h_thr_1(isgraphics(h_thr_1)), h_raw_1(isgraphics(h_raw_1))]));
 
             % Run 2: Flipped signs (-d_mat) simulating reversed input column order
-            [~, h_thr_2, h_raw_2] = evalc( ...
-                'HERA.plot.threshold_distributions(boot_d, boot_r, -d_mat, r_mat, d_thr, r_thr, r_thr_b, 100, metric_names, styles, lang, tmp_dir, cfg);');
+            [h_thr_2, h_raw_2] = HERA.test.TestHelper.runQuiet(@() ...
+                HERA.plot.threshold_distributions(boot_d, boot_r, -d_mat, r_mat, d_thr, r_thr, r_thr_b, 100, metric_names, styles, lang, tmp_dir, cfg));
             cleanup_2 = onCleanup(@() close([h_thr_2(isgraphics(h_thr_2)), h_raw_2(isgraphics(h_raw_2))]));
 
             testCase.verifyTrue(isgraphics(h_thr_1) && isgraphics(h_raw_1), 'Both figures must render with constant and NaN metrics');

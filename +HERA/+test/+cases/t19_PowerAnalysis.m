@@ -53,7 +53,8 @@ function passed = t19_PowerAnalysis(default_config, thresholds, ~, ~, lang)
     eff_pwr = TestHelper.calculate_real_effects(all_data_pwr, 1);
     
     % Calculate Alpha Matrices first (needed as input for power_analysis)
-    [~] = evalc('[~, ~, ~, all_alphas_pwr, ~] = calculate_ranking(all_data_pwr, eff_pwr, thresholds, config_pwr, ds_names_pwr, pairs_pwr, lang);');
+    [~, ~, ~, all_alphas_pwr] = TestHelper.runQuiet(@() ...
+        calculate_ranking(all_data_pwr, eff_pwr, thresholds, config_pwr, ds_names_pwr, pairs_pwr, lang));
     
     % Simulation Settings
     n_sims = 100; % Low number for unit test speed
@@ -79,9 +80,8 @@ function passed = t19_PowerAnalysis(default_config, thresholds, ~, ~, lang)
     
     try
         % Call the function
-        cmd_pwr = ['power_results = HERA.power_analysis(' ...
-                   'all_data_pwr, config_pwr, thresholds, n_pwr, n_sims, pairs_pwr, s_global, lang);'];
-        [~] = evalc(cmd_pwr);
+        power_results = TestHelper.runQuiet(@() HERA.power_analysis( ...
+            all_data_pwr, config_pwr, thresholds, n_pwr, n_sims, pairs_pwr, s_global, lang));
         
         % Extract Result
         pwr_val = power_results.power_matrices{1}(1);

@@ -51,19 +51,20 @@ function passed = t13_PathologicalData(default_config, thresholds, n_subj, ~, la
     
     config.ranking_mode = 'M1_M2';
     
-    % Capture warnings to verify cycle detection
-    warnState = warning('off', 'all'); 
+    % Suppress expected cycle-detection warning cleanly via targeted ID
+    warnState = warning('off', 'HERA:CalculateRanking:CycleM2'); 
     cleanupObj = onCleanup(@() warning(warnState));
     
     % Run with full output capture (suppress internal logs)
     eff_efron = TestHelper.calculate_real_effects({m1_data, m2_data}, 2);
     pairs_4 = nchoosek(1:4, 2);
-    [~] = evalc('[final_order, ~, all_sig, ~, ~, swap_details] = calculate_ranking({m1_data, m2_data}, eff_efron, thresholds, config, ds_names_4, pairs_4, lang);');
-    warning('on', 'all');
+    [final_order, ~, ~, ~, ~, swap_details] = TestHelper.runQuiet(@() ...
+        calculate_ranking({m1_data, m2_data}, eff_efron, thresholds, config, ds_names_4, pairs_4, lang));
+    clear cleanupObj;
     
     % --- Assertion 1: Valid Permutation ---
     % Output must be a valid permutation of [1,2,3,4]
-    is_valid_permutation = ~isempty(final_order) && isequal(sort(final_order(:)'), [1 2 3 4]);
+    is_valid_permutation = ~isempty(final_order) && isequal(sort(final_order(:)), [1; 2; 3; 4]);
     
     % --- Assertion 2: M1 Fallback Order Preserved (if cycle triggers rollback) ---
     expected_m1_order = [1, 2, 3, 4];

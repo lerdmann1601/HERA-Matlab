@@ -41,9 +41,8 @@ function passed = t14_DynamicCycle(default_config, ~, n_subj, styles, lang)
     
     try
         % Step 1: Calculate dynamic thresholds based on the data
-        cmd_pipe = ['[d_t_dyn, r_t_dyn, ~, ~, d_v_p, r_v_p, p_i_p] = ' ...
-            'HERA.calculate_thresholds(all_data_pipe, n_subj, config_pipe, temp_dir, 50, myStream, styles, lang);'];
-        [~] = evalc(cmd_pipe);
+        [d_t_dyn, r_t_dyn, ~, ~, d_v_p, r_v_p, p_i_p] = TestHelper.runQuiet(@() ...
+            HERA.calculate_thresholds(all_data_pipe, n_subj, config_pipe, temp_dir, 50, myStream, styles, lang));
         
         thr_pipe = struct('d_thresh', d_t_dyn, 'rel_thresh', r_t_dyn);
         eff_pipe = struct('d_vals_all', d_v_p, 'rel_vals_all', r_v_p);
@@ -60,16 +59,16 @@ function passed = t14_DynamicCycle(default_config, ~, n_subj, styles, lang)
         };
         TestHelper.print_auto_table(h_thr, table_data, d_align, h_align);
 
-        % Step 2: Run Ranking
-        warnState = warning('off', 'all'); 
+        % Step 2: Run Ranking (suppress expected cycle-detection warning cleanly via targeted ID)
+        warnState = warning('off', 'HERA:CalculateRanking:CycleM2'); 
         cleanupObj = onCleanup(@() warning(warnState));
         [final_order_pipe, ~, all_sig, ~, ~, swap_details_pipe] = calculate_ranking(all_data_pipe, eff_pipe, thr_pipe, config_pipe, ds_names_4, p_i_p, lang);
-        warning('on', 'all');
+        clear cleanupObj;
         
         % Check if M2 cycle is truly significant (pairwise wins should form cycle)
         sig_m2 = all_sig{2};
         cycle_active = sig_m2(1,2) && sig_m2(2,3) && sig_m2(3,4) && sig_m2(4,1);
-        is_valid_perm = ~isempty(final_order_pipe) && isequal(sort(final_order_pipe(:)'), [1 2 3 4]);
+        is_valid_perm = ~isempty(final_order_pipe) && isequal(sort(final_order_pipe(:)), [1; 2; 3; 4]);
         thresholds_valid = all(isfinite(d_t_dyn)) && all(isfinite(r_t_dyn)) && all(d_t_dyn >= 0) && all(r_t_dyn >= 0);
         rollback_ok = ~swap_details_pipe.cycle_m2 || isequal(final_order_pipe(:)', [1 2 3 4]);
         

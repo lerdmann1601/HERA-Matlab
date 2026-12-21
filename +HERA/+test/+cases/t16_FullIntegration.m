@@ -52,9 +52,8 @@ function passed = t16_FullIntegration(default_config, ~, n_subj, styles, lang)
 
     try
         % Step 1: Auto-Calculate Thresholds
-        cmd_full = ['[d_t_full, r_t_full, ~, ~, d_v_full, r_v_full, p_i_full] = ' ...
-            'HERA.calculate_thresholds(all_data_full, n_subj, config_full, temp_dir, 50, myStream, styles, lang);'];
-        [~] = evalc(cmd_full);
+        [d_t_full, r_t_full, ~, ~, d_v_full, r_v_full, p_i_full] = TestHelper.runQuiet(@() ...
+            HERA.calculate_thresholds(all_data_full, n_subj, config_full, temp_dir, 50, myStream, styles, lang));
         
         % Step 2: Run Full Ranking 
         thr_full = struct('d_thresh', d_t_full, 'rel_thresh', r_t_full);
@@ -72,7 +71,7 @@ function passed = t16_FullIntegration(default_config, ~, n_subj, styles, lang)
         end
         TestHelper.print_auto_table(h_thr, thr_data, d_align_thr, h_align_thr);
         
-        [final_order_full, ~, sig_mats, ~, p_mats, swap_det] = calculate_ranking(all_data_full, eff_full, thr_full, config_full, ds_names_full, p_i_full, lang);
+        [final_order_full, ~, sig_mats, ~, p_mats, ~] = calculate_ranking(all_data_full, eff_full, thr_full, config_full, ds_names_full, p_i_full, lang);
         
         % Pairwise Effect Sizes (Representative Within-Tier Pairs)
         fprintf('\n[Pairwise Effect Sizes: Within-Tier Representatives]\n');
@@ -93,7 +92,8 @@ function passed = t16_FullIntegration(default_config, ~, n_subj, styles, lang)
             13, 14, 'Tier 4'
         };
         
-        eff_data = {};
+        eff_data = cell(size(rep_pairs, 1) * 3, 6);
+        eff_row = 0;
         metric_names = {'M1', 'M2', 'M3'};
         win_str = @(b) char('Y'*b + 'N'*(~b)); % 'Y' if true, 'N' if false
         for rp = 1:size(rep_pairs, 1)
@@ -111,9 +111,10 @@ function passed = t16_FullIntegration(default_config, ~, n_subj, styles, lang)
                 r_val = eff_full.rel_vals_all(row_idx, mi);
                 is_win = sig_mats{mi}(ci, cj) || sig_mats{mi}(cj, ci);
                 
-                eff_data(end+1, :) = {pair_label, metric_names{mi}, ...
+                eff_row = eff_row + 1;
+                eff_data(eff_row, :) = {pair_label, metric_names{mi}, ...
                     sprintf('%.4f', p_val), sprintf('%.4f', d_val), sprintf('%.4f', r_val), ...
-                    win_str(is_win)}; %#ok<AGROW>
+                    win_str(is_win)};
             end
         end
         TestHelper.print_auto_table(h_eff, eff_data, d_align_e, h_align_e);

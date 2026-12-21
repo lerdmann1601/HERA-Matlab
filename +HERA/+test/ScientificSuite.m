@@ -60,19 +60,19 @@ classdef ScientificSuite < matlab.unittest.TestCase
             timestamp_str = string(datetime('now'), 'yyyyMMdd_HHmmss');
             
             % 3. Default Configuration
-            config = struct();
-            config.alphas = [0.05, 0.05, 0.05]; 
-            config.ci_level = 0.95; 
-            config.timestamp = char(timestamp_str);
-            config.metric_names = {'M1', 'M2', 'M3'}; 
-            config.ranking_mode = 'M1_M2_M3'; 
+            cfg = struct();
+            cfg.alphas = [0.05, 0.05, 0.05]; 
+            cfg.ci_level = 0.95; 
+            cfg.timestamp = char(timestamp_str);
+            cfg.metric_names = {'M1', 'M2', 'M3'}; 
+            cfg.ranking_mode = 'M1_M2_M3'; 
             
             % Thresholds
-            thresholds = struct();
-            thresholds.d_thresh = [0.15, 0.15, 0.15];       
-            thresholds.rel_thresh = [0.05, 0.05, 0.05];     
-            thresholds.rel_thresh_b = [0.05, 0.05, 0.05];   
-            thresholds.min_rel_thresh = [0, 0, 0];          
+            thr = struct();
+            thr.d_thresh = [0.15, 0.15, 0.15];       
+            thr.rel_thresh = [0.05, 0.05, 0.05];     
+            thr.rel_thresh_b = [0.05, 0.05, 0.05];   
+            thr.min_rel_thresh = [0, 0, 0];          
             
             % Bootstrap Config
             bs_config = struct();
@@ -81,12 +81,12 @@ classdef ScientificSuite < matlab.unittest.TestCase
             bs_config.min_steps_for_convergence_check = 2; bs_config.smoothing_window = 3;
             bs_config.convergence_streak_needed = 2;
             
-            config.bootstrap_thresholds = bs_config;
-            config.bootstrap_ci = bs_config;
-            config.bootstrap_ranks = bs_config;
+            cfg.bootstrap_thresholds = bs_config;
+            cfg.bootstrap_ci = bs_config;
+            cfg.bootstrap_ranks = bs_config;
             
-            testCase.config = config;
-            testCase.thresholds = thresholds;
+            testCase.config = cfg;
+            testCase.thresholds = thr;
             
             % 4. Resources
             [testCase.lang, testCase.styles] = TestHelper.get_test_resources();
@@ -94,7 +94,7 @@ classdef ScientificSuite < matlab.unittest.TestCase
     end
 
     methods (TestMethodTeardown)
-        function cleanupFigures(testCase)
+        function cleanupFigures(~)
             % Ensure no figures from direct function calls persist between tests.
             close all force;
         end

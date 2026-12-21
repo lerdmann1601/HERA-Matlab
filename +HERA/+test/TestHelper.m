@@ -41,7 +41,7 @@ classdef TestHelper
                 testFile = fullfile(target_path, 'write_test.tmp');
                 fid = fopen(testFile, 'w');
                 if fid == -1
-                    error('No write access');
+                    error('HERA:TestHelper:NoWriteAccess', 'No write access');
                 end
                 fclose(fid);
                 delete(testFile);
@@ -307,6 +307,27 @@ classdef TestHelper
             [final_order, final_rank, ~, ~] = TestHelper.run_single_test_full(all_data, thresholds, config, names, lang_test);
         end
         
+        function varargout = runQuiet(fn) %#ok<INUSD>
+            % RUNQUIET - Executes a function handle while suppressing console output.
+            varargout = cell(1, nargout);
+            if nargout == 0
+                evalc('fn();');
+            else
+                [~, varargout{:}] = evalc('fn();');
+            end
+        end
+
+        function [captured_output, varargout] = captureOutput(fn) %#ok<INUSD>
+            % CAPTUREOUTPUT - Executes a function handle and returns captured console output plus outputs.
+            num_fn_out = max(0, nargout - 1);
+            varargout = cell(1, num_fn_out);
+            if num_fn_out == 0
+                captured_output = evalc('fn();');
+            else
+                [captured_output, varargout{:}] = evalc('fn();');
+            end
+        end
+
         function [lang, styles] = get_test_resources()
             % GET_TEST_RESOURCES - Loads production resources for testing.
             %

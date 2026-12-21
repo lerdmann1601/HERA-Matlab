@@ -65,14 +65,9 @@ function passed = t15_SystemTest(default_config, thresholds, n_subj, ~, lang)
     
     % Validation by Tier logic
     % Calculate average rank of each tier to verify separation
-    tier2_ranks = []; % Should be top (1-5)
-    for i = 6:10, tier2_ranks = [tier2_ranks, find(final_order == i)]; end
-    
-    tier1_ranks = []; % Should be mid (6-10)
-    for i = 1:5, tier1_ranks = [tier1_ranks, find(final_order == i)]; end
-    
-    tier3_ranks = []; % Should be bottom (11-15)
-    for i = 11:15, tier3_ranks = [tier3_ranks, find(final_order == i)]; end
+    tier2_ranks = find(ismember(final_order, 6:10));  % Should be top (1-5)
+    tier1_ranks = find(ismember(final_order, 1:5));   % Should be mid (6-10)
+    tier3_ranks = find(ismember(final_order, 11:15)); % Should be bottom (11-15)
     
     mean_rank_t2 = mean(tier2_ranks);
     mean_rank_t1 = mean(tier1_ranks);

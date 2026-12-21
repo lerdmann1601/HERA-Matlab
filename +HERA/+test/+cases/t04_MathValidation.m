@@ -58,16 +58,13 @@ function passed = t04_MathValidation(default_config, ~, ~, styles, lang)
     
     try
         % Step 1: Calculate Thresholds (Percentile & SEM)
-        % We use evalc to capture/suppress the console output of the function
-        cmd_thr = ['[d_thr, r_thr, r_thr_b, min_r_thr, d_v, r_v, p_idx] = ' ...
-            'HERA.calculate_thresholds({d1, d2}, 20, config_math, temp_dir, 50, myStream, styles, lang);'];
-        [~] = evalc(cmd_thr);
+        [d_thr, r_thr, r_thr_b, min_r_thr, d_v, r_v, p_idx] = TestHelper.runQuiet(@() ...
+            HERA.calculate_thresholds({d1, d2}, 20, config_math, temp_dir, 50, myStream, styles, lang));
         
         % Step 2: BCa Logic Validation (Bootstrap Confidence Intervals)
-        cmd_bca = ['[~, ~, ~, z0_d, a_d, ~, ~, ~, ~, ~, ~, ~, ~] = ' ...
-             'HERA.calculate_bca_ci({d1, d2}, d_v, r_v, p_idx, 20, config_math, config_math.metric_names,' ...
-             '         temp_dir, temp_dir, 50, myStream, styles, lang, ''Test4'');'];
-        [~] = evalc(cmd_bca);
+        [~, ~, ~, z0_d, a_d] = TestHelper.runQuiet(@() ...
+            HERA.calculate_bca_ci({d1, d2}, d_v, r_v, p_idx, 20, config_math, config_math.metric_names, ...
+                temp_dir, temp_dir, 50, myStream, styles, lang, 'Test4'));
         
         % Checks & Assertions
         % 1. SEM Logic: Final threshold should be max of (Bootstrap, SEM)

@@ -59,9 +59,8 @@ function passed = t17_BootstrapStability(default_config, ~, n_subj, styles, lang
         % 2. Calculate Thresholds & Base Ranking (Required prerequisites)
         s_boot = RandStream('mlfg6331_64', 'Seed', 999); 
         
-        cmd_thr = ['[d_t, r_t, ~, ~, d_v, r_v, p_idx] = HERA.calculate_thresholds(' ...
-                   'all_data_full, n_subj, config_full, temp_dir, 50, s_boot, styles, lang);'];
-        [~] = evalc(cmd_thr);
+        [d_t, r_t, ~, ~, d_v, r_v, p_idx] = TestHelper.runQuiet(@() ...
+            HERA.calculate_thresholds(all_data_full, n_subj, config_full, temp_dir, 50, s_boot, styles, lang));
             
         thr_full = struct('d_thresh', d_t, 'rel_thresh', r_t);
         eff_full = struct('d_vals_all', d_v, 'rel_vals_all', r_v);
@@ -71,10 +70,9 @@ function passed = t17_BootstrapStability(default_config, ~, n_subj, styles, lang
         
         % 3. Run Cluster Bootstrap
         % Measures variability of ranks
-        cmd_boot = ['[boot_ranks, ~, ~, ~, ~] = HERA.bootstrap_ranking(' ...
-                    'all_data_full, thr_full, config_full, ds_names_full, final_rank, p_idx, n_subj, ' ...
-                    'temp_dir, temp_dir, 100, s_boot, styles, lang, ''UnitTest_Boot'');'];
-        [~] = evalc(cmd_boot);
+        boot_ranks = TestHelper.runQuiet(@() HERA.bootstrap_ranking( ...
+            all_data_full, thr_full, config_full, ds_names_full, final_rank, p_idx, n_subj, ...
+            temp_dir, temp_dir, 100, s_boot, styles, lang, 'UnitTest_Boot'));
             
         % 4. Print Percentage Rank Distributions 
         fprintf('\n[Result: Rank Distributions]\n');

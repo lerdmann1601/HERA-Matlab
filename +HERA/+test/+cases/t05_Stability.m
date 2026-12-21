@@ -53,7 +53,8 @@ function passed = t05_Stability(default_config, thresholds, n_subj, ~, lang)
     
     try
         % Run ranking with full output capture (suppress internal logs)
-        [~] = evalc('[final_order_z, ~, all_sig_z, ~, p_vals_z] = calculate_ranking({data_zero}, eff_zero, thresholds, config, ds_names, nchoosek(1:3, 2), lang);');
+        [final_order_z, ~, all_sig_z, ~, p_vals_z] = TestHelper.runQuiet(@() ...
+            calculate_ranking({data_zero}, eff_zero, thresholds, config, ds_names, nchoosek(1:3, 2), lang));
         
         % --- Assertion 1: Effect Sizes must be Zero/Negligible ---
         % For identical zero-variance data, Cliff's Delta and RelDiff must be 0
@@ -74,11 +75,12 @@ function passed = t05_Stability(default_config, thresholds, n_subj, ~, lang)
         
         % --- Assertion 4: Valid Permutation Output ---
         % Result must be a valid permutation of [1,2,3]
-        is_valid_permutation = isequal(sort(final_order_z(:)'), [1 2 3]);
+        is_valid_permutation = isequal(sort(final_order_z(:)), [1; 2; 3]);
         
         % --- Assertion 5: Deterministic Result ---
         % Re-run should produce identical output (suppress internal logs)
-        [~] = evalc('[final_order_z2, ~] = calculate_ranking({data_zero}, eff_zero, thresholds, config, ds_names, nchoosek(1:3, 2), lang);');
+        [final_order_z2, ~] = TestHelper.runQuiet(@() ...
+            calculate_ranking({data_zero}, eff_zero, thresholds, config, ds_names, nchoosek(1:3, 2), lang));
         is_deterministic = isequal(final_order_z, final_order_z2);
         
         % Result Table

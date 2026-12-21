@@ -23,11 +23,11 @@ classdef StartValidators
             import HERA.start.ConfigValidator
 
             % Valid
-            [isValid, err, val] = ConfigValidator.validate_main_action('s', lang);
+            [isValid, ~, val] = ConfigValidator.validate_main_action('s', lang);
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 's');
 
-            [isValid, err, val] = ConfigValidator.validate_main_action('M', lang);
+            [isValid, ~, val] = ConfigValidator.validate_main_action('M', lang);
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 'm'); % Should normalize to lower
 
@@ -37,7 +37,7 @@ classdef StartValidators
             testCase.verifyNotEmpty(err);
 
             % Empty (Default)
-            [isValid, err, val] = ConfigValidator.validate_main_action('', lang);
+            [isValid, ~, val] = ConfigValidator.validate_main_action('', lang);
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 's');
         end
@@ -123,6 +123,7 @@ classdef StartValidators
             % Invalid
             [isValid, err, ~] = ConfigValidator.validate_ranking_mode_2_metrics('3', lang);
             testCase.verifyFalse(isValid);
+            testCase.verifyNotEmpty(err);
         end
 
         function validate_exit_mechanism(testCase, lang)

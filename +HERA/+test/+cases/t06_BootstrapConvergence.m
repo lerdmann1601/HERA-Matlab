@@ -61,7 +61,7 @@ function passed = t06_BootstrapConvergence(default_config, ~, ~, styles, lang)
     
     % Pre-calculation needed for Bootstrap Ranking call
     eff_conv = TestHelper.calculate_real_effects(all_data_conv, 1);
-    thr_dummy = struct('d_thresh', [0.15], 'rel_thresh', [0.05]); 
+    thr_dummy = struct('d_thresh', 0.15, 'rel_thresh', 0.05); 
     config_conv = default_config;
     config_conv.metric_names = {'TestMetric'};
     [~, rank_base] = calculate_ranking(all_data_conv, eff_conv, thr_dummy, config_conv, ds_names_conv, p_idx_conv, lang);
@@ -141,37 +141,35 @@ function passed = t06_BootstrapConvergence(default_config, ~, ~, styles, lang)
             % Reset RNG for fairness
             myStream = RandStream('mlfg6331_64', 'Seed', seed_boot);
             cfg_run = config_conv;
-            cmd = '';
             
-            % Execute Command dynamically and capture stability_data
-            % Note: We use evalc simply to silence output, but we extract variables via the command logic
+            % Execute quietly via function handles and capture stability_data directly
             try
                 if strcmp(curr_method, 'Thresholds')
                     cfg_run.bootstrap_thresholds = run_cfg;
                     % Output 9 is stability_data_thr, Output 8 is selected_B
-                    cmd = ['[~, ~, ~, ~, ~, ~, ~, B_res, stability_data, ~, ~, ~, ~] = ' ...
-                        'HERA.calculate_thresholds(all_data_conv, n_conv, cfg_run, temp_dir, [], myStream, styles, lang);'];
+                    [~, ~, ~, ~, ~, ~, ~, B_res, stability_data] = TestHelper.runQuiet(@() ...
+                        HERA.calculate_thresholds(all_data_conv, n_conv, cfg_run, temp_dir, [], myStream, styles, lang));
                 elseif strcmp(curr_method, 'BCa')
                     cfg_run.bootstrap_ci = run_cfg;
                     % Output 8 is stability_data_ci, Output 1 is selected_B
-                    cmd = ['[B_res, ~, ~, ~, ~, ~, ~, stability_data, ~, ~, ~, ~, ~] = ' ...
-                        'HERA.calculate_bca_ci(all_data_conv, eff_conv.d_vals_all, eff_conv.rel_vals_all, p_idx_conv, n_conv, cfg_run, cfg_run.metric_names,' ...
-                        'temp_dir, temp_dir, [], myStream, styles, lang, ''Test6'');'];
+                    [B_res, ~, ~, ~, ~, ~, ~, stability_data] = TestHelper.runQuiet(@() ...
+                        HERA.calculate_bca_ci(all_data_conv, eff_conv.d_vals_all, eff_conv.rel_vals_all, p_idx_conv, n_conv, cfg_run, cfg_run.metric_names, ...
+                            temp_dir, temp_dir, [], myStream, styles, lang, 'Test6'));
                 elseif strcmp(curr_method, 'Ranking')
                     cfg_run.bootstrap_ranks = run_cfg;
                     % Output 3 is stability_data_rank, Output 2 is selected_B
-                    cmd = ['[~, B_res, stability_data, ~, ~] = ' ...
-                        'HERA.bootstrap_ranking(all_data_conv, thr_dummy, cfg_run, ds_names_conv, rank_base, p_idx_conv, n_conv,' ...
-                        'temp_dir, temp_dir, [], myStream, styles, lang, ''Test6'');'];
+                    [~, B_res, stability_data] = TestHelper.runQuiet(@() ...
+                        HERA.bootstrap_ranking(all_data_conv, thr_dummy, cfg_run, ds_names_conv, rank_base, p_idx_conv, n_conv, ...
+                            temp_dir, temp_dir, [], myStream, styles, lang, 'Test6'));
+                else
+                    B_res = -1;
+                    stability_data = struct();
                 end
-                
-                % Execute and capture output (silencing console)
-                T = evalc(cmd); 
                 
                 is_valid = false;
                 logic_msg = '';
                 
-                if ~exist('B_res', 'var') || ~exist('stability_data', 'var')
+                if isempty(B_res) || isempty(stability_data)
                     res_txt = 'Data missing';
                     B_res = -1; stability_data = struct();
                 else

@@ -84,6 +84,7 @@ classdef StatsTests < matlab.unittest.TestCase
             testCase.verifyEqual(val_vec, val_loop, 'AbsTol', 1e-10, 'Vectorized result differs from loop');
             
             % Double check acceleration factor 'a'
+            testCase.verifyEqual(a_loop, a_def, 'AbsTol', 1e-10, 'Loop acceleration differs from default');
             testCase.verifyEqual(a_vec, a_loop, 'AbsTol', 1e-10, 'Acceleration factor differs');
         end
         
@@ -126,8 +127,8 @@ classdef StatsTests < matlab.unittest.TestCase
              all_data = { [d1, d2] }; % 1 Metric, 2 Methods
              
              % Required dummy args
-             d_vals_all = [0.5];         % Dummy
-             rel_vals_all = [0.1];       % Dummy
+             d_vals_all = 0.5;           % Dummy
+             rel_vals_all = 0.1;         % Dummy
              pair_idx_all = [1, 2];      % Compare Col 1 vs Col 2
              metric_names = {'M1'};
              graphics_dir = testCase.tempDir;
@@ -150,12 +151,9 @@ classdef StatsTests < matlab.unittest.TestCase
              % 4. Assert Equivalence
              % Results must be IDENTICAL because the Random Stream 's' is controlled 
              % and the logic should be mathematically equivalent.
-             
-             % Wrap in evalc to suppress output during testing
-             % We execute the call in the caller workspace context
-             T_par = evalc(['[~, ci_d_par, ~, z0_d_par, a_d_par] = HERA.calculate_bca_ci(' ...
-                 'all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ' ...
-                 'cfg_par, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
+             [~, ci_d_par, ~, z0_d_par, a_d_par] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                 all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                 cfg_par, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));
                  
              % 3. Config B: Force Serial (Limit = 100 > N)
              cfg_ser = cfg_par;
@@ -164,9 +162,9 @@ classdef StatsTests < matlab.unittest.TestCase
              % Reset RNG to ensure bootstrap sampling is identical
              s.reset(); 
              
-             T_ser = evalc(['[~, ci_d_ser, ~, z0_d_ser, a_d_ser] = HERA.calculate_bca_ci(' ...
-                 'all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ' ...
-                 'cfg_ser, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
+             [~, ci_d_ser, ~, z0_d_ser, a_d_ser] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                 all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                 cfg_ser, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));
              
              testCase.verifyEqual(ci_d_par, ci_d_ser, 'AbsTol', 1e-10, 'Parallel CI differs from Serial CI');
              testCase.verifyEqual(z0_d_par, z0_d_ser, 'AbsTol', 1e-10, 'Parallel z0 differs from Serial z0');
@@ -198,8 +196,8 @@ classdef StatsTests < matlab.unittest.TestCase
             all_data_rank = { ranking_mat }; % 1 Metric
             
             % Dummies / Common Args
-            d_vals_all = [0.5]; 
-            rel_vals_all = [0.1];
+            d_vals_all = 0.5; 
+            rel_vals_all = 0.1;
             pair_idx_all = [1, 2];
             metric_names = {'M1'};
             dataset_names = {'MethA', 'MethB', 'MethC', 'MethD'}; 
@@ -242,12 +240,12 @@ classdef StatsTests < matlab.unittest.TestCase
             
             % --- Test 1: calculate_thresholds ---
             s.reset();
-            [~] = evalc(['[d_t_b, r_t_b] = HERA.calculate_thresholds(' ...
-                'all_data, n, cfg_batch, graphics_dir, manual_B, s, testCase.styles, testCase.lang);']);
+            [d_t_b, r_t_b] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_thresholds( ...
+                all_data, n, cfg_batch, graphics_dir, manual_B, s, testCase.styles, testCase.lang));
             
             s.reset();
-            [~] = evalc(['[d_t_v, r_t_v] = HERA.calculate_thresholds(' ...
-                'all_data, n, cfg_vec, graphics_dir, manual_B, s, testCase.styles, testCase.lang);']);
+            [d_t_v, r_t_v] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_thresholds( ...
+                all_data, n, cfg_vec, graphics_dir, manual_B, s, testCase.styles, testCase.lang));
             
             % Exact bit-identity across hardware/RAM batch configurations
             testCase.verifyEqual(d_t_b, d_t_v, 'AbsTol', 0, 'Thresholds (Delta) must be bit-identical across batch sizes');
@@ -255,14 +253,14 @@ classdef StatsTests < matlab.unittest.TestCase
             
             % --- Test 2: calculate_bca_ci ---
             s.reset();
-            [~] = evalc(['[~, ci_batch, ~, z0_batch, a_batch] = HERA.calculate_bca_ci(' ...
-                 'all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ' ...
-                 'cfg_batch, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
+            [~, ci_batch, ~, z0_batch, a_batch] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                 all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                 cfg_batch, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));
              
             s.reset();
-            [~] = evalc(['[~, ci_vec, ~, z0_vec, a_vec] = HERA.calculate_bca_ci(' ...
-                 'all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ' ...
-                 'cfg_vec, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
+            [~, ci_vec, ~, z0_vec, a_vec] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                 all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                 cfg_vec, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));
                  
             testCase.verifyEqual(ci_batch, ci_vec, 'AbsTol', 0, 'BCa CI must be bit-identical across batch sizes');
             testCase.verifyEqual(z0_batch, z0_vec, 'AbsTol', 0, 'BCa z0 must be bit-identical across batch sizes');
@@ -276,12 +274,12 @@ classdef StatsTests < matlab.unittest.TestCase
             dummy_thresh.rel_thresh = 0.5;
             
             s.reset();
-            [~] = evalc(['[rank_dist_b] = HERA.bootstrap_ranking(' ...
-                'all_data_rank, dummy_thresh, cfg_batch, dataset_names, final_rank, pair_idx_rank, n, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
+            rank_dist_b = HERA.test.TestHelper.runQuiet(@() HERA.bootstrap_ranking( ...
+                all_data_rank, dummy_thresh, cfg_batch, dataset_names, final_rank, pair_idx_rank, n, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));
             
             s.reset();
-            [~] = evalc(['[rank_dist_v] = HERA.bootstrap_ranking(' ...
-                'all_data_rank, dummy_thresh, cfg_vec, dataset_names, final_rank, pair_idx_rank, n, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
+            rank_dist_v = HERA.test.TestHelper.runQuiet(@() HERA.bootstrap_ranking( ...
+                all_data_rank, dummy_thresh, cfg_vec, dataset_names, final_rank, pair_idx_rank, n, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));
                 
             testCase.verifyEqual(rank_dist_b, rank_dist_v, 'AbsTol', 0, 'Ranking distribution must be bit-identical across batch sizes');
         end
@@ -296,8 +294,8 @@ classdef StatsTests < matlab.unittest.TestCase
             n = 10;
             rng(123);
             all_data = {[randn(n,1), randn(n,1)]};
-             d_vals_all = [0.5];
-             rel_vals_all = [0.1];
+             d_vals_all = 0.5;
+             rel_vals_all = 0.1;
              pair_idx_all = [1, 2];
              metric_names = {'TestMetric'};
              graphics_dir = testCase.tempDir;
@@ -323,9 +321,9 @@ classdef StatsTests < matlab.unittest.TestCase
              % Should NOT error. Should use internal default (300) for parfor threshold.
              % Since N=10 < 300, it should run serially.
              try
-                 [~, ~] = evalc(['HERA.calculate_bca_ci(' ...
-                     'all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ' ...
-                     'cfg_fallback, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name);']);
+                 HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                     all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                     cfg_fallback, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));
              catch ME
                  testCase.verifyFail(['Fallback logic failed: ' ME.message]);
              end
@@ -437,8 +435,9 @@ classdef StatsTests < matlab.unittest.TestCase
             s = RandStream('mlfg6331_64', 'Seed', 7);
 
             % 3. Execute and verify finite, ordered bounds
-            evalc(['[~, ci_d, ci_r] = HERA.calculate_bca_ci(all_data, d_val, r_val, [1, 2], numel(x), ' ...
-                   'cfg, {''M1''}, testCase.tempDir, testCase.tempDir, [], s, testCase.styles, testCase.lang, ''PoleNaN'');']);
+            [~, ci_d, ci_r] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                all_data, d_val, r_val, [1, 2], numel(x), ...
+                cfg, {'M1'}, testCase.tempDir, testCase.tempDir, [], s, testCase.styles, testCase.lang, 'PoleNaN'));
             testCase.verifyTrue(all(isfinite(ci_d(:))), 'Delta BCa CI must be finite');
             testCase.verifyTrue(all(isfinite(ci_r(:))), 'RelDiff BCa CI must be finite');
             testCase.verifyLessThanOrEqual(ci_d(1, 1, 1), ci_d(1, 2, 1), 'Delta BCa CI must not be inverted');

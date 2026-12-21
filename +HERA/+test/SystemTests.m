@@ -103,7 +103,7 @@ classdef SystemTests < matlab.unittest.TestCase
             originalState = get(0, 'Diary');
             cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
 
-            [~, results] = evalc('HERA.run_ranking(userInput);');
+            results = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(userInput));
             clear cleanUpDiary;
 
             % 4. Verify Output Structure
@@ -148,9 +148,7 @@ classdef SystemTests < matlab.unittest.TestCase
             configStruct.userInput.bootstrap_seed_offset = 5000; % Test override of default offset
 
             jsonPath = fullfile(testCase.tempDir, 'config.json');
-            fid = fopen(jsonPath, 'w');
-            fprintf(fid, '%s', jsonencode(configStruct));
-            fclose(fid);
+            writelines(string(jsonencode(configStruct)), jsonPath);
 
             % 3. Call start_ranking in Batch Mode
             % Note: This function has no return, so we check side effects (files created)
@@ -160,7 +158,7 @@ classdef SystemTests < matlab.unittest.TestCase
             originalState = get(0, 'Diary');
             cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
 
-            [T] = evalc('HERA.start_ranking(''configFile'', jsonPath);');
+            T = HERA.test.TestHelper.captureOutput(@() HERA.start_ranking('configFile', jsonPath));
             clear cleanUpDiary;
 
             % 4. Verify Output Files
@@ -241,7 +239,7 @@ classdef SystemTests < matlab.unittest.TestCase
             cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
 
             try
-                [~, results] = evalc('HERA.run_ranking(userInput);');
+                results = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(userInput));
             catch ME
                 testCase.verifyFail(['Ranking failed with NaNs: ' ME.message]);
                 return; % Exit if crashed
@@ -299,7 +297,7 @@ classdef SystemTests < matlab.unittest.TestCase
             originalState = get(0, 'Diary');
             cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
 
-            [~, results] = evalc('HERA.run_ranking(userInput);');
+            results = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(userInput));
             clear cleanUpDiary;
 
             % 4. Verify Output Metadata and CSV Column Parity
@@ -356,14 +354,8 @@ classdef SystemTests < matlab.unittest.TestCase
             originalState = get(0, 'Diary');
             cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
 
-            testCase.verifyError(@() HERA.test.SystemTests.runRankingQuiet(userInput), 'HERA:RunRanking:InvalidData');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(userInput)), 'HERA:RunRanking:InvalidData');
             clear cleanUpDiary;
-        end
-    end
-
-    methods (Static)
-        function runRankingQuiet(ui) %#ok<INUSD>
-            evalc('HERA.run_ranking(ui);');
         end
     end
 end

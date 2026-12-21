@@ -1,4 +1,4 @@
-function passed = t18_BordaCount(default_config, thresholds, n_subj, ~, ~)
+function passed = t18_BordaCount(~, ~, ~, ~, ~)
 % T18_BORDACOUNT - Test Case 18: Borda Count Logic
 %
 % Description:

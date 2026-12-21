@@ -43,7 +43,7 @@ function passed = t02_HolmBonferroni(default_config, thresholds, n_subj, ~, lang
     eff_hb = TestHelper.calculate_real_effects({data_hb}, 1);
     config_hb = default_config;
     config_hb.ranking_mode = 'M1';
-    config_hb.alphas = [0.05];
+    config_hb.alphas = 0.05;
     
     % Create all unique pairs (n choose 2)
     pairs_hb = nchoosek(1:n_ds, 2);

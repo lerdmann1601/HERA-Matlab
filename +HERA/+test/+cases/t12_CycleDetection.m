@@ -59,12 +59,12 @@ function passed = t12_CycleDetection(default_config, thresholds, n_subj, ~, lang
     
     config.ranking_mode = 'M1_M2';
     
-    % Suppress warning for expected cycle detection
-    warnState = warning('off', 'all'); 
+    % Suppress expected cycle-detection warning cleanly via targeted ID
+    warnState = warning('off', 'HERA:CalculateRanking:CycleM2'); 
     cleanupObj = onCleanup(@() warning(warnState));
     
     [final_order, ~, ~, ~, ~, swap_details] = calculate_ranking({m1_data, m2_data}, eff, thresholds, config, ds_names, nchoosek(1:3, 2), lang);
-    warning('on', 'all');
+    clear cleanupObj;
     
     % Result
     fprintf('\n[Result]\n');
