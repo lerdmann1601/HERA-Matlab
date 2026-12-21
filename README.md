@@ -274,9 +274,9 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
-comprising **65 test cases** organized into four suites:
+comprising **66 test cases** organized into four suites:
 
-1. **Unit Tests** (28 cases): Checks individual components, helper functions,
+1. **Unit Tests** (29 cases): Checks individual components, helper functions,
     execution logic (Run/Start packages), RAM-aware batch sizing, configuration
     validation/defaults (including fail-fast `ranking_mode` validation),
     visual plot invariants, and Borda edge cases to ensure specific parts of the

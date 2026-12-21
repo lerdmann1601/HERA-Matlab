@@ -11,7 +11,7 @@ classdef UnitTests < matlab.unittest.TestCase
     %   - Delegates internal logic to: +HERA/+test/+unit/*.m
     %       * StartValidators : +start/ConfigValidator & CLI exit checks
     %       * StartUtils      : +start/Utils (fill_defaults, clean_struct) & bootstrap strings
-    %       * RunExecution    : +run/get_batch_config & +run/get_target_memory
+    %       * RunExecution    : +run/get_batch_config, +run/get_parfor_limit & +run/get_target_memory
     %       * RankingGuards   : borda_ranking & fail-fast ranking_mode validation
     %       * PlotInvariants  : +plot/ sorting, bubble scaling, win-loss ordering, histograms
     %   - Manages shared language resources via TestClassSetup
@@ -142,6 +142,11 @@ classdef UnitTests < matlab.unittest.TestCase
         function test_batch_chunk_alignment_and_ram_safety(testCase)
             import HERA.test.unit.RunExecution
             RunExecution.test_batch_chunk_alignment_and_ram_safety(testCase);
+        end
+
+        function test_worker_aware_batch_splitting_and_parfor_limit(testCase)
+            import HERA.test.unit.RunExecution
+            RunExecution.test_worker_aware_batch_splitting_and_parfor_limit(testCase);
         end
 
         %% --- Core Ranking & Borda Guards ---

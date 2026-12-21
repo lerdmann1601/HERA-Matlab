@@ -8,7 +8,9 @@ classdef RunExecution
     %
     % Scope:
     %   - get_batch_config: Single-batch fit, memory splitting, min_batch_size clamping,
-    %     worker scaling, default fallbacks, chunk alignment, and RAM-safety override
+    %     worker scaling, default fallbacks, chunk alignment, RAM-safety override, and
+    %     worker-aware single-wave batch splitting (target_min_batches)
+    %   - get_parfor_limit: Worker cap and active_workers detection
     %   - get_target_memory: Platform execution, lower-bound safety limits, custom overrides
     %
     % Author: Lukas von Erdmannsdorff
@@ -176,6 +178,54 @@ classdef RunExecution
             cfg_mem.system.min_target_memory = 512;
             [target_custom, ~, ~] = get_target_memory(cfg_mem);
             testCase.verifyGreaterThanOrEqual(target_custom, 512);
+        end
+
+        function test_worker_aware_batch_splitting_and_parfor_limit(testCase)
+            % Case: Worker-aware single-wave splitting (target_min_batches) and get_parfor_limit
+            import HERA.run.get_batch_config
+            import HERA.run.get_parfor_limit
+
+            cfg = struct();
+            cfg.num_workers = 8;
+            cfg.system.target_memory = 1000;
+            cfg.system.rng_chunk_size = 50;
+
+            % 1. Exact worker multiple: 4000 / 8 = 500 (10 chunks each, 8 batches in 1 wave)
+            [bs_4k, nb_4k, chunk_4k] = get_batch_config(cfg, 4000, 1024, 8);
+            testCase.verifyEqual(chunk_4k, 50);
+            testCase.verifyEqual(bs_4k, 500);
+            testCase.verifyEqual(nb_4k, int32(8));
+
+            % 2. Non-divisible chunks: 1000 -> 20 chunks / 8 workers -> ceil(20/8)*50 = 150 (7 batches in 1 wave)
+            [bs_1k, nb_1k] = get_batch_config(cfg, 1000, 1024, 8);
+            testCase.verifyEqual(bs_1k, 150);
+            testCase.verifyEqual(nb_1k, int32(7));
+
+            % 3. Small workload (B <= rng_chunk_size) stays a single batch
+            [bs_small, nb_small] = get_batch_config(cfg, 40, 1024, 8);
+            testCase.verifyEqual(bs_small, 40);
+            testCase.verifyEqual(nb_small, int32(1));
+
+            % 4. Never increases batch_size beyond RAM-safe limit
+            cfg_tight = cfg;
+            cfg_tight.system.target_memory = 1; % Very tight RAM forces small batches
+            cfg_tight.system.min_batch_size = 50;
+            [bs_ram_only, ~] = get_batch_config(cfg_tight, 4000, 10 * 1024);
+            [bs_ram_split, ~] = get_batch_config(cfg_tight, 4000, 10 * 1024, 8);
+            testCase.verifyLessThanOrEqual(bs_ram_split, bs_ram_only, ...
+                'Worker-aware splitting must never exceed the RAM-safe batch size');
+
+            % 5. get_parfor_limit 2-output API respects explicit cap and bounds active_workers
+            cfg_one = struct('num_workers', 1);
+            [lim1, act1] = get_parfor_limit(cfg_one);
+            testCase.verifyEqual(lim1, 1);
+            testCase.verifyEqual(act1, 1);
+
+            cfg_cap = struct('num_workers', 2);
+            [lim2, act2] = get_parfor_limit(cfg_cap);
+            testCase.verifyLessThanOrEqual(lim2, 2);
+            testCase.verifyGreaterThanOrEqual(act2, 1);
+            testCase.verifyLessThanOrEqual(act2, lim2);
         end
 
     end
