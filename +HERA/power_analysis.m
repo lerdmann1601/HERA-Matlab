@@ -74,9 +74,11 @@ end
         win_counts = zeros(num_pairs, 1); 
         
         data_metric = all_data{m};
+        has_nans_metric = any(isnan(data_metric), 'all');
         alpha_base = config.alphas(m);
-        d_thr = thresholds.d_thresh(m);
-        r_thr = thresholds.rel_thresh(m);
+        d_thr_eff = thresholds.d_thresh(m) - 1e-9;
+        r_thr_eff = thresholds.rel_thresh(m) - 1e-9;
+        d_zero_tol = 1e-12; % Floating-point guard so near-zero Cliff's d never counts as a directional win
         
         % Parallelize the Simulations (respecting config.num_workers).
         % This is necessary because Holm-Bonferroni requires all pairs to be calculated together.
@@ -86,59 +88,75 @@ end
             % reusing Substream = sim implements Common Random Numbers (paired bootstrap resampling).
             s_worker.Substream = sim;
             
-            % 1. Draw Bootstrap Sample
+            % 1. Draw Bootstrap Sample and gather all dataset columns once
             boot_indices = randi(s_worker, num_probanden, [num_probanden, 1]);
+            boot_data = data_metric(boot_indices, :); %#ok<PFBNS> Single-entry parfor: broadcast once per worker
             
-            % 2. Calculate P-Values for all pairs in this sample
-            current_p_values = zeros(num_pairs, 1);
-            current_d_vals = zeros(num_pairs, 1);
-            current_r_vals = zeros(num_pairs, 1);
-            valid_comparison = false(num_pairs, 1);
+            % 2. Calculate P-Values for all pairs in this sample (required jointly for Holm-Bonferroni)
+            % Pre-initialized to NaN so unexecuted pairs (< 2 valid observations) are excluded from
+            % the Holm-Bonferroni family size m (consistent with calculate_ranking).
+            current_p_values = NaN(num_pairs, 1);
             
-            for k = 1:num_pairs
-                idx1 = pair_idx_all(k, 1); %#ok<PFBNS> Single-entry parfor: all pairs required for Holm-Bonferroni
-                idx2 = pair_idx_all(k, 2);
-                
-                boot_x_raw = data_metric(boot_indices, idx1); %#ok<PFBNS> Single-entry parfor: broadcast once per worker
-                boot_y_raw = data_metric(boot_indices, idx2);
-                
-                % Pairwise deletion
-                valid_boot_rows = ~isnan(boot_x_raw) & ~isnan(boot_y_raw);
-                boot_x = boot_x_raw(valid_boot_rows);
-                boot_y = boot_y_raw(valid_boot_rows);
-                n_valid = numel(boot_x);
-                
-                if n_valid >= 2
-                    valid_comparison(k) = true;
-                    % P-Value
-                    current_p_values(k) = signrank(boot_x, boot_y);
+            if ~has_nans_metric
+                if num_probanden >= 2
+                    for k = 1:num_pairs
+                        idx1 = pair_idx_all(k, 1); %#ok<PFBNS> Single-entry parfor: all pairs required for Holm-Bonferroni
+                        idx2 = pair_idx_all(k, 2);
+                        % P-Value
+                        current_p_values(k) = signrank(boot_data(:, idx1), boot_data(:, idx2));
+                    end
+                end
+            else
+                for k = 1:num_pairs
+                    idx1 = pair_idx_all(k, 1);
+                    idx2 = pair_idx_all(k, 2);
                     
-                    % Effect Sizes
-                    current_d_vals(k) = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
-                    current_r_vals(k) = HERA.stats.relative_difference(boot_x, boot_y);
-                else
-                    % Exclude unexecuted pairs from Holm-Bonferroni family size m (consistent with calculate_ranking)
-                    current_p_values(k) = NaN;
-                    valid_comparison(k) = false;
+                    boot_x_raw = boot_data(:, idx1);
+                    boot_y_raw = boot_data(:, idx2);
+                    
+                    % Pairwise deletion
+                    valid_boot_rows = ~isnan(boot_x_raw) & ~isnan(boot_y_raw);
+                    if sum(valid_boot_rows) >= 2
+                        % P-Value
+                        current_p_values(k) = signrank(boot_x_raw(valid_boot_rows), boot_y_raw(valid_boot_rows));
+                    end
                 end
             end
             
             % 3. Apply Holm-Bonferroni Correction (Step-Down)
+            % Note: Unexecuted pairs (NaN p-values) are excluded from family size m and always return false.
             is_significant = HERA.stats.holm_bonferroni(current_p_values, alpha_base);
             
-            % 4. Check Win Conditions (Significance + Effect Size)
-            % We accumulate wins for the specific pair index k
+            % 4. Check Win Conditions (Significance + Short-Circuited Effect Sizes)
+            % We accumulate wins for the specific pair index k.
+            % Effect sizes are evaluated lazily ONLY for Holm-Bonferroni significant pairs,
+            % checking cheap O(N) relative difference before O(N^2)/O(N log N) Cliff's Delta (100% bit-identical).
             current_wins = zeros(num_pairs, 1);
-            d_zero_tol = 1e-12; % Floating-point guard so near-zero Cliff's d never counts as a directional win
             
-            for k = 1:num_pairs
-                if valid_comparison(k) && is_significant(k)
-                    d_val = current_d_vals(k);
-                    r_val = current_r_vals(k);
-                    
-                    % Check Effect Size Thresholds (non-zero Cliff's d + 1e-9 threshold epsilon matching calculate_ranking)
-                    if abs(d_val) > d_zero_tol && abs(d_val) >= (d_thr - 1e-9) && r_val >= (r_thr - 1e-9)
-                         current_wins(k) = 1;
+            if any(is_significant)
+                for k = 1:num_pairs
+                    if is_significant(k)
+                        idx1 = pair_idx_all(k, 1);
+                        idx2 = pair_idx_all(k, 2);
+                        if ~has_nans_metric
+                            boot_x = boot_data(:, idx1);
+                            boot_y = boot_data(:, idx2);
+                        else
+                            boot_x_raw = boot_data(:, idx1);
+                            boot_y_raw = boot_data(:, idx2);
+                            valid_boot_rows = ~isnan(boot_x_raw) & ~isnan(boot_y_raw);
+                            boot_x = boot_x_raw(valid_boot_rows);
+                            boot_y = boot_y_raw(valid_boot_rows);
+                        end
+                        
+                        % Check Effect Size Thresholds (non-zero Cliff's d + 1e-9 threshold epsilon matching calculate_ranking)
+                        r_val = HERA.stats.relative_difference(boot_x, boot_y);
+                        if r_val >= r_thr_eff
+                            d_val = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
+                            if abs(d_val) > d_zero_tol && abs(d_val) >= d_thr_eff
+                                current_wins(k) = 1;
+                            end
+                        end
                     end
                 end
             end
