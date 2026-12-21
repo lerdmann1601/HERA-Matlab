@@ -83,7 +83,7 @@ function lang = get_language()
 %% 4. Validate File Existence and Load JSON
     % Checks if the default language file exists. If not, it throws a fatal error.
     if ~exist(file_path, 'file')
-        error('Default language file could not be found: "%s". Application cannot continue.', file_path);
+        error('HERA:Language:DefaultFileNotFound', 'Default language file could not be found: "%s". Application cannot continue.', file_path);
     end
     
     % Reads the JSON file content and parses it into a MATLAB struct.
@@ -92,6 +92,6 @@ function lang = get_language()
         json_text = fileread(file_path);
         lang = jsondecode(json_text);
     catch ME
-        error('Failed to load or parse language file "%s": %s', file_path, ME.message);
+        error('HERA:Language:ParseFailed', 'Failed to load or parse language file "%s": %s', file_path, ME.message);
     end
 end

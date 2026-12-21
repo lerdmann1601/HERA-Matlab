@@ -19,7 +19,7 @@ pooled_filename = fullfile(out_dir, sprintf('Pooled_Results_%s.csv', ts_str));
 pooled_fid = fopen(pooled_filename, 'w', 'n', 'UTF-8');
 
 if pooled_fid == -1
-    warning('Could not create/open Pooled Results CSV: %s', pooled_filename);
+    warning('HERA:Convergence:FileOpenFailed', 'Could not create/open Pooled Results CSV: %s', pooled_filename);
     return;
 end
 

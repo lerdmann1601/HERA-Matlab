@@ -376,7 +376,7 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
         % If the sorting loop does not converge (cycle), revert to the stable ranking 
         % from the previous stage to ensure determinism.
         if ~quiet_mode
-            warning(lang.warnings.cycle_detected_m2);
+            warning('HERA:CalculateRanking:CycleM2', '%s', lang.warnings.cycle_detected_m2);
         end
         final_order = backup_order_m2;
         if collect_details
@@ -514,7 +514,7 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
         % If the sorting loop does not converge (cycle), revert to the stable ranking 
         % from the previous stage to ensure determinism.
         if ~quiet_mode
-            warning(lang.warnings.cycle_detected_m3);
+            warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
         end
         final_order = backup_order_3b;
         if collect_details

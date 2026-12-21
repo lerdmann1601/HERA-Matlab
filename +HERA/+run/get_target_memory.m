@@ -59,10 +59,10 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
                 if ~isempty(tokens)
                     ram_bytes = str2double(tokens{1});
                 else
-                    error('Could not parse sysctl output.');
+                    error('HERA:System:RamDetectionFailed', 'Could not parse sysctl output.');
                 end
             else
-                error('sysctl command failed.');
+                error('HERA:System:RamDetectionFailed', 'sysctl command failed.');
             end
             
         elseif isunix
@@ -75,10 +75,10 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
                     kb_val = str2double(tokens{1});
                     ram_bytes = kb_val * 1024;
                 else
-                    error('Could not parse /proc/meminfo.');
+                    error('HERA:System:RamDetectionFailed', 'Could not parse /proc/meminfo.');
                 end
             else
-                error('Could not read /proc/meminfo.');
+                error('HERA:System:RamDetectionFailed', 'Could not read /proc/meminfo.');
             end
 
             % Container/HPC awareness: Cap host RAM by Linux cgroup v2 or v1 memory limit if active
@@ -87,7 +87,7 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
                 ram_bytes = min(ram_bytes, cgroup_bytes);
             end
         else
-            error('Unknown operating system.');
+            error('HERA:System:RamDetectionFailed', 'Unknown operating system.');
         end
         
         % Convert to GB for the formula

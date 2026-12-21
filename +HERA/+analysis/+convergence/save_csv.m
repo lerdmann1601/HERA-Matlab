@@ -22,7 +22,7 @@ function save_csv(command, varargin)
         case 'results'
             save_results_csv(varargin{:});
         otherwise
-            error('Unknown save_csv command: %s', command);
+            error('HERA:Convergence:UnknownSaveCommand', 'Unknown save_csv command: %s', command);
     end
 end
 
@@ -103,7 +103,7 @@ function save_config_csv(modes, scenarios, params, out_dir, ts_str)
                 writetable(cell2table(p_T), p_filename, 'Delimiter', ',', 'WriteMode', 'Append', 'WriteVariableNames', false, 'QuoteStrings', true);
             end
         catch ME_cfg
-            warning('Could not write configuration CSVs: %s', ME_cfg.message);
+            warning('HERA:Convergence:ConfigCsvFailed', 'Could not write configuration CSVs: %s', ME_cfg.message);
         end
     end
 end
@@ -141,7 +141,7 @@ function save_results_csv(results, modes, out_dir, ts_str)
         end
         fclose(global_fid);
     else
-        warning('Could not create/open Global Summary CSV: %s', global_filename);
+        warning('HERA:Convergence:FileOpenFailed', 'Could not create/open Global Summary CSV: %s', global_filename);
     end
 
     % Check across ALL scenarios (including 100%-failure methods where err is NaN but fail is true)
@@ -173,7 +173,7 @@ function save_results_csv(results, modes, out_dir, ts_str)
             
             fileID = fopen(filename, 'w', 'n', 'UTF-8');
             if fileID == -1
-                warning('Could not open file for writing: %s', filename);
+                warning('HERA:Convergence:FileOpenFailed', 'Could not open file for writing: %s', filename);
                 continue;
             end
 

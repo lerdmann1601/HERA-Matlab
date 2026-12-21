@@ -129,7 +129,7 @@ classdef Utils
                     % Provide debug info in deployed mode to help diagnose path issues.
                     fprintf('DEBUG: searched %s\n', strjoin(possible_paths, ', '));
                 end
-                error('Language file for code "%s" not found.', language_code);
+                error('HERA:Language:FileNotFound', 'Language file for code "%s" not found.', language_code);
             end
             
             % Read and decode the JSON content.

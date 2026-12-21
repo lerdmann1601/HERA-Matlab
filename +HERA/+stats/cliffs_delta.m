@@ -81,7 +81,7 @@ function d = cliffs_delta(x, y, mat_limit)
         end
         
         if cx ~= cy
-            error('Dimension mismatch: x and y must have same number of columns for vectorized mode.');
+            error('HERA:Stats:DimensionMismatch', 'Dimension mismatch: x and y must have same number of columns for vectorized mode.');
         end
         
         nx = rx; % Rows in x

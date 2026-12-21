@@ -45,7 +45,7 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
     x = x(:); 
     y = y(:);
     if numel(y) ~= numel(x)
-        error('Input vectors must have the same length.');
+        error('HERA:Stats:LengthMismatch', 'Input vectors must have the same length.');
     end
     
     % Apply pairwise exclusion once up front so NaN rows never inject
@@ -63,7 +63,7 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
         elseif strcmpi(metric_type, 'rel')
             is_delta = false;
         else
-            error('Unknown metric type. Use ''delta'' or ''rel''.');
+            error('HERA:Stats:UnknownMetricType', 'Unknown metric type. Use ''delta'' or ''rel''.');
         end
     elseif islogical(metric_type) || isnumeric(metric_type)
          is_delta = logical(metric_type);
