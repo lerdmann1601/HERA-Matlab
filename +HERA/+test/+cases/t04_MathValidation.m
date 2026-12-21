@@ -58,6 +58,7 @@ function passed = t04_MathValidation(default_config, ~, ~, styles, lang)
     
     try
         % Step 1: Calculate Thresholds (Percentile & SEM)
+        % Suppress console output during testing via TestHelper.runQuiet.
         [d_thr, r_thr, r_thr_b, min_r_thr, d_v, r_v, p_idx] = TestHelper.runQuiet(@() ...
             HERA.calculate_thresholds({d1, d2}, 20, config_math, temp_dir, 50, myStream, styles, lang));
         

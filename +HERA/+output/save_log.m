@@ -141,7 +141,8 @@ function save_log(results, thresholds, config, shared_info)
                 sort_key = 3;
             end
             
-            % Assemble and store the log entry directly into preallocated log_data (The 'Swap' column is unused for Metric 1).
+            % Assemble and store the log entry directly into preallocated log_data.
+            % Includes optional power value (if computed), blank 'Swap' column (unused for M1), reason, and sort key.
             if power_analysis_done
                 power_str = sprintf('%.1f', results.power_results.power_matrices{1}(k) * 100);
                 log_data(log_idx, :) = {name_i, name_j, metric_names{1}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(1), rel_obs, ci_r_str, rel_thresh(1), sprintf('%d', is_sig), power_str, ' ', reason, sort_key};
@@ -192,7 +193,7 @@ function save_log(results, thresholds, config, shared_info)
                     reason = sprintf(lang.output.log.reason_m2_no_win, metric_names{2}); sort_key = 3; % Not significant, no action taken.
                 end
                 
-                % Assemble and store the log entry directly into preallocated log_data.
+                % Assemble and store the log entry (including optional power value, swap flag, reason, and sort key).
                 if power_analysis_done
                     power_str = sprintf('%.1f', results.power_results.power_matrices{2}(k) * 100);
                     log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), sprintf('%d', is_sig), power_str, swap_flag, reason, sort_key};
@@ -365,7 +366,7 @@ function save_log(results, thresholds, config, shared_info)
                     ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 3), ci_d_all(pair_row_idx, 2, 3));
                     ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 3), ci_r_all(pair_row_idx, 2, 3));
                     
-                    % Assemble and store the log entry directly into preallocated log_data.
+                    % Assemble and store the log entry (including optional power value, swap flag, reason, and sort key).
                     if power_analysis_done
                         power_str = sprintf('%.1f', results.power_results.power_matrices{3}(k) * 100);
                         log_data(log_idx, :) = {name_i, name_j, metric_names{3}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(3), rel_obs, ci_r_str, rel_thresh(3), signif_str, power_str, swap_flag, reason, sort_key};

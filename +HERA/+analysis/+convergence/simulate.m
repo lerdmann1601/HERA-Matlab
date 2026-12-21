@@ -39,7 +39,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
 %   temp_dir         - Directory for temporary file artifacts.
 %   styles, lang     - HERA design/language structs.
 %   hWait            - Handle to the waitbar for progress updates.
-%   out_dir          - Base output directory (for potential reports).
+%   ~                - (Unused, kept for backward compatibility; previously out_dir).
 %   ts_str           - Timestamp string for file naming.
 %   final_out_dir    - Directory for final PDFs.
 %   colors           - Color matrix for plots.

@@ -151,6 +151,7 @@ classdef StatsTests < matlab.unittest.TestCase
              % 4. Assert Equivalence
              % Results must be IDENTICAL because the Random Stream 's' is controlled 
              % and the logic should be mathematically equivalent.
+             % Suppress console output during testing via TestHelper.runQuiet.
              [~, ci_d_par, ~, z0_d_par, a_d_par] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
                  all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
                  cfg_par, metric_names, graphics_dir, csv_dir, manual_B, s, testCase.styles, testCase.lang, base_name));

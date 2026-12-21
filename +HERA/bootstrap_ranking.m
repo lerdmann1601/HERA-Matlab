@@ -53,7 +53,7 @@ function [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_r
 %   s               - The random number generator stream to ensure reproducibility.
 %   styles          - Struct containing settings for graphical design (colors, fonts, etc.).
 %   lang            - Language pack struct loaded from a JSON file for all text outputs.
-%   base_name       - Base name for output files (e.g., from the log timestamp).
+%   ~               - (Unused, kept for backward compatibility; previously base_name).
 %
 % Outputs:
 %   final_bootstrap_ranks - A matrix of size [num_datasets, selected_B_final] containing the rank distribution from the final analysis.
@@ -164,9 +164,13 @@ else
     converged = false;
     elbow_idx_rank = [];
 
-    % Precompute constant loop invariants once before the B-search loop
+    % --- Parallel Worker Limit ---
+    % Allows external control of worker count for nested parallelism scenarios.
+    % When config.num_workers is set, limits the parfor to that many workers.
     parfor_limit = HERA.run.get_parfor_limit(config);
     n_trials_int = double(int32(round(cfg_rank.n_trials)));
+
+    % Check NaN status once before the parallel loop (checking original data once is enough)
     has_nans_all = false;
     for col = 1:num_datasets_b
         for mid = 1:num_metrics
@@ -516,6 +520,7 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
     Br_b, num_batches_par, BATCH_SIZE_PAR, has_nans_all, delta_mat_limit, ...
     ci_lower_bound, ci_upper_bound, s, t_b)
 % RUN_RANK_STABILITY_TRIAL - Executes one cluster-bootstrap stability trial for a candidate B.
+    % Each parallel worker gets its own reproducible substream of the random number generator.
     s_worker = s;
     s_worker.Substream = t_b;
     rank_tmp_b = zeros(num_datasets_b, Br_b);
@@ -526,11 +531,16 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
         end_idx_loc = min(b_loc * BATCH_SIZE_PAR, Br_b);
         current_n_loc = end_idx_loc - start_idx_loc + 1;
 
+        % Inner loop: Vectorized Bootstrap + Ranking (Chunked)
+        % Generate all bootstrap samples at once [N x B]
         boot_indices_block = randi(s_worker, n_subj_b, [n_subj_b, current_n_loc], 'int32');
+
+        % Pre-allocate 3D arrays for effect sizes [Pairs x Metrics x B]
         d_vals_3d = zeros(num_pairs, num_metrics, current_n_loc);
         rel_vals_3d = zeros(num_pairs, num_metrics, current_n_loc);
 
         if ~has_nans_all
+            % Fast path: Vectorized calculation
             for p_idx = 1:num_pairs
                 i = pair_idx_all(p_idx, 1);
                 j = pair_idx_all(p_idx, 2);
@@ -545,6 +555,7 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
                 end
             end
         else
+            % Robust path: Loop-based calculation for NaNs
             for k = 1:current_n_loc
                 current_indices = boot_indices_block(:, k);
                 for p_idx = 1:num_pairs
@@ -568,6 +579,7 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
             end
         end
 
+        % Calculate Ranking for each B
         for bb_b = 1:current_n_loc
             es_struct = struct('d_vals_all', d_vals_3d(:, :, bb_b), ...
                 'rel_vals_all', rel_vals_3d(:, :, bb_b));
@@ -575,11 +587,13 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
             [~, bootstrap_rank] = HERA.calculate_ranking(...
                 trial_all_data, es_struct, thresholds, config, dataset_names, pair_idx_all, lang, boot_indices_block(:, bb_b), ~has_nans_all);
 
+            % Flatten index for result storage
             global_b_idx = start_idx_loc + bb_b - 1;
             rank_tmp_b(:, global_b_idx) = bootstrap_rank;
         end
     end
 
+    % After Br_b iterations, calculate the width of the confidence interval of the ranks for this one trial.
     ci_bounds_b = quantile(rank_tmp_b, [ci_lower_bound, ci_upper_bound], 2);
     ci_width_row = (ci_bounds_b(:, 2) - ci_bounds_b(:, 1))';
 end

@@ -16,7 +16,7 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
 %   all_data       - Cell array of data matrices.
 %   num_probanden  - Number of subjects.
 %   dataset_names  - Cell array of dataset names.
-%   pair_idx_all   - Matrix of pair indices.
+%   ~              - (Unused, kept for backward compatibility; pair_idx_all is computed by calculate_thresholds).
 %   userInput      - User input structure (for ranking_mode, sensitivity flags).
 %   setupData      - Environment setup structure (config, paths, lang, rng).
 %   styles         - Plotting styles structure.

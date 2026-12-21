@@ -56,7 +56,7 @@ function [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stabil
 %   s             - Random number stream for reproducibility.
 %   styles        - Struct with plot styling information.
 %   lang          - Language pack struct.
-%   base_name     - Base name for output files (e.g., from the log timestamp).
+%   ~             - (Unused, kept for backward compatibility; previously base_name).
 %
 % Outputs:
 %   B_ci               - Optimally determined number of bootstrap samples.
