@@ -1,4 +1,4 @@
-function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, temp_dir, styles, lang, hWait, out_dir, ts_str, final_out_dir, colors, modes, limits, N)
+function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, temp_dir, styles, lang, hWait, ~, ts_str, final_out_dir, colors, modes, limits, N)
 % SIMULATE - Executes the parallel simulation core for the convergence robustness study.
 %
 % Syntax:
@@ -233,15 +233,14 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
             fprintf('Done (%.2fs).\n', toc(t_batch));
             
             % 2. Parallel Processing (Worker Balancing)
-            futures = [];
-            
             % Determine strategy for test execution:
             % For small batches, serial-outer execution allows the compute-heavy inner functions 
             % (BCa, Ranking) to utilize the full parallel pool instead of being siloed on a single worker.
             if use_parallel_tests
                 % Strategy A: Coarse-Grained (High Saturation)
                 % Submit all test combinations to the shared pool using Method-Major scheduling.
-                futures = parallel.FevalFuture.empty(0, 0);
+                futures_cell = cell(1, total_batch_tests);
+                f_idx = 0;
                 
                 % Submit All Tasks (Longest Processing Time First)
                 % To minimize worker idle time at the end of a batch, we schedule the most computationally expensive tasks first. 
@@ -255,8 +254,9 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             % Minimize IPC overhead: Strip unused variables prior to parfeval
                             task_sd = rmfield(sim_data_batch{i}, {'ref_thr_struct', 'ds_names', 'base_rank', 'ref_thr_d', 'ref_rnk_mean'});
                             pp = map_params(params.bca{m});
-                            futures(end+1) = parfeval(@run_single_test, 6, ...
-                                s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, N);
+                            f_idx = f_idx + 1;
+                            futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
+                                s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                         end
                     end
                 end
@@ -269,8 +269,9 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             % Minimize IPC overhead: Strip large matrices not needed for ranking
                             task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'ref_thr_d', 'ref_bca_width'});
                             pp = map_params(params.rnk{m});
-                            futures(end+1) = parfeval(@run_single_test, 6, ...
-                                s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, N);
+                            f_idx = f_idx + 1;
+                            futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
+                                s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                         end
                     end
                 end
@@ -283,11 +284,19 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             % Minimize IPC overhead: Retain core data only for thresholds
                             task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'p_idx', 'ds_names', 'base_rank', 'ref_thr_struct', 'ref_bca_width', 'ref_rnk_mean'});
                             pp = map_params(params.thr{m});
-                            futures(end+1) = parfeval(@run_single_test, 6, ...
-                                s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, N); 
+                            f_idx = f_idx + 1;
+                            futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
+                                s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang); 
                         end
                     end
                 end
+                
+                if f_idx > 0
+                    futures = [futures_cell{1:f_idx}];
+                else
+                    futures = parallel.FevalFuture.empty(0, 0);
+                end
+                clear futures_cell;
                 
                 % Collect Results (Asynchronous / Load Balanced)
                 tests_in_batch = numel(futures);
@@ -320,7 +329,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             % Minimize IPC overhead: Strip unused variables prior to parfeval
                             task_sd = rmfield(sim_data_batch{i}, {'ref_thr_struct', 'ds_names', 'base_rank', 'ref_thr_d', 'ref_rnk_mean'});
                             pp = map_params(params.bca{m});
-                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, N);
+                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                             scenario_res = assign_result(scenario_res, sc_idx, 2, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
                             tests_done_batch = tests_done_batch + 1;
                             global_tests_completed = global_tests_completed + 1;
@@ -337,7 +346,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             % Minimize IPC overhead: Strip large matrices not needed for ranking
                             task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'ref_thr_d', 'ref_bca_width'});
                             pp = map_params(params.rnk{m});
-                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, N);
+                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                             scenario_res = assign_result(scenario_res, sc_idx, 3, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
                             tests_done_batch = tests_done_batch + 1;
                             global_tests_completed = global_tests_completed + 1;
@@ -354,7 +363,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             % Minimize IPC overhead: Retain core data only for thresholds
                             task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'p_idx', 'ds_names', 'base_rank', 'ref_thr_struct', 'ref_bca_width', 'ref_rnk_mean'});
                             pp = map_params(params.thr{m});
-                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, N);
+                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                             scenario_res = assign_result(scenario_res, sc_idx, 1, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
                             tests_done_batch = tests_done_batch + 1;
                             global_tests_completed = global_tests_completed + 1;
@@ -401,7 +410,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
 end
 
 %% Local Worker Function (Executed by parfeval)
-function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_test(s_idx, m_idx, method_id, sd, param, sample_size, cfg, tmp, styles, lang, num_candidates)
+function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_test(s_idx, m_idx, method_id, sd, param, sample_size, cfg, tmp, styles, lang)
     % Runs a single convergence test and returns ID + Results
     % method_id: 1=Thr, 2=BCa, 3=Rnk
     

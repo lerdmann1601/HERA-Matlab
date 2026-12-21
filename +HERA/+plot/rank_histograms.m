@@ -87,9 +87,11 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
             % Thin integer ticks cleanly only when a single subplot spans > 12 unique ranks.
             if numel(unique_ranks) > 12
                 tick_step = max(1, ceil((max_r - min_r) / 8));
-                x_ticks_plot = min_r:tick_step:max_r;
-                if x_ticks_plot(end) ~= max_r
-                    x_ticks_plot(end+1) = max_r;
+                base_ticks = min_r:tick_step:max_r;
+                if base_ticks(end) ~= max_r
+                    x_ticks_plot = [base_ticks, max_r];
+                else
+                    x_ticks_plot = base_ticks;
                 end
             else
                 x_ticks_plot = unique_ranks;

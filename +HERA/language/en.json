@@ -162,7 +162,8 @@
         "invalid_data_abort": "Data loading or validation failed. See log output for details.",
         "invalid_config_missing_field": "Configuration file \"%s\" does not contain a \"userInput\" field.",
         "invalid_sims_value": "Invalid 'sims' value: %s (expected positive integer).",
-        "invalid_sims_type": "Invalid 'sims' value (expected positive integer)."
+        "invalid_sims_type": "Invalid 'sims' value (expected positive integer).",
+        "user_exit": "User aborted the configuration."
     },
     "warnings": {
         "incomplete_config": "WARNING: Paths and metrics are missing in the loaded file.\nThese must now be set interactively.",

@@ -1,4 +1,4 @@
-function analysis_results = execute_analysis(all_data, num_probanden, dataset_names, pair_idx_all, userInput, setupData, styles)
+function analysis_results = execute_analysis(all_data, num_probanden, dataset_names, ~, userInput, setupData, styles)
 % EXECUTE_ANALYSIS - Perform statistical analysis and ranking.
 %
 % Syntax:

@@ -31,9 +31,6 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
 %
 % Author: Lukas von Erdmannsdorff
 
-    h_fig_global = gobjects(0);
-    h_fig_detailed = gobjects(0);
-
     if nargin < 10
         elbow_indices = [];
     end
@@ -158,9 +155,6 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
         for m_idx = 1:num_metrics
             ax = nexttile;
             
-            handles_leg = [];
-            names_leg = {};
-            
             % Extract Curve Data
             % stability_matrix dims: [2, num_metrics, steps]
             cur_curve = squeeze(stability_matrix(es_type, m_idx, :));
@@ -182,8 +176,8 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
                 'Color', styles.colors.blue_marker, 'MarkerFaceColor', styles.colors.blue_marker, ...
                 'DisplayName', lang.plots.legend.unsmoothed);
             
-            handles_leg(end+1) = p1;
-            names_leg{end+1} = lang.plots.legend.unsmoothed;
+            handles_leg = p1;
+            names_leg = {lang.plots.legend.unsmoothed};
             
             % Styling
             grid(ax, 'on'); box(ax, 'on'); hold(ax, 'on');
@@ -224,8 +218,8 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
                         % Vertical Guide Line
                         xline(ax, x_local, '--', 'Color', color_local_elbow, 'LineWidth', 1.0, 'HandleVisibility', 'off');
                         
-                        handles_leg(end+1) = p_elbow;
-                        names_leg{end+1} = lang.plots.legend.local_elbow;
+                        handles_leg = [p1, p_elbow];
+                        names_leg = {lang.plots.legend.unsmoothed, lang.plots.legend.local_elbow};
                     end
                 end
             end

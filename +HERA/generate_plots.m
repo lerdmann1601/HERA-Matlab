@@ -47,11 +47,6 @@ end
 %% 1. Initialization and Style Definition
 % Unpack the passed structures into local variables for easier access.
 metric_names = shared_info.metric_names;
-dataset_names = shared_info.dataset_names;
-num_datasets = shared_info.num_datasets;
-pair_idx_all = shared_info.pair_idx_all;
-d_thresh = thresholds.d_thresh;
-rel_thresh = thresholds.rel_thresh;
 output_dir = shared_info.output_dir;
 graphics_dir = shared_info.graphics_dir;
 pdf_dir      = shared_info.pdf_dir;
@@ -73,10 +68,8 @@ if ~exist(subfolder_ranking, 'dir')
     mkdir(subfolder_ranking);
 end
 
-% Initialize arrays to collect all figure handles for PDF export.
-final_report_handles = gobjects(0);
+% Initialize array to collect ranking figure handles for PDF export.
 ranking_report_handles = gobjects(0);
-convergence_report_handles = gobjects(0);
 
 % Log the start of the plot creation process.
 fprintf(['\n' lang.plots.log_messages.start_creation '\n'], upper(plot_theme));

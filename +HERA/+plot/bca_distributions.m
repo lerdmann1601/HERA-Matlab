@@ -273,7 +273,7 @@ function plot_distribution(ax, data, face_color, styles, bounds)
             final_xlim_max = bin_edges(end);
         end
 
-        h_hist = histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
+        histogram(ax, data_clean, 'BinEdges', bin_edges, 'Normalization', 'probability', ...
             'FaceColor', face_color, 'EdgeColor', styles.colors.bar_edge);
         
         xlim(ax, [final_xlim_min, final_xlim_max]);

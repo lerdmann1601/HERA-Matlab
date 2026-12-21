@@ -25,7 +25,6 @@ function [userInput, config, configLoadedFromFile, main_choice] = MainConfig(def
     import HERA.start.Utils
 
     userInput = defaults;
-    config = defaults;
     configLoadedFromFile = false;
 
     % Display a summary of the standard (default) settings to the user.

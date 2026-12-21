@@ -48,10 +48,7 @@ sorted_names = dataset_names(sort_idx);
 
 % Prepare all table content as strings to calculate column widths dynamically.
 num_table_cols = 2 + num_metrics;
-col_headers = {lang.plots.table.rank, lang.plots.table.dataset};
-for i = 1:num_metrics
-    col_headers{end+1} = metric_names{i};
-end
+col_headers = [{lang.plots.table.rank, lang.plots.table.dataset}, reshape(metric_names, 1, [])];
 table_content = cell(num_datasets, num_table_cols);
 
 for i = 1:num_datasets

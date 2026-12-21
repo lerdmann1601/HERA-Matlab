@@ -160,18 +160,14 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
         for actual_metric_idx = 1:num_metrics_actual
             ax = nexttile;
             
-            % Prepare plot handles and names for the dynamic legend 
-            handles_to_legend = [];
-            names_to_legend = {};
-            
             current_stability_curve_plotted = squeeze(stability_matrix(es_type, actual_metric_idx, :));
             
             % Plot the raw stability curve.
             p1 = plot(ax, B_vector, current_stability_curve_plotted * 100, '-o', 'LineWidth', 1.5, 'MarkerSize', 5, ...
                 'Color', styles.colors.blue_marker, 'MarkerFaceColor', styles.colors.blue_marker, ...
                 'DisplayName', lang.plots.legend.unsmoothed);
-            handles_to_legend(end+1) = p1;
-            names_to_legend{end+1} = lang.plots.legend.unsmoothed;
+            handles_to_legend = p1;
+            names_to_legend = {lang.plots.legend.unsmoothed};
                 
             grid(ax, 'on'); 
             box(ax, 'on'); 
@@ -215,9 +211,9 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
                     % Add vertical line for the elbow 
                     xline(ax, x_local, '--', 'Color', color_local_elbow, 'LineWidth', 1.0, 'HandleVisibility', 'off');
 
-                    % Add the handle to our dynamic legend
-                    handles_to_legend(end+1) = p_elbow;
-                    names_to_legend{end+1} = lang.plots.legend.local_elbow; 
+                    % Update the dynamic legend
+                    handles_to_legend = [p1, p_elbow];
+                    names_to_legend = {lang.plots.legend.unsmoothed, lang.plots.legend.local_elbow}; 
                 end
             end
 

@@ -43,7 +43,6 @@ end
 
 %% 1. Initialization and Data Extraction
 % Unpack the passed structures into local variables for easier access.
-lang = shared_info.lang;
 metric_names = shared_info.metric_names;
 
 % Note: We no longer need to fully unpack everything here as most logic is moved to sub-functions.

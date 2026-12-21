@@ -34,7 +34,7 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
     
         % Get the alpha level for each metric in the hierarchy.
         num_metrics = numel(userInput.metric_names);
-        alphas = [];
+        alphas = zeros(1, num_metrics);
         for i = 1:num_metrics
             alpha_prompt = sprintf(lang.prompts.alpha_level, i, userInput.metric_names{i});
             alphas(i) = UserInterface.get_numeric_input(alpha_prompt, defaults.alphas(1), false, lang);
@@ -93,7 +93,7 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
             test_filename = fullfile(output_dir, 'permission_test.tmp');
             try
                 fid = fopen(test_filename, 'w');
-                if fid == -1, error(lang.errors.no_write_permission); end % Check if file could be opened.
+                if fid == -1, error('HERA:Start:NoWritePermission', '%s', lang.errors.no_write_permission); end % Check if file could be opened.
                 fclose(fid);
                 delete(test_filename); % Clean up the temporary file.
                 fprintf([lang.prompts.output_folder_success '\n'], output_dir);

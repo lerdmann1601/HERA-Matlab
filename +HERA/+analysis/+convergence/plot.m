@@ -23,11 +23,11 @@ function plot(command, varargin)
         case 'scientific_reports'
             generate_scientific_reports(varargin{:});
         otherwise
-            error('Unknown plot command: %s', command);
+            error('HERA:Convergence:UnknownPlotCommand', 'Unknown plot command: %s', command);
     end
 end
 
-function generate_scientific_reports(res_struct, modes, styles, refs, limits, params, out_dir, base_name, ts_str_in, colors_in)
+function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_dir, base_name, ts_str_in, colors_in)
     % Orchestrates the generation of all scientific report plots.
     if nargin >= 10 && ~isempty(colors_in)
         colors = colors_in;
@@ -220,9 +220,13 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         h_sc = gobjects(1,num_modes);
         % Small horizontal offset to prevent overlapping points from hiding each other
         % Y-values stay unchanged to accurately represent the actual error
-        if num_modes == 1, jitter_offset = 0;
-        elseif num_modes == 2, jitter_offset = [-0.15, 0.15];
-        else, jitter_offset = [-0.15, 0, 0.15]; end % Relaxed left, Default center, Strict right
+        if num_modes == 1
+            jitter_offset = 0;
+        elseif num_modes == 2
+            jitter_offset = [-0.15, 0.15];
+        else
+            jitter_offset = [-0.15, 0, 0.15]; % Relaxed left, Default center, Strict right
+        end
         
         for m = 1:num_modes
             x_jittered = (1:n_points) + jitter_offset(m);
@@ -286,7 +290,7 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
                      exportgraphics(f, pdf_paths{k}, 'ContentType', 'vector', 'BackgroundColor', 'w');
                 end
             catch ME
-                 warning('Could not save to PDF %s: %s', pdf_paths{k}, ME.message);
+                 warning('HERA:Convergence:PdfExportFailed', 'Could not save to PDF %s: %s', pdf_paths{k}, ME.message);
             end
         end
         close(f);
@@ -421,7 +425,7 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
         y_curr = y_curr - 0.005;
     end
     if isfield(params, 'rnk')
-        y_curr = draw_param_section_clean('3. Ranking Stability', params.rnk, y_curr, x_start, col_lbl_w, col_w);
+        draw_param_section_clean('3. Ranking Stability', params.rnk, y_curr, x_start, col_lbl_w, col_w);
     end
     
     % Force MATLAB to compute the final layout before saving.
@@ -455,7 +459,6 @@ end
     pad_norm = 20 / fig_w;      
     
     % 1. Calculate MAX widths for each column
-    l_idx = length('0'); 
     l_name = length('Scenario');
     l_n    = length('n');
     l_dist = length('Distribution');
@@ -486,7 +489,7 @@ end
         % Squeeze if necessary
         factor = 0.94 / total_w;
         w_idx = w_idx * factor; w_name = w_name * factor; w_n = w_n * factor;
-        w_dist = w_dist * factor; w_sum = w_sum * factor;
+        w_dist = w_dist * factor;
         total_w = 0.94;
     end
     x_end = x_start + total_w;

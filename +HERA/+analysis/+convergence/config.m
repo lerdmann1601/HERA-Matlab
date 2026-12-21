@@ -74,7 +74,6 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
         end
         selected_modes = input_modes;
     end
-    modes = full_modes; % Initially all modes, filtered at the end
     
     selected_methods = {'thr', 'bca', 'rnk'};
     if isfield(customConfig, 'selected_methods') && (iscellstr(customConfig.selected_methods) || isstring(customConfig.selected_methods))

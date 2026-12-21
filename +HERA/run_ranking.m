@@ -127,8 +127,6 @@ function results = run_ranking(userInput)
     % Since run is a package under HERA, we can use HERA.run.<func>.
     import HERA.*
     
-    % Pre-initialize output so aborts never trigger MATLAB:unassignedOutputs
-    results = [];
     existing_figs = findall(groot, 'Type', 'figure');
     
     tic; % Start a timer to measure the total execution time.

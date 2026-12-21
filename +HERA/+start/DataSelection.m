@@ -39,7 +39,6 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
             
             if isValid
                 userInput.fileType = val;
-                file_mask = ['*' val];
                 break;
             else
                 fprintf('%s\n', error_msg);
@@ -105,7 +104,7 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
         default_order_examples = {lang.prompts.metric_order_example_1, lang.prompts.metric_order_example_2, lang.prompts.metric_order_example_3};
         default_order_str = default_order_examples{num_metrics};
         % Loop to get a valid hierarchical order for the metrics.
-        if numel(available_metrics) == 1 && num_metrics == 1
+        if isscalar(available_metrics) && num_metrics == 1
             order_choice = 1;
         else
             while true

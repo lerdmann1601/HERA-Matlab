@@ -124,8 +124,6 @@ classdef ConfigValidator
             error_msg = '';
             value = default_val;
             
-            if default_val, default_str = lang.general.yes_char; else, default_str = lang.general.no_char; end
-            
             % Use default if input is empty
             if isempty(user_input)
                 value = default_val;

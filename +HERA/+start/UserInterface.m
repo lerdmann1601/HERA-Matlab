@@ -251,8 +251,12 @@ classdef UserInterface
             % Throws a specific error 'HERA:UserExit' if detected.
             
             if any(strcmpi(user_input, {'exit', 'quit', 'q'}))
+                 msg = 'User aborted the configuration.';
+                 if nargin >= 2 && isstruct(lang) && isfield(lang, 'errors') && isfield(lang.errors, 'user_exit')
+                     msg = lang.errors.user_exit;
+                 end
                  % Use a custom error ID to catch it cleanly in the main script.
-                 error('HERA:UserExit', 'User aborted the configuration.');
+                 error('HERA:UserExit', '%s', msg);
             end
         end
 
