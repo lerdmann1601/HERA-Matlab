@@ -96,10 +96,10 @@ end
             valid_comparison = false(num_pairs, 1);
             
             for k = 1:num_pairs
-                idx1 = pair_idx_all(k, 1);
+                idx1 = pair_idx_all(k, 1); %#ok<PFBNS> Single-entry parfor: all pairs required for Holm-Bonferroni
                 idx2 = pair_idx_all(k, 2);
                 
-                boot_x_raw = data_metric(boot_indices, idx1);
+                boot_x_raw = data_metric(boot_indices, idx1); %#ok<PFBNS> Single-entry parfor: broadcast once per worker
                 boot_y_raw = data_metric(boot_indices, idx2);
                 
                 % Pairwise deletion

@@ -1,7 +1,7 @@
 function [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stability_data_ci, h_fig_bca_global, h_fig_bca_detailed, ...
     h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths] = ...
     calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_probanden, ...
-    config, metric_names, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
+    config, metric_names, graphics_dir, csv_dir, manual_B, s, styles, lang, ~)
 % CALCULATE_BCA_CI - Dynamically finds optimal B and calculates BCa CIs for effect sizes.
 %
 % Syntax:
@@ -87,7 +87,7 @@ arguments
     s
     styles (1,1) struct
     lang (1,1) struct
-    base_name (1,1) string
+    ~
 end
 
 % Extract system limits safely (pass [] if missing/default)
@@ -215,20 +215,22 @@ else
     parfor_limit_pre = HERA.run.get_parfor_limit(config);
     if num_probanden > MIN_N_FOR_PARFOR
         % --- Parallel Execution (High Scaling) ---
+        % Slice metric matrices directly by m_pre (zero-copy CoW on client) so each worker receives only its matrix.
+        pre_metric_data = [p_all_data, p_all_data];
         parfor (m_pre = 1:(num_metrics * 2), parfor_limit_pre)
             is_delta_pre = m_pre <= num_metrics;
-            actual_metric_pre = mod(m_pre-1, num_metrics) + 1;
+            metric_mat_pre = pre_metric_data{m_pre};
 
             % Check for NaNs once for this metric
-            has_nans_metric = any(isnan(p_all_data{actual_metric_pre}), 'all');
+            has_nans_metric = any(isnan(metric_mat_pre), 'all');
 
             col_a = zeros(num_pairs, 1);
 
             for k_pre = 1:num_pairs
-                idx1 = p_pair_idx_all(k_pre, 1);
+                idx1 = p_pair_idx_all(k_pre, 1); %#ok<PFBNS> Small pair index matrix needed by all tasks
                 idx2 = p_pair_idx_all(k_pre, 2);
-                data_x = p_all_data{actual_metric_pre}(:, idx1);
-                data_y = p_all_data{actual_metric_pre}(:, idx2);
+                data_x = metric_mat_pre(:, idx1);
+                data_y = metric_mat_pre(:, idx2);
 
                 % Pairwise NaN exclusion.
                 if has_nans_metric
@@ -405,8 +407,8 @@ else
                         boot_indices = randi(s_worker, n_boot, [n_boot, current_n_loc], 'int32');
 
                         % Direct indexing on pairwise-clean data (bit-identical fast path)
-                        boot_x = data_x_boot(boot_indices);
-                        boot_y = data_y_boot(boot_indices);
+                        boot_x = data_x_boot(boot_indices); %#ok<PFBNS> Full 1D vector required for bootstrap resampling
+                        boot_y = data_y_boot(boot_indices); %#ok<PFBNS> Full 1D vector required for bootstrap resampling
 
                         if is_delta
                             batch_res = HERA.stats.cliffs_delta(boot_x, boot_y, delta_mat_limit);
@@ -689,9 +691,10 @@ for metric_idx = 1:num_metrics
     elseif num_probanden > MIN_N_FOR_PARFOR
         % --- Parallel Execution (High Scaling, Manual B Mode) ---
         parfor (k = 1:num_pairs, parfor_limit_final)
-            i = sliced_pair_idx(k, 1);
-            j = sliced_pair_idx(k, 2);
-            data_x_orig = sliced_all_data(:, i);
+            pair_k = sliced_pair_idx(k, :);
+            i = pair_k(1);
+            j = pair_k(2);
+            data_x_orig = sliced_all_data(:, i); %#ok<PFBNS> Single-entry parfor: arbitrary columns accessed per pair
             data_y_orig = sliced_all_data(:, j);
 
             % Pairwise NaN exclusion.
@@ -794,15 +797,15 @@ for metric_idx = 1:num_metrics
         batch_r = cell(num_pairs, 1);
 
         for k = 1:num_pairs
-            if pair_n_valid(k) < 2
+            if pair_n_valid(k) < 2 %#ok<PFBNS> Single-entry batch parfor: each batch processes all pairs
                 batch_d{k} = NaN(1, batch_B);
                 batch_r{k} = NaN(1, batch_B);
                 continue;
             end
 
             n_valid = pair_n_valid(k);
-            data_x = pair_data_x{k};
-            data_y = pair_data_y{k};
+            data_x = pair_data_x{k}; %#ok<PFBNS> Single-entry batch parfor: each batch processes all pairs
+            data_y = pair_data_y{k}; %#ok<PFBNS> Single-entry batch parfor: each batch processes all pairs
 
             % Generate hardware-independent chunked bootstrap indices for pair k.
             pair_offset = metric_base_offset + (k - 1) * chunk_stride_ci;

@@ -215,8 +215,6 @@ else
     stability_matrix = NaN(2, num_metrics, numel(B_vector)); % Dimensions: [d/r, metric, B_value]
     final_i = 0;
     converged = false;
-    % Initialization for convergence check.
-    convergence_streak_counter_thr = 0;
     overall_stability_thr = NaN(1, numel(B_vector));
     
     % Main loop: Iterates over different numbers of bootstrap samples (B).
@@ -308,7 +306,7 @@ else
                      boot_indices = randi(s_worker, n_vals, [n_vals, current_n_loc], 'int32');
                      
                      % Calculate stats
-                     bootstat(start_idx_loc:end_idx_loc) = median(vals(boot_indices), 1);
+                     bootstat(start_idx_loc:end_idx_loc) = median(vals(boot_indices), 1); %#ok<PFBNS> Full 1D vector required for bootstrap resampling
                 end
                 
                 % Estimate threshold (Lower CI bound)
@@ -503,7 +501,7 @@ for metric_idx = 1:num_metrics
             indices = HERA.run.draw_chunked_indices(s, offset_d, n_data_d, start_idx, current_n, rng_chunk_size);
             
             % Compute bootstrap statistic.
-            results_cell_d{b} = median(d_vals_metric_abs(indices), 1);
+            results_cell_d{b} = median(d_vals_metric_abs(indices), 1); %#ok<PFBNS> Single-entry parfor: 1D vector needed for resampling
         end
         
         bootstat_d = [results_cell_d{:}];
@@ -543,7 +541,7 @@ for metric_idx = 1:num_metrics
             indices = HERA.run.draw_chunked_indices(s, offset_rel, n_data_rel, start_idx, current_n, rng_chunk_size);
             
             % Compute bootstrap statistic.
-            results_cell_rel{b} = median(rel_vals_metric(indices), 1);
+            results_cell_rel{b} = median(rel_vals_metric(indices), 1); %#ok<PFBNS> Single-entry parfor: 1D vector needed for resampling
         end
         
         bootstat_rel = [results_cell_rel{:}];
