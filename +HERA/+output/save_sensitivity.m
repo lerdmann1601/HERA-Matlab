@@ -47,7 +47,8 @@ function save_sensitivity(results, shared_info, metric_names)
         header_parts_list = {lang.output.sensitivity.borda_rank, ...
                              lang.output.sensitivity.borda_score, ...
                              lang.csv.headers.dataset};
-        col_widths = [width_borda, width_score, width_dataset];
+        col_widths = zeros(1, 3 + num_perms);
+        col_widths(1:3) = [width_borda, width_score, width_dataset];
         
         % Columns 4 to end: Permutations
         perm_header_parts = cell(1, num_perms);
@@ -61,7 +62,7 @@ function save_sensitivity(results, shared_info, metric_names)
             perm_header_parts{p} = col_name_full;
             % Width is determined by the length of the permutation title or dataset rank digits
             width_perm = max(strlength(col_name_full), strlength(sprintf('%d', num_datasets))) + 2;
-            col_widths(end+1) = width_perm;
+            col_widths(3 + p) = width_perm;
         end
         header_parts_list = [header_parts_list, perm_header_parts];
     
@@ -124,15 +125,8 @@ function save_sensitivity(results, shared_info, metric_names)
                 T.(var_name) = perm_cols(:, p);
             end
             
-            % Attempt to open CSV file for header output
-            fid_sens = fopen(csv_filename_sensitivity, 'w', 'n', 'UTF-8');
-            if fid_sens == -1
-                error(lang.errors.file_open_error, csv_filename_sensitivity); 
-            end
-            % Write explicit header
-            fprintf(fid_sens, '%s\n', strjoin(header_list_csv, ','));
-            fclose(fid_sens);
-            fid_sens = -1;
+            % Write explicit UTF-8 header (closes file handle before writetable appends)
+            writelines(string(strjoin(header_list_csv, ',')), csv_filename_sensitivity);
             
             % Write accelerated data using writetable append
             writetable(T, csv_filename_sensitivity, 'Delimiter', ',', 'WriteMode', 'Append', 'WriteVariableNames', false, 'QuoteStrings', true);
@@ -140,10 +134,6 @@ function save_sensitivity(results, shared_info, metric_names)
             fprintf(['\n' lang.output.files.sensitivity_results_saved '\n'], csv_filename_sensitivity);
     
         catch ME
-            % Safety cleanup: Ensure file is closed if an error occurs
-            if exist('fid_sens', 'var') && fid_sens ~= -1
-                fclose(fid_sens); 
-            end
             fprintf([lang.errors.file_save_error '\n'], ME.message);
         end
     end

@@ -71,12 +71,12 @@ end
             is_valid_cell = iscell(all_data) && ~isempty(all_data) && ...
                 all(cellfun(@(m) isnumeric(m) && isreal(m) && ismatrix(m) && size(m, 1) >= 2 && size(m, 2) >= 2 && ~any(isinf(m), 'all'), all_data));
             if ~is_valid_cell
-                error(lang.load_data.error_custom_data_format);
+                error('HERA:LoadData:InvalidCustomData', '%s', lang.load_data.error_custom_data_format);
             end
             
             % Validate metric count matches config
             if numel(all_data) ~= numel(userInput.metric_names)
-                error(lang.load_data.error_metric_mismatch, ...
+                error('HERA:LoadData:MetricMismatch', lang.load_data.error_metric_mismatch, ...
                       numel(all_data), numel(userInput.metric_names));
             end
             
@@ -87,7 +87,7 @@ end
             if isfield(userInput, 'dataset_names') && ~isempty(userInput.dataset_names)
                 dataset_names = userInput.dataset_names;
                 if numel(dataset_names) ~= num_datasets
-                    error(lang.load_data.error_dataset_names_length);
+                    error('HERA:LoadData:DatasetNamesLength', '%s', lang.load_data.error_dataset_names_length);
                 end
             else
                 % Generate generic names (D1, D2...)
@@ -99,7 +99,7 @@ end
             for m = 2:numel(all_data)
                 [r, c] = size(all_data{m});
                 if r ~= num_probanden || c ~= num_datasets
-                    error(lang.load_data.error_inconsistent_dimensions, ...
+                    error('HERA:LoadData:InconsistentDimensions', lang.load_data.error_inconsistent_dimensions, ...
                           m, num_probanden, num_datasets);
                 end
             end
@@ -126,9 +126,11 @@ end
             first_dataset_names = {};
             first_num_probanden = 0;
             first_subject_ids = string.empty(0, 1);
+            num_metric_files = numel(userInput.metric_names);
+            loaded_data = cell(1, num_metric_files);
     
             % Loop through each specified metric file
-            for i = 1:numel(userInput.metric_names)
+            for i = 1:num_metric_files
                 metric_name = char(userInput.metric_names{i});
                 % Construct the full path to the current metric file
                 filepath = fullfile(char(userInput.folderPath), [metric_name, file_extension]);
@@ -151,10 +153,10 @@ end
                 % Extract the raw data matrix
                 raw_data = T{:, 2:end};
                 if size(raw_data, 2) < 2
-                    error(lang.load_data.error_min_datasets, [metric_name, file_extension]);
+                    error('HERA:LoadData:MinDatasets', lang.load_data.error_min_datasets, [metric_name, file_extension]);
                 end
                 if current_num_probanden < 2
-                    error(lang.load_data.error_min_subjects, [metric_name, file_extension]);
+                    error('HERA:LoadData:MinSubjects', lang.load_data.error_min_subjects, [metric_name, file_extension]);
                 end
                 % Handle cases where data might be loaded as a cell array (e.g., mixed types or empty cells)
                 if iscell(raw_data)
@@ -174,12 +176,12 @@ end
                                 else
                                     num_v = str2double(s_trim);
                                     if isnan(num_v)
-                                        error(lang.load_data.error_non_numeric, [metric_name, file_extension]);
+                                        error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
                                     end
                                     metric_data(r_idx, c_idx) = num_v;
                                 end
                             else
-                                error(lang.load_data.error_non_numeric, [metric_name, file_extension]);
+                                error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
                             end
                         end
                     end
@@ -191,7 +193,7 @@ end
                 is_all_numeric_or_nan = isnumeric(metric_data) && isreal(metric_data) && ~any(isinf(metric_data), 'all');
                 if ~is_all_numeric_or_nan
                     % Throw an error if non-numeric or infinite data is found
-                    error(lang.load_data.error_non_numeric, [metric_name, file_extension]);
+                    error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
                 end
     
                 % For the first file, store its properties as the reference standard
@@ -205,7 +207,7 @@ end
                     % For all subsequent files, validate them against the first file
                     % Check if the number of subjects is consistent across all files
                     if current_num_probanden ~= first_num_probanden
-                        error(lang.load_data.error_inconsistent_subjects, ...
+                        error('HERA:LoadData:InconsistentSubjects', lang.load_data.error_inconsistent_subjects, ...
                               [metric_name, file_extension], current_num_probanden, first_num_probanden);
                     end
                     % Check if subject IDs (column 1) match in exact row order across metric files
@@ -216,12 +218,13 @@ end
                     end
                     % Check if the dataset names (and their order) are identical across all files
                     if ~isequal(current_dataset_names, first_dataset_names)
-                        error(lang.load_data.error_inconsistent_columns, [metric_name, file_extension]);
+                        error('HERA:LoadData:InconsistentColumns', lang.load_data.error_inconsistent_columns, [metric_name, file_extension]);
                     end
                 end
-                % Append the validated data matrix for the current metric to the main cell array
-                all_data{end+1} = metric_data;
+                % Store the validated data matrix in preallocated cell array
+                loaded_data{i} = metric_data;
             end
+            all_data = loaded_data;
             % Get the number of datasets from the dimensions of the first loaded matrix
             [~, num_datasets] = size(all_data{1});
             
@@ -258,13 +261,15 @@ end
         min_n_threshold = 0.80; % Fallback for legacy configs or direct calls
     end
     
-    % A cell array to store warning messages for the final summary
-    low_n_pairs_warnings = {};
-    % A flag to track if a critical warning (a pair with zero valid subjects) occurs
-    has_critical_warning = false;
-    
     % Generate all unique pairwise combinations of dataset indices
     pair_idx_all = nchoosek(1:num_datasets, 2);
+    
+    % Preallocate cell array to store warning messages for the final summary
+    max_warnings = numel(userInput.metric_names) * size(pair_idx_all, 1);
+    low_n_pairs_warnings = cell(1, max_warnings);
+    warn_count = 0;
+    % A flag to track if a critical warning (a pair with zero valid subjects) occurs
+    has_critical_warning = false;
     
     % Iterate through each metric to check for missing values
     for m_idx = 1:numel(userInput.metric_names) 
@@ -288,7 +293,8 @@ end
                 % Generate and store a critical warning message
                 warning_msg = sprintf([' -> ' lang.load_data.warning_critical], dataset_names{i}, dataset_names{j});
                 fprintf('%s\n', warning_msg);
-                low_n_pairs_warnings{end+1} = warning_msg;
+                warn_count = warn_count + 1;
+                low_n_pairs_warnings{warn_count} = warning_msg;
             
             % Warning check: if the number of valid subjects is below the defined threshold
             elseif (effective_n / num_probanden) < min_n_threshold
@@ -296,10 +302,12 @@ end
                 warning_msg = sprintf([' -> ' lang.load_data.warning_low_n], ...
                     dataset_names{i}, dataset_names{j}, effective_n, num_probanden, (effective_n / num_probanden)*100, min_n_threshold * 100);
                 fprintf('%s\n', warning_msg);
-                low_n_pairs_warnings{end+1} = warning_msg;
+                warn_count = warn_count + 1;
+                low_n_pairs_warnings{warn_count} = warning_msg;
             end
         end
     end
+    low_n_pairs_warnings = low_n_pairs_warnings(1:warn_count);
 
     % If any warnings were generated, display a summary and prompt the user for action
     if ~isempty(low_n_pairs_warnings)

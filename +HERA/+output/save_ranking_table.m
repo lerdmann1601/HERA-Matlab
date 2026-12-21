@@ -124,13 +124,7 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
     csv_filename = fullfile(csv_dir, [fName, '_', ts, fExt]);
 
     try
-        % Open the file for writing.
-        fileID = fopen(csv_filename, 'w', 'n', 'UTF-8');
-        if fileID == -1
-            error(lang.errors.file_open_error, csv_filename);
-        end
-        
-        % Write the quoted header row to the CSV file.
+        % Write the quoted UTF-8 header row to the CSV file.
         header = {lang.ranking.table_rank, ...         
                   lang.ranking.table_dataset, ...       
                   lang.ranking.csv_bootstrap_rank, ...  
@@ -139,9 +133,7 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
         
         % Write the header using comma as delimiter (to match the data writetable below)
         header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header, 'UniformOutput', false);
-        fprintf(fileID, '%s\n', strjoin(header_quoted, ','));
-        fclose(fileID);
-        fileID = -1;
+        writelines(string(strjoin(header_quoted, ',')), csv_filename);
         
         % Get the sorting order based on the final rank
         [~, sort_idx] = sort(final_rank);
@@ -202,10 +194,7 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
         end
         
     catch ME
-        % In case of an error (e.g., file permissions), close the file and report.
-        if exist('fileID', 'var') && fileID ~= -1
-            fclose(fileID);
-        end
+        % In case of an error (e.g., file permissions), report failure.
         if ~quiet_mode
             fprintf([lang.errors.save_bootstrap_rank_error '\n'], ME.message);
         end

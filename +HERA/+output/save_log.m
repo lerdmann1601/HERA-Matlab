@@ -62,15 +62,6 @@ function save_log(results, thresholds, config, shared_info)
     csv_filename_log = fullfile(csv_dir, [fName, '_', ts, fExt]);
 
     try
-        % Attempt to open the log file in write mode
-        fid_log = fopen(csv_filename_log, 'w', 'n', 'UTF-8');
-        if fid_log == -1
-            error(lang.errors.file_open_error, csv_filename_log); 
-        end
-        
-        % Print the header for the detailed log table to the console
-        fprintf(['\n' lang.output.log.header '\n\n']);
-
         % Check if a power analysis was performed
         power_analysis_done = isfield(results, 'power_results') && ~isempty(results.power_results);
 
@@ -85,10 +76,11 @@ function save_log(results, thresholds, config, shared_info)
             num_log_cols = 15; 
         end
 
-        % Write the generated CSV header to the log file
-        fprintf(fid_log, '%s\n', csv_header);
-        fclose(fid_log); % Close it so writetable can append later
-        fid_log = -1;
+        % Write the UTF-8 CSV header fail-fast (closes file handle before writetable appends)
+        writelines(string(csv_header), csv_filename_log);
+
+        % Print the header for the detailed log table to the console
+        fprintf(['\n' lang.output.log.header '\n\n']);
 
         % Pre-allocate a cell array to hold all log data before writing to file.
         % This allows sorting the entire log before outputting it.
@@ -110,7 +102,7 @@ function save_log(results, thresholds, config, shared_info)
             
             % Find the corresponding row index in the original pairwise list to fetch CI data.
             pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
-            if isempty(pair_row_idx), warning(lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
+            if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
             
             % Format the confidence intervals for Cliff's Delta and relative difference as strings.
             ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 1), ci_d_all(pair_row_idx, 2, 1));
@@ -149,16 +141,13 @@ function save_log(results, thresholds, config, shared_info)
                 sort_key = 3;
             end
             
-            % Assemble the log entry as a cell array. The 'Swap' column is unused for Metric 1.
-            log_entry = {name_i, name_j, metric_names{1}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(1), rel_obs, ci_r_str, rel_thresh(1), sprintf('%d', is_sig)};
-            % If power analysis was done, append the power value.
+            % Assemble and store the log entry directly into preallocated log_data (The 'Swap' column is unused for Metric 1).
             if power_analysis_done
-                power_val = results.power_results.power_matrices{1}(k);
-                log_entry{end+1} = sprintf('%.1f', power_val * 100);
+                power_str = sprintf('%.1f', results.power_results.power_matrices{1}(k) * 100);
+                log_data(log_idx, :) = {name_i, name_j, metric_names{1}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(1), rel_obs, ci_r_str, rel_thresh(1), sprintf('%d', is_sig), power_str, ' ', reason, sort_key};
+            else
+                log_data(log_idx, :) = {name_i, name_j, metric_names{1}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(1), rel_obs, ci_r_str, rel_thresh(1), sprintf('%d', is_sig), ' ', reason, sort_key};
             end
-            % Append the swap flag (always empty for M1), the reason, and the sort key.
-            log_entry = [log_entry, {' '}, {reason}, {sort_key}];
-            log_data(log_idx, :) = log_entry;
         end
 
         % Iterate through all pairwise comparisons to collect log data for Metric 2 (conditional)
@@ -177,7 +166,7 @@ function save_log(results, thresholds, config, shared_info)
         
                 % Find the corresponding row index for confidence intervals.
                 pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
-                if isempty(pair_row_idx), warning(lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
+                if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
         
                 % Format confidence interval strings.
                 ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2));
@@ -203,16 +192,13 @@ function save_log(results, thresholds, config, shared_info)
                     reason = sprintf(lang.output.log.reason_m2_no_win, metric_names{2}); sort_key = 3; % Not significant, no action taken.
                 end
                 
-                % Assemble the log entry.
-                log_entry =... 
-                {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2),rel_obs, ci_r_str, rel_thresh(2), sprintf('%d', is_sig)};
+                % Assemble and store the log entry directly into preallocated log_data.
                 if power_analysis_done
-                    power_val = results.power_results.power_matrices{2}(k);
-                    log_entry{end+1} = sprintf('%.1f', power_val * 100);
+                    power_str = sprintf('%.1f', results.power_results.power_matrices{2}(k) * 100);
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), sprintf('%d', is_sig), power_str, swap_flag, reason, sort_key};
+                else
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), sprintf('%d', is_sig), swap_flag, reason, sort_key};
                 end
-                % Append the swap flag, the reason, and the sort key.
-                log_entry = [log_entry, {swap_flag}, {reason}, {sort_key}];
-                log_data(log_idx, :) = log_entry;
             end
         end % End of conditional M2 log
 
@@ -269,17 +255,16 @@ function save_log(results, thresholds, config, shared_info)
                     signif_str = sprintf('%d', is_metric2_sig);
                     pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | ...
                         (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
-                    if isempty(pair_row_idx), warning(lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
+                    if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
                     ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2)); % CIs from M2
                     ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 2), ci_r_all(pair_row_idx, 2, 2)); % CIs from M2
                     
-                    log_entry = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), signif_str};
                     if power_analysis_done
-                        power_val = results.power_results.power_matrices{2}(k);
-                        log_entry{end+1} = sprintf('%.1f', power_val * 100);
+                        power_str = sprintf('%.1f', results.power_results.power_matrices{2}(k) * 100);
+                        log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), signif_str, power_str, swap_flag, reason, sort_key};
+                    else
+                        log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), signif_str, swap_flag, reason, sort_key};
                     end
-                    log_entry = [log_entry, {swap_flag}, {reason}, {sort_key}];
-                    log_data(log_idx, :) = log_entry;
                 end
             end
         
@@ -374,21 +359,19 @@ function save_log(results, thresholds, config, shared_info)
                     % Find the corresponding row index for confidence intervals.
                     pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | ...
                         (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
-                    if isempty(pair_row_idx), warning(lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
+                    if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx=1; end
         
                     % Format confidence interval strings.
                     ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 3), ci_d_all(pair_row_idx, 2, 3));
                     ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 3), ci_r_all(pair_row_idx, 2, 3));
                     
-                    % Assemble the log entry.
-                    log_entry = {name_i, name_j, metric_names{3}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(3), rel_obs, ci_r_str, rel_thresh(3), signif_str};
+                    % Assemble and store the log entry directly into preallocated log_data.
                     if power_analysis_done
-                        power_val = results.power_results.power_matrices{3}(k);
-                        log_entry{end+1} = sprintf('%.1f', power_val * 100);
+                        power_str = sprintf('%.1f', results.power_results.power_matrices{3}(k) * 100);
+                        log_data(log_idx, :) = {name_i, name_j, metric_names{3}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(3), rel_obs, ci_r_str, rel_thresh(3), signif_str, power_str, swap_flag, reason, sort_key};
+                    else
+                        log_data(log_idx, :) = {name_i, name_j, metric_names{3}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(3), rel_obs, ci_r_str, rel_thresh(3), signif_str, swap_flag, reason, sort_key};
                     end
-                    % Append the swap flag, the reason, and the sort key.
-                    log_entry = [log_entry, {swap_flag}, {reason}, {sort_key}];
-                    log_data(log_idx, :) = log_entry;
                 end
             end
         end % End of conditional M3 log
@@ -526,10 +509,6 @@ function save_log(results, thresholds, config, shared_info)
         fprintf(['\n' lang.output.files.log_file_saved '\n'], csv_filename_log);
 
     catch ME
-        % Safety cleanup: Ensure file is closed if an error occurs
-        if exist('fid_log', 'var') && fid_log ~= -1
-            fclose(fid_log); 
-        end
         fprintf([lang.errors.file_save_error '\n'], ME.message);
     end
 end

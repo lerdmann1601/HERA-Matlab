@@ -83,19 +83,19 @@ if ischar(n_sims_per_cond) || isstring(n_sims_per_cond)
                     log_path_or_mode = strtrim(string(customConfig.output_dir));
                 end
             catch ME
-                error('Error reading configuration file: %s', ME.message);
+                error('HERA:Convergence:ConfigReadError', 'Error reading configuration file: %s', ME.message);
             end
         else
-            error('Configuration file not found: %s', configFile);
+            error('HERA:Convergence:ConfigNotFound', 'Configuration file not found: %s', configFile);
         end
     else
-        error('First argument must be numeric (n_sims_per_cond) or a path to a .json config file.');
+        error('HERA:Convergence:InvalidFirstArgument', 'First argument must be numeric (n_sims_per_cond) or a path to a .json config file.');
     end
 end
 
 % Validate n_sims_per_cond as numeric scalar
 if ~isnumeric(n_sims_per_cond) || ~isscalar(n_sims_per_cond) || n_sims_per_cond <= 0 || mod(n_sims_per_cond, 1) ~= 0
-    error('n_sims_per_cond must be a positive integer.');
+    error('HERA:Convergence:InvalidSimCount', 'n_sims_per_cond must be a positive integer.');
 end
 
 %% 1. User Input & Initialization
@@ -291,11 +291,7 @@ try
     end
 
     json_text = jsonencode(cfg_out, 'PrettyPrint', true);
-    fid = fopen(json_file, 'w');
-    if fid ~= -1
-        fprintf(fid, '%s', json_text);
-        fclose(fid);
-    end
+    writelines(string(json_text), json_file);
 catch ME
     fprintf('Warning: Could not save configuration JSON: %s\n', ME.message);
 end
@@ -431,7 +427,7 @@ try
     testFile = fullfile(target_path, 'write_test.tmp');
     fid = fopen(testFile, 'w');
     if fid == -1
-        error('No write access');
+        error('HERA:Convergence:NoWriteAccess', 'No write access');
     end
     fclose(fid);
     delete(testFile);

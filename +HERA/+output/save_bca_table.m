@@ -98,21 +98,13 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
     csv_filename = fullfile(csv_dir, [fName, '_', ts, fExt]);
 
     try
-        % Attempt to open file for writing
-        fileID = fopen(csv_filename, 'w', 'n', 'UTF-8');
-        if fileID == -1
-            error(lang.errors.file_open_error, csv_filename); 
-        end
-        
         % Header for the CSV file
         header = {'Metric', lang.csv.headers.effect_size, lang.csv.headers.correction_factor, ...
                   lang.csv.headers.median, lang.csv.headers.mean, ...
                   lang.csv.headers.min, lang.csv.headers.max};
-        % Write the quoted header using comma delimiter (matching the numeric rows below) and close file
+        % Write the quoted UTF-8 header using comma delimiter (matching the numeric rows below)
         header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header, 'UniformOutput', false);
-        fprintf(fileID, '%s\n', strjoin(header_quoted, ','));
-        fclose(fileID);
-        fileID = -1;
+        writelines(string(strjoin(header_quoted, ',')), csv_filename);
         
         % Pre-allocate cell array for string formatting
         num_rows = numel(metric_names) * 4;
@@ -158,10 +150,6 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
         end
 
     catch ME
-        % Safety cleanup: Ensure file is closed if an error occurs
-        if exist('fileID', 'var') && fileID ~= -1
-            fclose(fileID); 
-        end
         if ~quiet_mode
             fprintf([lang.errors.file_save_error '\n'], ME.message);
         end

@@ -63,20 +63,14 @@ end
     required_toolboxes = {'Statistics and Machine Learning Toolbox', 'Parallel Computing Toolbox'};
     installed_ver = ver;
     installed_toolboxes = {installed_ver.Name};
-    missing_toolboxes = {};
-    
-    for i = 1:length(required_toolboxes)
-        if ~any(strcmp(installed_toolboxes, required_toolboxes{i}))
-            missing_toolboxes{end+1} = required_toolboxes{i};
-        end
-    end
+    missing_toolboxes = required_toolboxes(~ismember(required_toolboxes, installed_toolboxes));
     
     if ~isempty(missing_toolboxes)
         error_msg = sprintf('HERA requires the following missing toolboxes:\n');
         for i = 1:length(missing_toolboxes)
             error_msg = sprintf('%s - %s\n', error_msg, missing_toolboxes{i});
         end
-        error('%s\nPlease install them via the Add-On Explorer.', error_msg);
+        error('HERA:RunUnitTest:MissingToolboxes', '%s\nPlease install them via the Add-On Explorer.', error_msg);
     else
         fprintf('[System] All dependencies verified.\n');
     end

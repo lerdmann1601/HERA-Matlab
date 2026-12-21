@@ -48,12 +48,12 @@ function [userInput, setupData] = setup_environment(userInput)
 
     % Check if at least one data source is provided (File or Memory).
     if ~isfield(userInput, 'folderPath') && ~isfield(userInput, 'custom_data')
-        error('HERA:InvalidInput', lang.errors.missing_data_source);
+        error('HERA:InvalidInput', '%s', lang.errors.missing_data_source);
     end
 
     % Validate Metric Names (Critical: Cannot be defaulted)
     if ~isfield(userInput, 'metric_names') || isempty(userInput.metric_names)
-        error(lang.errors.metric_names_missing);
+        error('HERA:Setup:MissingMetricNames', '%s', lang.errors.metric_names_missing);
     end
     num_metrics = numel(userInput.metric_names);
     if num_metrics < 1 || num_metrics > 3
@@ -273,18 +273,8 @@ function [userInput, setupData] = setup_environment(userInput)
         data_to_save = struct('userInput', userInputToSave);
         json_text = jsonencode(data_to_save, 'PrettyPrint', true);     
         
-        fid = fopen(config_path, 'w', 'n', 'UTF-8'); 
-        if fid == -1
-            error(lang.errors.file_open_error, config_path); 
-        end
-        
-        fprintf(fid, '%s', json_text); 
-        fclose(fid);
-        fid = -1;
+        writelines(string(json_text), config_path);
     catch ME
-        if exist('fid', 'var') && fid ~= -1
-            fclose(fid); 
-        end
         fprintf([lang.errors.file_save_error '\n'], ME.message);
     end
 

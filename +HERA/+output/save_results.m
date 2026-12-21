@@ -46,10 +46,11 @@ function save_results(results, shared_info, metric_names)
     fprintf(['\n' header_string '\n\n'], metric_name_list_str);
 
     % Prepare all data and headers for the console from the language file
-    % Dynamically build header parts
-    header_parts = {lang.plots.table.rank, lang.csv.headers.dataset, sprintf(lang.output.tables.rank_ci, shared_info.config.ci_level * 100)};
+    % Dynamically build header parts (preallocated)
+    header_parts = cell(1, 3 + num_metrics);
+    header_parts(1:3) = {lang.plots.table.rank, lang.csv.headers.dataset, sprintf(lang.output.tables.rank_ci, shared_info.config.ci_level * 100)};
     for i = 1:num_metrics
-        header_parts{end+1} = sprintf(lang.csv.headers.mean_sd_template, metric_names{i});
+        header_parts{3 + i} = sprintf(lang.csv.headers.mean_sd_template, metric_names{i});
     end
         
     % Prepare table data by sorting datasets according to their final rank
@@ -98,17 +99,9 @@ function save_results(results, shared_info, metric_names)
     csv_filename_results = fullfile(csv_dir, [fName, '_', ts, fExt]);
 
     try
-        % Attempt to open the file for writing
-        fid_results = fopen(csv_filename_results, 'w', 'n', 'UTF-8');
-        if fid_results == -1
-            error(lang.errors.file_open_error, csv_filename_results); 
-        end
-
-        % Write quoted header to CSV
+        % Write quoted UTF-8 header to CSV (closes file handle before writetable appends)
         header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header_parts, 'UniformOutput', false);
-        fprintf(fid_results, '%s\n', strjoin(header_quoted, ','));
-        fclose(fid_results);
-        fid_results = -1;
+        writelines(string(strjoin(header_quoted, ',')), csv_filename_results);
         
         % Write data rows to CSV using writetable
         % table_data is already a cell array of strings. 
@@ -121,10 +114,6 @@ function save_results(results, shared_info, metric_names)
         fprintf(['\n' lang.output.files.final_results_saved '\n'], csv_filename_results);
 
     catch ME
-        % Safety cleanup: Ensure file is closed if an error occurs
-        if exist('fid_results', 'var') && fid_results ~= -1
-            fclose(fid_results); 
-        end
         % Report the error to the user
         fprintf([lang.errors.file_save_error '\n'], ME.message);
     end

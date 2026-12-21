@@ -169,20 +169,14 @@ if ~isdeployed
     required_toolboxes = {'Statistics and Machine Learning Toolbox', 'Parallel Computing Toolbox'};
     installed_ver = ver;
     installed_toolboxes = {installed_ver.Name};
-    missing_toolboxes = {};
-
-    for i = 1:length(required_toolboxes)
-        if ~any(strcmp(installed_toolboxes, required_toolboxes{i}))
-            missing_toolboxes{end+1} = required_toolboxes{i};
-        end
-    end
+    missing_toolboxes = required_toolboxes(~ismember(required_toolboxes, installed_toolboxes));
 
     if ~isempty(missing_toolboxes)
         error_msg = sprintf(lang.load_data.toolboxes_missing_header);
         for i = 1:length(missing_toolboxes)
             error_msg = sprintf('%s - %s\n', error_msg, missing_toolboxes{i});
         end
-        error(['%s' lang.load_data.toolboxes_install_instruction], error_msg);
+        error('HERA:StartRanking:MissingToolboxes', ['%s' lang.load_data.toolboxes_install_instruction], error_msg);
     end
 end
 
@@ -350,7 +344,7 @@ else
     end
      % Safety catch: If we are here, neither struct, configFile, runtest, nor convergence was valid.
     if nargin > 0
-        error(lang.errors.invalid_start_arguments);
+        error('HERA:StartRanking:InvalidArguments', '%s', lang.errors.invalid_start_arguments);
     end
 end
 
@@ -368,11 +362,8 @@ while true
     fprintf([lang.start_ranking.version_info '\n'], HERA.get_version());
     pause(0.5);
     
-    % Initialize structures to hold the user's configuration.
-    defaults = HERA.default(); % Get all default settings from default function.
-    userInput = defaults; % Start with a full set of default values.
-    config = defaults; % A temporary structure for settings that might be nested later.
-    configLoadedFromFile = false; % Flag to track if the configuration was loaded from a file.
+    % Load default settings from central configuration function.
+    defaults = HERA.default();
     
     % Optional: Automatic Update Check
     % Placed after 'clc' and the header so the notice remains visible in the console.
@@ -445,14 +436,11 @@ while true
                         data_to_save = struct('userInput', userInputToSave);
                         % Encode the MATLAB struct into a nicely formatted JSON string.
                         json_text = jsonencode(data_to_save, 'PrettyPrint', true);                
-                        % Write the JSON string to the selected file.
-                        fid = fopen(fullfile(path, file), 'w');
-                        fprintf(fid, '%s', json_text);
-                        fclose(fid);
+                        % Write the UTF-8 JSON string to the selected file.
+                        writelines(string(json_text), fullfile(path, file));
                         fprintf([lang.prompts.save_success '\n'], fullfile(path, file));
                     catch ME
                         % Handle any errors during file writing.
-                        if exist('fid', 'var') && fid ~= -1, fclose(fid); end 
                         fprintf([lang.errors.save_error '\n'], ME.message);
                     end
                 else

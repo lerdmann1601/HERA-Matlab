@@ -279,22 +279,13 @@ function results = export_results(analysis_results, all_data, dataset_names, num
         % Encode the main struct into a readable JSON string.
         json_text = jsonencode(json_export_data, 'PrettyPrint', true);
         
-        % Write the JSON string to the file.
-        fid = fopen(json_filename, 'w', 'n', 'UTF-8');
-        if fid == -1
-            error(lang.errors.file_open_error, json_filename); 
-        end
-        fprintf(fid, '%s', json_text);
-        fclose(fid);
-        fid = -1;
+        % Write the UTF-8 JSON string to the file.
+        writelines(string(json_text), json_filename);
         
         fprintf([lang.run_ranking.json_save_success '\n'], json_filename);
     
     catch ME
         % Catch and display any errors during the JSON export.
-        if exist('fid', 'var') && fid ~= -1
-            fclose(fid);
-        end
         fprintf([lang.errors.json_save_error_details '\n'], ME.message);
     end
 end
