@@ -20,4 +20,10 @@ nested parameters to control the convergence algorithm:
 | `convergence_streak_needed` | int | `3` / `3` / `3` | Consecutive steps required to pass tolerance. |
 | `min_steps_for_convergence_check` | int | `1` | Minimum steps before checking convergence. |
 
+> [!NOTE]
+> When all effect-size thresholds are supplied directly via `fixed_d_thresh` and
+> `fixed_rel_thresh`, the threshold Percentile-Bootstrap (`bootstrap_thresholds`
+> and `manual_B_thr`) is skipped automatically. In mixed mode, it runs only for
+> the remaining dynamic (`[]`/`null`/`NaN`) entries.
+
 👉 [Convergence Modes and Troubleshooting](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Modes)

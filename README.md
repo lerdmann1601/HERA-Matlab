@@ -55,9 +55,11 @@ For more information please refer to the Project
   for the sequential comparison. Secondary and tertiary metrics act as iterative rank correctors
   or tie-breakers (e.g., `M1_M2`, `M1_M3A`). Overall, the primary metric sorts, the secondary metric
   corrects, and the tertiary metric finalizes the ranking (e.g., `M1_M2_M3`).
-* **Data-Driven Thresholds**: Automatically calculates adaptive effect size
-  thresholds via Percentile Bootstrapping, utilizing a dynamic SEM guardrail to
-  maintain practical relevance relative to measurement noise.
+* **Data-Driven (or Fixed) Thresholds**: Automatically calculates adaptive effect size
+  thresholds via Percentile Bootstrapping with a dynamic SEM guardrail to
+  maintain practical relevance relative to measurement noise—while optionally
+  allowing fixed or mixed user-defined thresholds per metric (`fixed_d_thresh`,
+  `fixed_rel_thresh`, `fixed_rel_sem_cap`) for domain-specific cutoffs.
 * **Robustness**: Utilizes Bias-Corrected and Accelerated (BCa) confidence
   intervals for effect sizes and Cluster Bootstrapping using the percentile method
   for rank stability.
