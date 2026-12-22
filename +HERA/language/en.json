@@ -457,6 +457,8 @@
             "sem_protection_header": "\nProtection against small mean differences and influence from slight noise/signal fluctuations:",
             "sem_protection_desc": "Minimum threshold for relative mean differences based on the %g%% CI of the 50th percentile of the SEM of all datasets",
             "sem_protection_fixed_enforced": "Minimum threshold enforced as lower bound on fixed relative thresholds (fixed_rel_sem_cap = true; %g%% CI of the 50th percentile of the SEM):",
+            "sem_protection_mixed_enforced": "Minimum threshold enforced on both dynamic and fixed relative thresholds (fixed_rel_sem_cap = true; %g%% CI of the 50th percentile of the SEM):",
+            "sem_protection_mixed_dynamic_only": "Minimum threshold enforced on dynamic relative thresholds only (informational for fixed metrics; fixed_rel_sem_cap = false; %g%% CI of the 50th percentile of the SEM):",
             "sem_protection_info_only": "Data-driven SEM reference (%g%% CI of the 50th percentile of the SEM; informational only, not applied to fixed thresholds):",
             "tag_fixed": "Fixed",
             "tag_bootstrap": "Bootstrap",

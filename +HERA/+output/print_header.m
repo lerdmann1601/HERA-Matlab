@@ -129,6 +129,10 @@ function print_header(thresholds, shared_info)
         fprintf(['\n-> ' lang.output.thresholds.sem_protection_info_only '\n'], shared_info.config.ci_level * 100);
     elseif all(is_fixed_rel) && fixed_rel_sem_cap
         fprintf(['\n-> ' lang.output.thresholds.sem_protection_fixed_enforced '\n'], shared_info.config.ci_level * 100);
+    elseif any(is_fixed_rel) && fixed_rel_sem_cap
+        fprintf(['\n-> ' lang.output.thresholds.sem_protection_mixed_enforced '\n'], shared_info.config.ci_level * 100);
+    elseif any(is_fixed_rel) && ~fixed_rel_sem_cap
+        fprintf(['\n-> ' lang.output.thresholds.sem_protection_mixed_dynamic_only '\n'], shared_info.config.ci_level * 100);
     else
         fprintf(['\n-> ' lang.output.thresholds.sem_protection_desc '\n'], shared_info.config.ci_level * 100);
     end
