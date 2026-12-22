@@ -381,9 +381,12 @@ classdef ConfigValidator
             end
         end
         
-        function [isValid, error_msg, value] = validate_bootstrap_method(user_input, lang)
-            % validate_bootstrap_method - Validates choice: manual, robust, or simple.
+        function [isValid, error_msg, value] = validate_bootstrap_method(user_input, lang, allow_fixed)
+            % validate_bootstrap_method - Validates choice: manual, robust, simple, or (optionally) fixed.
             
+            if nargin < 3 || isempty(allow_fixed)
+                allow_fixed = false;
+            end
             isValid = false;
             error_msg = '';
             value = '';
@@ -394,11 +397,49 @@ classdef ConfigValidator
                 return;
             end
             
-            if any(strcmpi(user_input, {lang.general.manual_char, lang.general.robust_char, lang.general.simple_char}))
+            allowed_chars = {lang.general.manual_char, lang.general.robust_char, lang.general.simple_char};
+            if allow_fixed
+                allowed_chars{end+1} = lang.general.fixed_char;
+            end
+            if any(strcmpi(user_input, allowed_chars))
                 value = lower(user_input);
                 isValid = true;
             else
                 error_msg = lang.errors.invalid_input;
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_optional_threshold(user_input, min_val, max_val, lang)
+            % validate_optional_threshold - Validates an optional fixed threshold value (empty = NaN/dynamic).
+            %
+            % Inputs:
+            %   user_input - (char/string) Raw user input (empty or 'auto' -> NaN dynamic).
+            %   min_val    - (double) Inclusive lower bound (e.g., 0).
+            %   max_val    - (double) Inclusive upper bound (e.g., 1 for Cliff's Delta, Inf for RelDiff).
+            %   lang       - (struct) Language structure for localized error messages.
+            
+            isValid = false;
+            error_msg = '';
+            value = NaN;
+            
+            clean_str = strtrim(char(user_input));
+            if isempty(clean_str) || strcmpi(clean_str, lang.general.auto)
+                value = NaN;
+                isValid = true;
+                return;
+            end
+            
+            num_val = str2double(clean_str);
+            if ~isnan(num_val) && isfinite(num_val) && isscalar(num_val) && isreal(num_val) ...
+                    && num_val >= min_val && num_val <= max_val
+                value = num_val;
+                isValid = true;
+            else
+                if isfinite(max_val)
+                    error_msg = sprintf(lang.errors.invalid_optional_threshold_range, min_val, max_val);
+                else
+                    error_msg = sprintf(lang.errors.invalid_optional_threshold_nonneg, min_val);
+                end
             end
         end
         

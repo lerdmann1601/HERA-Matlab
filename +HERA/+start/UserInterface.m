@@ -97,25 +97,52 @@ classdef UserInterface
             end
         end
         
-        function [manual_B, auto_config] = configure_bootstrap_step(default_auto_cfg, default_manual_B, name, lang)
+        function val = get_optional_threshold_input(prompt, min_val, max_val, lang)
+            % get_optional_threshold_input - Prompts for an optional fixed threshold (Enter = NaN/dynamic).
+            %
+            % Syntax:
+            %   val = HERA.start.UserInterface.get_optional_threshold_input(prompt, min_val, max_val, lang);
+            
+            while true
+                val_str = input(prompt, 's');
+                HERA.start.UserInterface.check_exit_command(val_str, lang);
+                
+                [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_optional_threshold(val_str, min_val, max_val, lang);
+                
+                if isValid
+                    val = value;
+                    break;
+                else
+                    fprintf('%s\n', error_msg);
+                end
+            end
+        end
+        
+        function [manual_B, auto_config, use_fixed] = configure_bootstrap_step(default_auto_cfg, default_manual_B, name, lang, allow_fixed)
             % configure_bootstrap_step - Interactive configuration for a specific bootstrap analysis step.
             %
             % Description:
             %   Allows the user to choose between 'Manual' (fixed samples), 'Robust' (auto w/ smoothing),
-            %   or 'Simple' (auto w/o smoothing) bootstrap convergence methods.
+            %   'Simple' (auto w/o smoothing), or optionally 'Fixed thresholds' (for threshold step only).
             %
             % Inputs:
             %   default_auto_cfg - (struct) Default settings for automatic convergence.
             %   default_manual_B - (int) Default number of samples for manual mode.
             %   name             - (char) Name of the analysis step (e.g., 'CI', 'Thresholds').
             %   lang             - (struct) Language structure.
+            %   allow_fixed      - (logical, optional) If true, offers [f]ixed thresholds option (default: false).
             %
             % Outputs:
-            %   manual_B    - (int/empty) User-selected fixed sample size (empty if auto selected).
+            %   manual_B    - (int/empty) User-selected fixed sample size (empty if auto/fixed selected).
             %   auto_config - (struct) Configuration for automatic convergence (defaults/overridden).
+            %   use_fixed   - (logical) True if the user selected fixed thresholds.
             
+            if nargin < 5 || isempty(allow_fixed)
+                allow_fixed = false;
+            end
             manual_B = []; 
             auto_config = default_auto_cfg; 
+            use_fixed = false;
             
             while true
                 % Format the options for the prompt.
@@ -123,16 +150,29 @@ classdef UserInterface
                 robust_text = sprintf('[%s]%s', lang.general.robust_char, lang.prompts.choice_robust(2:end));
                 simple_text = sprintf('[%s]%s', lang.general.simple_char, lang.prompts.choice_simple(2:end));
 
-                prompt = sprintf('%s %s, %s, %s? [%s]: ', ...
-                    lang.prompts.choose_for, manual_text, robust_text, simple_text, lang.general.robust_char);
+                if allow_fixed
+                    fixed_text = sprintf('[%s]%s', lang.general.fixed_char, lang.prompts.choice_fixed(2:end));
+                    prompt = sprintf('%s %s, %s, %s, %s? [%s]: ', ...
+                        lang.prompts.choose_for, manual_text, robust_text, simple_text, fixed_text, lang.general.robust_char);
+                else
+                    prompt = sprintf('%s %s, %s, %s? [%s]: ', ...
+                        lang.prompts.choose_for, manual_text, robust_text, simple_text, lang.general.robust_char);
+                end
                 user_input = input(prompt, 's');
                 HERA.start.UserInterface.check_exit_command(user_input, lang);
                 
                 % Validate the method choice first.
-                [isValid, error_msg, choice] = HERA.start.ConfigValidator.validate_bootstrap_method(user_input, lang);
+                [isValid, error_msg, choice] = HERA.start.ConfigValidator.validate_bootstrap_method(user_input, lang, allow_fixed);
                 
                 if isValid
-                    if strcmpi(choice, lang.general.manual_char)
+                    if allow_fixed && strcmpi(choice, lang.general.fixed_char)
+                        % Fixed thresholds: values are entered per metric after metric selection in Statistics.m.
+                        fprintf('%s\n', lang.prompts.fixed_thresholds_selected);
+                        use_fixed = true;
+                        manual_B = [];
+                        auto_config = default_auto_cfg;
+                        break;
+                    elseif strcmpi(choice, lang.general.manual_char)
                         % If Manual: Ask for the fixed B value.
                         manual_B = HERA.start.UserInterface.get_numeric_input(lang.prompts.manual_b_value, default_manual_B, true, lang);
                         auto_config = struct(); % Clear auto settings.
@@ -209,13 +249,54 @@ classdef UserInterface
             parts = {}; 
             
             % --- Thresholds Section ---
-            if isfield(config, 'manual_B_thr') && ~isempty(config.manual_B_thr)
-                parts{end+1} = sprintf(['    ' lang.summary.percentile_manual], config.manual_B_thr);
-            elseif isfield(config, 'bootstrap_thresholds') && isstruct(config.bootstrap_thresholds)
-                if isempty(config.bootstrap_thresholds.smoothing_window)
-                    parts{end+1} = ['    ' lang.summary.percentile_simple];
-                else
-                    parts{end+1} = ['    ' lang.summary.percentile_robust];
+            % Detect fixed or mixed user-defined thresholds safely (even on partial test configs)
+            n_m = 1;
+            if isfield(config, 'metric_names') && ~isempty(config.metric_names)
+                n_m = numel(config.metric_names);
+            else
+                if isfield(config, 'fixed_d_thresh') && ~isempty(config.fixed_d_thresh)
+                    n_m = max(n_m, numel(config.fixed_d_thresh));
+                end
+                if isfield(config, 'fixed_rel_thresh') && ~isempty(config.fixed_rel_thresh)
+                    n_m = max(n_m, numel(config.fixed_rel_thresh));
+                end
+            end
+            has_fixed_fields = (isfield(config, 'fixed_d_thresh') && ~isempty(config.fixed_d_thresh)) || ...
+                               (isfield(config, 'fixed_rel_thresh') && ~isempty(config.fixed_rel_thresh));
+            thr_all_fixed = false;
+            if has_fixed_fields
+                try
+                    thr_spec = HERA.run.resolve_fixed_thresholds(config, n_m, lang);
+                    if thr_spec.any_fixed
+                        d_toks = arrayfun(@(v) HERA.start.UserInterface.format_thr_token(v, lang), thr_spec.fixed_d, 'UniformOutput', false);
+                        r_toks = arrayfun(@(v) HERA.start.UserInterface.format_thr_token(v, lang), thr_spec.fixed_rel, 'UniformOutput', false);
+                        d_str = ['[', strjoin(d_toks, ', '), ']'];
+                        r_str = ['[', strjoin(r_toks, ', '), ']'];
+                        if thr_spec.fixed_rel_sem_cap
+                            sem_str = 'on';
+                        else
+                            sem_str = 'off';
+                        end
+                        if thr_spec.all_fixed
+                            parts{end+1} = sprintf(['    ' lang.summary.thresholds_fixed], d_str, r_str, sem_str);
+                            thr_all_fixed = true;
+                        else
+                            parts{end+1} = sprintf(['    ' lang.summary.thresholds_mixed], d_str, r_str, sem_str);
+                        end
+                    end
+                catch
+                    % Fall back to bootstrap summary if partial/unvalidated config is displayed
+                end
+            end
+            if ~thr_all_fixed
+                if isfield(config, 'manual_B_thr') && ~isempty(config.manual_B_thr)
+                    parts{end+1} = sprintf(['    ' lang.summary.percentile_manual], config.manual_B_thr);
+                elseif isfield(config, 'bootstrap_thresholds') && isstruct(config.bootstrap_thresholds)
+                    if isempty(config.bootstrap_thresholds.smoothing_window)
+                        parts{end+1} = ['    ' lang.summary.percentile_simple];
+                    else
+                        parts{end+1} = ['    ' lang.summary.percentile_robust];
+                    end
                 end
             end
             
@@ -257,6 +338,15 @@ classdef UserInterface
                  end
                  % Use a custom error ID to catch it cleanly in the main script.
                  error('HERA:UserExit', '%s', msg);
+            end
+        end
+
+        function tok = format_thr_token(val, lang)
+            % format_thr_token - Formats a single threshold scalar for summary output ('auto' for NaN).
+            if isnan(val)
+                tok = lang.general.auto;
+            else
+                tok = sprintf('%.3f', val);
             end
         end
 

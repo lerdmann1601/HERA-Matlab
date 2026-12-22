@@ -1,8 +1,8 @@
-function [userInput, config, configLoadedFromFile, main_choice] = MainConfig(defaults, lang)
+function [userInput, config, configLoadedFromFile, main_choice, useFixedThresholds] = MainConfig(defaults, lang)
 % MAINCONFIG - Handles the main menu selection (Standard, Manual, Load).
 %
 % Syntax:
-%   [userInput, config, configLoadedFromFile, main_choice] = MainConfig(defaults, lang)
+%   [userInput, config, configLoadedFromFile, main_choice, useFixedThresholds] = MainConfig(defaults, lang)
 %
 % Description:
 %   Display the main menu to the user, offering "Standard", "Manual", or "Load Config" modes.
@@ -17,6 +17,7 @@ function [userInput, config, configLoadedFromFile, main_choice] = MainConfig(def
 %   config               - (struct) Initialized configuration structure.
 %   configLoadedFromFile - (logical) True if a configuration was loaded from simple file.
 %   main_choice          - (char) The user's main menu choice (e.g., 's', 'm', 'l').
+%   useFixedThresholds   - (logical) True if user selected fixed thresholds in manual mode.
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -26,6 +27,7 @@ function [userInput, config, configLoadedFromFile, main_choice] = MainConfig(def
 
     userInput = defaults;
     configLoadedFromFile = false;
+    useFixedThresholds = false;
 
     % Display a summary of the standard (default) settings to the user.
     fprintf('\n%s\n', lang.start_ranking.default_intro); pause(0.5);
@@ -65,10 +67,13 @@ function [userInput, config, configLoadedFromFile, main_choice] = MainConfig(def
         switch lower(main_choice)
             % Case 1: Use standard settings.
             case lang.general.standard_char
-                % For standard mode, ensure manual bootstrap values are cleared to trigger automatic mode.
+                % For standard mode, ensure manual bootstrap and fixed threshold overrides are cleared.
                 userInput.manual_B_thr = [];
                 userInput.manual_B_ci = [];
                 userInput.manual_B_rank = [];
+                userInput.fixed_d_thresh = [];
+                userInput.fixed_rel_thresh = [];
+                userInput.fixed_rel_sem_cap = false;
                 
                 % Explicitly set key parameters to their default values.
                 userInput.reproducible = defaults.reproducible;
@@ -104,8 +109,8 @@ function [userInput, config, configLoadedFromFile, main_choice] = MainConfig(def
                 if ~isempty(defaults.manual_B_rank),manual_b_rank_default = defaults.manual_B_rank;else, manual_b_rank_default = 500; end
                 
                 fprintf('\n%s:\n', lang.prompts.bootstrap_thresholds);
-                [userInput.manual_B_thr, userInput.bootstrap_thresholds] = UserInterface.configure_bootstrap_step(defaults.bootstrap_thresholds, ...
-                    manual_b_thr_default, lang.prompts.bootstrap_thresholds, lang);
+                [userInput.manual_B_thr, userInput.bootstrap_thresholds, useFixedThresholds] = UserInterface.configure_bootstrap_step( ...
+                    defaults.bootstrap_thresholds, manual_b_thr_default, lang.prompts.bootstrap_thresholds, lang, true);
                 
                 fprintf('\n%s:\n', lang.prompts.bootstrap_bca);
                 [userInput.manual_B_ci, userInput.bootstrap_ci] = UserInterface.configure_bootstrap_step(defaults.bootstrap_ci, ...
@@ -164,6 +169,7 @@ function [userInput, config, configLoadedFromFile, main_choice] = MainConfig(def
                             target_fields = {'manual_B_thr', 'bootstrap_thresholds', ...
                                              'manual_B_ci', 'bootstrap_ci', ...
                                              'manual_B_rank', 'bootstrap_ranks', ...
+                                             'fixed_d_thresh', 'fixed_rel_thresh', 'fixed_rel_sem_cap', ...
                                              'ci_level', 'alphas'};
                             for i = 1:numel(target_fields)
                                 tf = target_fields{i};

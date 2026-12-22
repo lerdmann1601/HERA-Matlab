@@ -377,7 +377,7 @@ while true
     
     try
         %% 1. Main Configuration (Standard vs Manual vs Config)
-        [userInput, config, configLoadedFromFile, main_choice] = MainConfig(defaults, lang);
+        [userInput, config, configLoadedFromFile, main_choice, useFixedThresholds] = MainConfig(defaults, lang);
         
         %% 2. Data Selection (if not loaded from file)
         userInput = DataSelection(userInput, configLoadedFromFile, main_choice, defaults, lang);
@@ -387,7 +387,7 @@ while true
         end
     
         %% 3. Statistics & Output Configuration
-        [userInput, config] = Statistics(userInput, config, configLoadedFromFile, main_choice, defaults, lang);
+        [userInput, config] = Statistics(userInput, config, configLoadedFromFile, main_choice, defaults, lang, useFixedThresholds);
         if ~configLoadedFromFile && isempty(userInput.output_dir)
             return; 
         end

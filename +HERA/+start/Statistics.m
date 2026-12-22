@@ -1,12 +1,14 @@
-function [userInput, config] = Statistics(userInput, config, configLoadedFromFile, main_choice, defaults, lang)
-% STATISTICS - Handles statistics, power analysis, reports, and output folder.
+function [userInput, config] = Statistics(userInput, config, configLoadedFromFile, main_choice, defaults, lang, useFixedThresholds)
+% STATISTICS - Handles statistics, optional fixed thresholds, power analysis, reports, and output folder.
 %
 % Syntax:
 %   [userInput, config] = Statistics(userInput, config, configLoadedFromFile, main_choice, defaults, lang)
+%   [userInput, config] = Statistics(..., useFixedThresholds)
 %
 % Description:
-%   Configures statistical parameters (alpha, CI), power analysis settings,
-%   reporting options, and prompts the user to select the output directory.
+%   Configures statistical parameters (alpha, CI), optional per-metric fixed effect-size
+%   thresholds, power analysis settings, reporting options, and prompts the user to select
+%   the output directory.
 %
 % Inputs:
 %   userInput            - (struct) Current user input structure.
@@ -15,6 +17,7 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
 %   main_choice          - (char) Main menu choice.
 %   defaults             - (struct) Default settings.
 %   lang                 - (struct) Language pack.
+%   useFixedThresholds   - (logical, optional) If true, prompts for fixed thresholds per metric (default: false).
 %
 % Outputs:
 %   userInput            - (struct) Updated user input with stats and output dir.
@@ -24,6 +27,10 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
 
     import HERA.start.ConfigValidator
     import HERA.start.UserInterface
+
+    if nargin < 7 || isempty(useFixedThresholds)
+        useFixedThresholds = false;
+    end
 
     %% Statistical Parameters and Power Analysis
     % This section is skipped in 'standard' mode OR if a config was loaded.
@@ -40,6 +47,43 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
             alphas(i) = UserInterface.get_numeric_input(alpha_prompt, defaults.alphas(1), false, lang);
         end
         userInput.alphas = alphas; 
+
+        % Optional per-metric Fixed Effect-Size Thresholds (when selected in MainConfig)
+        if useFixedThresholds
+            fprintf('%s\n', lang.prompts.fixed_thresholds_header);
+            fprintf('%s\n', lang.prompts.fixed_thresholds_hint);
+            fixed_d = NaN(1, num_metrics);
+            fixed_rel = NaN(1, num_metrics);
+            for i = 1:num_metrics
+                d_prompt = sprintf(lang.prompts.fixed_delta_prompt, i, userInput.metric_names{i});
+                fixed_d(i) = UserInterface.get_optional_threshold_input(d_prompt, 0, 1, lang);
+                r_prompt = sprintf(lang.prompts.fixed_rel_prompt, i, userInput.metric_names{i});
+                fixed_rel(i) = UserInterface.get_optional_threshold_input(r_prompt, 0, Inf, lang);
+            end
+
+            if any(~isnan(fixed_d))
+                userInput.fixed_d_thresh = fixed_d;
+            else
+                userInput.fixed_d_thresh = [];
+            end
+            if any(~isnan(fixed_rel))
+                userInput.fixed_rel_thresh = fixed_rel;
+                userInput.fixed_rel_sem_cap = UserInterface.get_yes_no_input(lang.prompts.fixed_rel_sem_cap, defaults.fixed_rel_sem_cap, lang);
+            else
+                userInput.fixed_rel_thresh = [];
+                userInput.fixed_rel_sem_cap = false;
+            end
+
+            % If any metric/effect was left dynamic (mixed mode), configure bootstrap settings for the remaining entries
+            if any(isnan(fixed_d)) || any(isnan(fixed_rel))
+                fprintf('%s\n', lang.prompts.fixed_mixed_bootstrap_prompt);
+                if ~isempty(defaults.manual_B_thr), manual_b_thr_default = defaults.manual_B_thr; else, manual_b_thr_default = 2000; end
+                [userInput.manual_B_thr, userInput.bootstrap_thresholds] = UserInterface.configure_bootstrap_step( ...
+                    defaults.bootstrap_thresholds, manual_b_thr_default, lang.prompts.bootstrap_thresholds, lang, false);
+            else
+                userInput.manual_B_thr = [];
+            end
+        end 
         
         % Configuration of Power Analysis.
         userInput.run_power_analysis = UserInterface.get_yes_no_input(lang.prompts.run_power, defaults.run_power_analysis, lang);
