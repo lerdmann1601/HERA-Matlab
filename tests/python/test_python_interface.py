@@ -87,6 +87,9 @@ class TestRuntimeWrapper(unittest.TestCase):
                 "selected_permutations": [[1, 2], [2, 1]],
                 "output_dir": Path("/tmp/hera_test_out"),
                 "manual_B_thr": None,
+                "fixed_d_thresh": [0.2, None],
+                "fixed_rel_thresh": [0.05, 0.08],
+                "fixed_rel_sem_cap": True,
                 "seed": np.int64(123),
                 "tuple_pair": (1.5, 2.5),
             }
@@ -101,10 +104,16 @@ class TestRuntimeWrapper(unittest.TestCase):
         self.assertIsInstance(sent["custom_data"][0], _FakeMatlabDouble)
         self.assertIsInstance(sent["custom_data"][1], _FakeMatlabDouble)
         self.assertTrue(np.isnan(np.array(sent["custom_data"][1])[1, 0]))
-        # Numeric lists converted to matlab.double
+        # Numeric lists converted to matlab.double; mixed lists with None keep cell-array list with empty matlab.double
         self.assertIsInstance(sent["alphas"], _FakeMatlabDouble)
         self.assertIsInstance(sent["selected_permutations"], _FakeMatlabDouble)
         self.assertIsInstance(sent["tuple_pair"], _FakeMatlabDouble)
+        self.assertIsInstance(sent["fixed_rel_thresh"], _FakeMatlabDouble)
+        self.assertIsInstance(sent["fixed_d_thresh"], list)
+        self.assertEqual(sent["fixed_d_thresh"][0], 0.2)
+        self.assertIsInstance(sent["fixed_d_thresh"][1], _FakeMatlabDouble)
+        self.assertEqual(np.array(sent["fixed_d_thresh"][1]).size, 0)
+        self.assertIs(sent["fixed_rel_sem_cap"], True)
         # String lists stay list
         self.assertEqual(sent["metric_names"], ["M1", "M2"])
         # Path -> str, None -> empty matlab.double, NumPy scalar -> native int

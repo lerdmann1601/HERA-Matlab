@@ -11,6 +11,7 @@ classdef RunExecution
     %     worker scaling, default fallbacks, chunk alignment, RAM-safety override, and
     %     worker-aware single-wave batch splitting (target_min_batches)
     %   - get_parfor_limit: Worker cap and active_workers detection
+    %   - resolve_fixed_thresholds: Scalar/vector/JSON-null cell parsing, mixed mode, and domain validation
     %   - get_target_memory: Platform execution, lower-bound safety limits, custom overrides
     %
     % Author: Lukas von Erdmannsdorff
@@ -226,6 +227,77 @@ classdef RunExecution
             testCase.verifyLessThanOrEqual(lim2, 2);
             testCase.verifyGreaterThanOrEqual(act2, 1);
             testCase.verifyLessThanOrEqual(act2, lim2);
+        end
+
+        function test_resolve_fixed_thresholds_and_validators(testCase)
+            % Case: Fixed/Mixed threshold resolution, JSON-null cell decoding, validators, and summary formatting
+            import HERA.run.resolve_fixed_thresholds
+            import HERA.start.ConfigValidator
+            import HERA.start.UserInterface
+
+            [lang, ~] = HERA.test.TestHelper.get_test_resources();
+
+            % 1. Empty / default -> all dynamic
+            spec_def = resolve_fixed_thresholds(struct(), 3, lang);
+            testCase.verifyFalse(spec_def.any_fixed);
+            testCase.verifyFalse(spec_def.all_fixed);
+            testCase.verifyTrue(spec_def.any_dynamic);
+            testCase.verifyFalse(spec_def.fixed_rel_sem_cap);
+            testCase.verifyTrue(all(isnan(spec_def.fixed_d)));
+            testCase.verifyTrue(all(isnan(spec_def.fixed_rel)));
+
+            % 2. Scalar broadcast & full fixed
+            cfg_all = struct('fixed_d_thresh', 0.25, 'fixed_rel_thresh', 0.05, 'fixed_rel_sem_cap', true);
+            spec_all = resolve_fixed_thresholds(cfg_all, 2, lang);
+            testCase.verifyTrue(spec_all.all_fixed);
+            testCase.verifyFalse(spec_all.any_dynamic);
+            testCase.verifyTrue(spec_all.fixed_rel_sem_cap);
+            testCase.verifyEqual(spec_all.fixed_d, [0.25, 0.25]);
+            testCase.verifyEqual(spec_all.fixed_rel, [0.05, 0.05]);
+
+            % 3. Mixed JSON-decoded cell array with null -> NaN (dynamic)
+            decoded = jsondecode('{"fixed_d_thresh":[0.2, null, 0.15],"fixed_rel_thresh":[null, 0.05, null]}');
+            spec_mix = resolve_fixed_thresholds(decoded, 3, lang);
+            testCase.verifyTrue(spec_mix.any_fixed);
+            testCase.verifyTrue(spec_mix.any_dynamic);
+            testCase.verifyFalse(spec_mix.all_fixed);
+            testCase.verifyEqual(spec_mix.is_fixed_d, [true, false, true]);
+            testCase.verifyEqual(spec_mix.is_fixed_rel, [false, true, false]);
+            testCase.verifyEqual(spec_mix.fixed_d([1, 3]), [0.2, 0.15]);
+            testCase.verifyTrue(isnan(spec_mix.fixed_d(2)));
+            testCase.verifyEqual(spec_mix.fixed_rel(2), 0.05);
+
+            % 4. Fail-fast domain & shape validation
+            testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_d_thresh', 1.2), 2, lang), 'HERA:InvalidThreshold');
+            testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_d_thresh', -0.1), 2, lang), 'HERA:InvalidThreshold');
+            testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_rel_thresh', -0.01), 2, lang), 'HERA:InvalidThreshold');
+            testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_rel_thresh', Inf), 2, lang), 'HERA:InvalidThreshold');
+            testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_d_thresh', [0.1, 0.2]), 3, lang), 'HERA:InvalidThreshold');
+            testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_rel_sem_cap', 'yes'), 2, lang), 'HERA:InvalidThreshold');
+
+            % 5. Interactive validators & summary formatting
+            [ok_f_off, ~, ~] = ConfigValidator.validate_bootstrap_method('f', lang, false);
+            testCase.verifyFalse(ok_f_off, 'Fixed option must be rejected when allow_fixed is false');
+            [ok_f_on, ~, val_f] = ConfigValidator.validate_bootstrap_method('f', lang, true);
+            testCase.verifyTrue(ok_f_on);
+            testCase.verifyEqual(val_f, 'f');
+
+            [ok_empty, ~, val_empty] = ConfigValidator.validate_optional_threshold('', 0, 1, lang);
+            testCase.verifyTrue(ok_empty);
+            testCase.verifyTrue(isnan(val_empty));
+            [ok_d, ~, val_d] = ConfigValidator.validate_optional_threshold('0.3', 0, 1, lang);
+            testCase.verifyTrue(ok_d);
+            testCase.verifyEqual(val_d, 0.3);
+            [ok_bad, ~, ~] = ConfigValidator.validate_optional_threshold('1.5', 0, 1, lang);
+            testCase.verifyFalse(ok_bad);
+
+            cfg_sum = HERA.default();
+            cfg_sum.metric_names = {'M1', 'M2'};
+            cfg_sum.fixed_d_thresh = [0.2, 0.15];
+            cfg_sum.fixed_rel_thresh = [0.05, 0.05];
+            sum_str = UserInterface.get_bootstrap_string(cfg_sum, lang);
+            testCase.verifySubstring(sum_str, 'Fixed');
+            testCase.verifyFalse(contains(sum_str, 'Percentile-Bootstrap'));
         end
 
     end

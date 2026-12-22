@@ -41,10 +41,13 @@ When running `results = HERA.run_ranking(...)`, the returned structure contains 
 | `final_bootstrap_ranks` | `[N x B]` | Bootstrapped rank distribution for stability analysis. |
 | `ci_lower_rank` | `[N x 1]` | Lower bound of Rank Confidence Interval. |
 | `ci_upper_rank` | `[N x 1]` | Upper bound of Rank Confidence Interval. |
-| `thresholds.d_thresh` | `[1 x M]` | Final determined thresholds for Cliff's Delta. |
-| `thresholds.rel_thresh` | `[1 x M]` | Final determined thresholds for Relative Difference. |
-| `thresholds.rel_thresh_b` | `[1 x M]` | Raw bootstrap thresholds for Relative Difference (before SEM-cap). |
-| `thresholds.min_rel_thresh` | `[1 x M]` | Data-driven minimum thresholds for Relative Difference (SEM-cap). |
+| `thresholds.d_thresh` | `[1 x M]` | Final determined thresholds for Cliff's Delta (bootstrap or user-defined fixed). |
+| `thresholds.rel_thresh` | `[1 x M]` | Final determined thresholds for Relative Difference (effective cutoff applied in ranking & power). |
+| `thresholds.rel_thresh_b` | `[1 x M]` | Raw bootstrap thresholds for Relative Difference before SEM-cap (`NaN` for user-defined fixed metrics). |
+| `thresholds.min_rel_thresh` | `[1 x M]` | Data-driven minimum thresholds for Relative Difference (SEM-cap; informational only for fixed metrics when `fixed_rel_sem_cap = false`). |
+| `thresholds.is_fixed_d` | `[1 x M]` | Logical mask indicating which metrics used a user-defined fixed Cliff's Delta threshold. |
+| `thresholds.is_fixed_rel` | `[1 x M]` | Logical mask indicating which metrics used a user-defined fixed Relative Difference threshold. |
+| `thresholds.fixed_rel_sem_cap` | bool | Indicates whether the SEM minimum floor was enforced on fixed relative thresholds. |
 | **Statistics** | | |
 | `stats.mean` | `[N x M]` | Matrix of mean values per dataset (rows) and metric (columns). |
 | `stats.std` | `[N x M]` | Matrix of standard deviations per dataset (rows) and metric (columns). |
@@ -108,6 +111,6 @@ When running `results = HERA.run_ranking(...)`, the returned structure contains 
 | `meta.stability_analysis.ranks.detailed_stability` | `[]` | Empty (rank stability is only assessed globally). |
 | `meta.stability_analysis.ranks.converged` | bool | True if rank outputs safely stabilized. |
 | `meta.stability_analysis.ranks.elbow_indices` | `[1 x Curves]` | Elbow-point indices (fallback if convergence not reached). |
-| `meta.bootstrap_B.thresholds` | int | Final determined B used for Thresholds computation. |
+| `meta.bootstrap_B.thresholds` | int | Final determined B used for Thresholds computation (`0` when all thresholds are user-defined fixed). |
 | `meta.bootstrap_B.ci` | int | Final determined B used for BCa CI computation. |
 | `meta.bootstrap_B.ranks` | int | Final determined B used for Rank computation. |

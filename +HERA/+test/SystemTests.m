@@ -8,6 +8,7 @@ classdef SystemTests < matlab.unittest.TestCase
     %   3. NaN Robustness (Missing Data Handling in Developer Mode)
     %   4. Quiet Report Generation & Output Integrity
     %   5. Subject-ID Alignment Validation Across Metric Files
+    %   6. Fixed & Mixed User-Defined Effect-Size Thresholds (with/without SEM cap, Reports & JSON)
     %
     %   These tests ensure that the application entry points (start_ranking, run_ranking)
     %   correctly parse inputs and orchestrate the analysis pipeline.
@@ -355,6 +356,128 @@ classdef SystemTests < matlab.unittest.TestCase
             cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
 
             testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(userInput)), 'HERA:RunRanking:InvalidData');
+            clear cleanUpDiary;
+        end
+
+        function test_FixedAndMixedThresholds(testCase)
+            % Test 6: Fixed & Mixed Effect-Size Thresholds (End-to-End, Plots, JSON, SEM-Cap Toggle)
+            % Verifies:
+            %   A) All-fixed thresholds with fixed_rel_sem_cap = false skip threshold bootstrap
+            %      (meta.bootstrap_B.thresholds == 0), preserve exact user values without SEM override,
+            %      skip bootstrap/convergence threshold plots, and still generate Distribution_Effect_Sizes.png.
+            %   B) fixed_rel_sem_cap = true enforces max(fixed_rel_thresh, min_rel_thresh).
+            %   C) Mixed mode (JSON-style cell array with empty/NaN + fixed entries) runs bootstrap
+            %      only for dynamic entries, preserves fixed values, and produces valid plots & JSON.
+
+            fprintf('\n[SystemTest] Fixed & Mixed Effect-Size Thresholds...\n');
+
+            rng(314, 'twister');
+            m1 = 10 + randn(20, 4) + [0, 0.8, 1.6, 2.4];
+            m2 = 10 + randn(20, 4) + [0, 0.3, 0.6, 0.9];
+
+            originalLog = get(0, 'DiaryFile');
+            originalState = get(0, 'Diary');
+            cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
+
+            % --- Case A: All-fixed, fixed_rel_sem_cap = false, full reports enabled ---
+            outA = fullfile(testCase.tempDir, 'FixedAllOff');
+            uiA = struct();
+            uiA.custom_data = {m1, m2};
+            uiA.metric_names = {'M1', 'M2'};
+            uiA.dataset_names = {'A', 'B', 'C', 'D'};
+            uiA.ranking_mode = 'M1_M2';
+            uiA.output_dir = outA;
+            uiA.create_reports = true;
+            uiA.quiet_mode = true;
+            uiA.run_power_analysis = false;
+            uiA.run_sensitivity_analysis = false;
+            uiA.num_workers = 1;
+            uiA.check_updates = false;
+            uiA.manual_B_ci = 100;
+            uiA.manual_B_rank = 50;
+            uiA.fixed_d_thresh = [0.25, 0.15];
+            uiA.fixed_rel_thresh = [0.001, 0.002]; % Deliberately tiny (< SEM floor) to test SEM bypass
+            uiA.fixed_rel_sem_cap = false;
+
+            resA = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(uiA));
+            testCase.verifyEqual(resA.thresholds.d_thresh, [0.25, 0.15], 'AbsTol', 0);
+            testCase.verifyEqual(resA.thresholds.rel_thresh, [0.001, 0.002], 'AbsTol', 0, ...
+                'Fixed rel_thresh must not be SEM-capped when fixed_rel_sem_cap is false');
+            testCase.verifyTrue(all(isnan(resA.thresholds.rel_thresh_b)), 'rel_thresh_b must be NaN when fixed');
+            testCase.verifyEqual(resA.thresholds.is_fixed_d, [true, true]);
+            testCase.verifyEqual(resA.thresholds.is_fixed_rel, [true, true]);
+            testCase.verifyFalse(resA.thresholds.fixed_rel_sem_cap);
+            testCase.verifyEqual(resA.meta.bootstrap_B.thresholds, 0);
+            testCase.verifyEmpty(resA.meta.stability_analysis.thresholds);
+            testCase.verifyTrue(all(resA.thresholds.min_rel_thresh > 0.002), 'Test data should have SEM > 0.002');
+
+            % Verify Graphics outputs in Threshold_Analysis
+            runDirsA = dir(fullfile(outA, 'Ranking_*'));
+            testCase.verifyNotEmpty(runDirsA);
+            thrPlotDirA = fullfile(outA, runDirsA(1).name, 'Graphics', 'Threshold_Analysis');
+            testCase.verifyNotEmpty(dir(fullfile(thrPlotDirA, 'Distribution_Effect_Sizes_*.png')), ...
+                'Raw effect size distribution plot must still be generated in all-fixed mode');
+            testCase.verifyEmpty(dir(fullfile(thrPlotDirA, 'Distribution_Bootstrap_Thresholds_*.png')), ...
+                'Bootstrap threshold histogram must be skipped in all-fixed mode');
+            testCase.verifyEmpty(dir(fullfile(thrPlotDirA, 'Convergence_Thresholds_*.png')), ...
+                'Threshold convergence plots must be skipped in all-fixed mode');
+
+            % Verify exported configuration.json & data_*.json preserve fixed settings cleanly
+            cfgJsonA = jsondecode(fileread(fullfile(outA, runDirsA(1).name, 'configuration.json')));
+            testCase.verifyEqual(cfgJsonA.userInput.fixed_d_thresh(:)', [0.25, 0.15], 'AbsTol', 1e-12);
+            testCase.verifyEqual(cfgJsonA.userInput.fixed_rel_thresh(:)', [0.001, 0.002], 'AbsTol', 1e-12);
+            testCase.verifyFalse(cfgJsonA.userInput.fixed_rel_sem_cap);
+
+            % --- Case B: All-fixed, fixed_rel_sem_cap = true ---
+            uiB = uiA;
+            uiB.output_dir = fullfile(testCase.tempDir, 'FixedAllSemOn');
+            uiB.create_reports = false;
+            uiB.fixed_rel_sem_cap = true;
+            resB = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(uiB));
+            testCase.verifyEqual(resB.thresholds.rel_thresh, max([0.001, 0.002], resB.thresholds.min_rel_thresh), 'AbsTol', 1e-12, ...
+                'fixed_rel_sem_cap = true must enforce SEM floor on fixed rel_thresh');
+            testCase.verifyTrue(resB.thresholds.fixed_rel_sem_cap);
+
+            % --- Case C: Mixed mode (JSON-null cell array + NaN + auto-B convergence + plots) ---
+            outC = fullfile(testCase.tempDir, 'FixedMixed');
+            uiC = uiA;
+            uiC.output_dir = outC;
+            uiC.create_reports = true;
+            uiC.fixed_d_thresh = {0.22, []}; % Metric 1 fixed, Metric 2 dynamic
+            uiC.fixed_rel_thresh = [NaN, 0.08]; % Metric 1 dynamic, Metric 2 fixed
+            uiC.fixed_rel_sem_cap = false;
+            uiC.bootstrap_thresholds = struct('B_start', 50, 'B_step', 50, 'B_end', 150, ...
+                'n_trials', 4, 'min_steps_for_convergence_check', 10, ...
+                'convergence_tolerance', 0.01, 'smoothing_window', [], 'convergence_streak_needed', []);
+
+            resC = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(uiC));
+            testCase.verifyEqual(resC.thresholds.d_thresh(1), 0.22, 'AbsTol', 0);
+            testCase.verifyEqual(resC.thresholds.rel_thresh(2), 0.08, 'AbsTol', 0);
+            testCase.verifyTrue(isfinite(resC.thresholds.d_thresh(2)));
+            testCase.verifyTrue(isfinite(resC.thresholds.rel_thresh_b(1)));
+            testCase.verifyTrue(isnan(resC.thresholds.rel_thresh_b(2)));
+            testCase.verifyEqual(resC.thresholds.is_fixed_d, [true, false]);
+            testCase.verifyEqual(resC.thresholds.is_fixed_rel, [false, true]);
+            testCase.verifyGreaterThan(resC.meta.bootstrap_B.thresholds, 0);
+            testCase.verifyNotEmpty(resC.meta.stability_analysis.thresholds);
+
+            runDirsC = dir(fullfile(outC, 'Ranking_*'));
+            thrPlotDirC = fullfile(outC, runDirsC(1).name, 'Graphics', 'Threshold_Analysis');
+            testCase.verifyNotEmpty(dir(fullfile(thrPlotDirC, 'Distribution_Bootstrap_Thresholds_*.png')), ...
+                'Mixed mode must generate bootstrap threshold histogram');
+            testCase.verifyNotEmpty(dir(fullfile(thrPlotDirC, 'Distribution_Effect_Sizes_*.png')), ...
+                'Mixed mode must generate raw effect size histogram');
+            testCase.verifyNotEmpty(dir(fullfile(thrPlotDirC, 'Convergence_Thresholds_Global_*.png')), ...
+                'Mixed auto-B mode must generate convergence plots');
+
+            % Verify roundtrip reload of mixed configuration.json with JSON null entries
+            cfgJsonC = jsondecode(fileread(fullfile(outC, runDirsC(1).name, 'configuration.json')));
+            specReload = HERA.run.resolve_fixed_thresholds(cfgJsonC.userInput, 2);
+            testCase.verifyEqual(specReload.is_fixed_d, [true, false]);
+            testCase.verifyEqual(specReload.is_fixed_rel, [false, true]);
+            testCase.verifyEqual(specReload.fixed_d(1), 0.22, 'AbsTol', 1e-12);
+            testCase.verifyEqual(specReload.fixed_rel(2), 0.08, 'AbsTol', 1e-12);
+
             clear cleanUpDiary;
         end
     end

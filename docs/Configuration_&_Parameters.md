@@ -67,6 +67,10 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
     "manual_B_ci": 10000,
     "manual_B_rank": 500,
 
+    "fixed_d_thresh": [],
+    "fixed_rel_thresh": [],
+    "fixed_rel_sem_cap": false,
+
     "bootstrap_seed_offset": 1000,
 
     "bootstrap_thresholds": {
@@ -125,6 +129,9 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 | | `min_data_completeness` | double | `0.80` | Min fraction of valid pairs required (0.8 = 80%). |
 | **Statistics** | `ci_level` | double | `0.95` | Confidence interval level (e.g., 0.95 for 95%). |
 | | `alphas` | array | `[0.05, ...]` | Significance level for each metric. |
+| | `fixed_d_thresh` | double/array/[] | `[]` | Optional fixed Cliff's Delta threshold(s) in `[0, 1]` (scalar or `[1 x M]` array; `[]`/`null`/`NaN` entries use dynamic Percentile-Bootstrap). |
+| | `fixed_rel_thresh` | double/array/[] | `[]` | Optional fixed Relative Difference threshold(s) `>= 0` (scalar or `[1 x M]` array; `[]`/`null`/`NaN` entries use dynamic Percentile-Bootstrap). |
+| | `fixed_rel_sem_cap` | bool | `false` | If `true`, enforces the data-driven SEM minimum floor (`max(fixed_rel_thresh, min_rel_thresh)`) on fixed relative thresholds; if `false`, fixed values are used verbatim. |
 | | `power_simulations` | int | `10000` | Number of simulations for power analysis. |
 | **System** | `check_updates` | bool | `true` | Check GitHub Releases for newer HERA versions on startup. |
 | | `reproducible` | bool | `true` | Use fixed RNG seed. |

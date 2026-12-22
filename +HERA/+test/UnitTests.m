@@ -149,6 +149,11 @@ classdef UnitTests < matlab.unittest.TestCase
             RunExecution.test_worker_aware_batch_splitting_and_parfor_limit(testCase);
         end
 
+        function test_resolve_fixed_thresholds_and_validators(testCase)
+            import HERA.test.unit.RunExecution
+            RunExecution.test_resolve_fixed_thresholds_and_validators(testCase);
+        end
+
         %% --- Core Ranking & Borda Guards ---
         function test_borda_single_dataset(testCase)
             import HERA.test.unit.RankingGuards

@@ -274,13 +274,13 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
-comprising **66 test cases** organized into four suites:
+comprising **68 test cases** organized into four suites:
 
-1. **Unit Tests** (29 cases): Checks individual components, helper functions,
-    execution logic (Run/Start packages), RAM-aware batch sizing, configuration
-    validation/defaults (including fail-fast `ranking_mode` validation),
-    visual plot invariants, and Borda edge cases to ensure specific parts of the
-    code work correctly.
+1. **Unit Tests** (30 cases): Checks individual components, helper functions,
+    execution logic (Run/Start packages), RAM-aware batch sizing, fixed/mixed
+    threshold resolution, configuration validation/defaults (including fail-fast
+    `ranking_mode` validation), visual plot invariants, and Borda edge cases to
+    ensure specific parts of the code work correctly.
 2. **Statistical Tests** (13 cases): Verifies the core mathematical functions
     (e.g., Jackknife, Cliff's Delta, Relative Difference, BCa intervals, elbow
     detection, convergence checks), chunked RNG hardware-invariance, column-order
@@ -289,10 +289,10 @@ comprising **66 test cases** organized into four suites:
 3. **Scientific Tests** (19 cases): Comprehensive validation of ranking logic,
     statistical accuracy, and robustness against edge cases (e.g., zero
     variance, outliers, missing data).
-4. **System Tests** (5 cases): Runs the entire HERA pipeline from start to
+4. **System Tests** (6 cases): Runs the entire HERA pipeline from start to
     finish to ensure that the JSON configuration (batch), Developer API, `NaN`
-    data handling, quiet report/output integrity, and subject-ID alignment
-    validation are working correctly.
+    data handling, fixed/mixed user-defined thresholds, quiet report/output
+    integrity, and subject-ID alignment validation are working correctly.
 
 In addition, the repository includes **22 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
