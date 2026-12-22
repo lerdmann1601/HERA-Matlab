@@ -161,6 +161,25 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
             ax = nexttile;
             
             current_stability_curve_plotted = squeeze(stability_matrix(es_type, actual_metric_idx, :));
+            subplot_title_str = sprintf('%s - %s', metric_names{actual_metric_idx}, effect_type_names{es_type});
+
+            % In mixed mode, fixed thresholds have all-NaN stability curves -> show clean notice.
+            if all(~isfinite(current_stability_curve_plotted))
+                xlim(ax, [0, 1]);
+                ylim(ax, [0, 1]);
+                xticks(ax, []);
+                yticks(ax, []);
+                text(ax, 0.5, 0.5, lang.plots.misc.fixed_no_bootstrap, ...
+                    'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
+                    'FontSize', styles.font.label, 'Color', styles.colors.text);
+                box(ax, 'on');
+                set(ax, 'Color', styles.colors.background, 'FontSize', styles.font.tick, ...
+                    'XColor', styles.colors.text, 'YColor', styles.colors.text);
+                title(ax, subplot_title_str, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
+                xlabel(ax, lang.plots.xlabels.bootstraps, 'FontSize', styles.font.label, 'Color', styles.colors.text);
+                ylabel(ax, lang.plots.ylabels.stability, 'FontSize', styles.font.label, 'Color', styles.colors.text);
+                continue;
+            end
             
             % Plot the raw stability curve.
             p1 = plot(ax, B_vector, current_stability_curve_plotted * 100, '-o', 'LineWidth', 1.5, 'MarkerSize', 5, ...
@@ -174,7 +193,6 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
             hold(ax, 'on');
             set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color);
             
-            subplot_title_str = sprintf('%s - %s', metric_names{actual_metric_idx}, effect_type_names{es_type});
             title(ax, subplot_title_str, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none'); 
             
             % Sets initial axis limits.
@@ -193,10 +211,10 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
                     k_elbow_idx = actual_metric_idx + num_metrics_actual;
                 end
                 
-                % Get the specific elbow index for this subplot
+                % Get the specific elbow index for this subplot (guard NaN entries from mixed mode)
                 local_elbow_idx = elbow_indices(k_elbow_idx);
                 
-                if local_elbow_idx <= numel(current_stability_curve_plotted)
+                if isfinite(local_elbow_idx) && local_elbow_idx >= 1 && local_elbow_idx <= numel(current_stability_curve_plotted)
                     x_local = B_vector(local_elbow_idx);
                     y_local = current_stability_curve_plotted(local_elbow_idx) * 100;
             
