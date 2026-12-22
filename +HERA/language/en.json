@@ -65,6 +65,7 @@
         "reproducible": "Make analysis reproducible?",
         "seed": "  Enter a seed (integer)",
         "workers": "\nEnter number of CPU cores (e.g., 4 or 'auto')",
+        "thresholds_mode_header": "Effect-Size Thresholds (dynamic bootstrap [default] or fixed)",
         "bootstrap_thresholds": "Determine bootstrap count for Thresholds",
         "bootstrap_bca": "Determine bootstrap count for BCa CIs",
         "bootstrap_ranking": "Determine bootstrap count for Ranking",
@@ -120,8 +121,8 @@
         "fixed_thresholds_header": "\nFixed Effect-Size Thresholds",
         "fixed_thresholds_hint": "  Enter a fixed value, or press Enter to determine that threshold dynamically via bootstrap.",
         "fixed_delta_prompt": "  Fixed Cliff's Delta threshold for metric %d (%s) [0..1, Enter = dynamic]: ",
-        "fixed_rel_prompt": "  Fixed Relative Difference threshold for metric %d (%s) [>= 0, Enter = dynamic]: ",
-        "fixed_rel_sem_cap": "  Enforce data-driven SEM minimum floor on fixed relative thresholds?",
+        "fixed_rel_prompt": "  Fixed Relative Difference threshold for metric %d (%s) [ratio >= 0, e.g. 0.05 = 5%%, Enter = dynamic]: ",
+        "fixed_rel_sem_cap": "  Enforce data-driven SEM minimum floor on fixed relative thresholds (n = exact fixed value, y = max(fixed, SEM))?",
         "fixed_mixed_bootstrap_prompt": "\nSome thresholds were left dynamic. Configure bootstrap settings for the remaining dynamic thresholds:",
         "adjust_convergence": "   Adjust convergence search parameters?"
     },

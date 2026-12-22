@@ -108,7 +108,7 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
                 if ~isempty(defaults.manual_B_ci),  manual_b_ci_default  = defaults.manual_B_ci;  else, manual_b_ci_default  = 10000; end
                 if ~isempty(defaults.manual_B_rank),manual_b_rank_default = defaults.manual_B_rank;else, manual_b_rank_default = 500; end
                 
-                fprintf('\n%s:\n', lang.prompts.bootstrap_thresholds);
+                fprintf('\n%s:\n', lang.prompts.thresholds_mode_header);
                 [userInput.manual_B_thr, userInput.bootstrap_thresholds, useFixedThresholds] = UserInterface.configure_bootstrap_step( ...
                     defaults.bootstrap_thresholds, manual_b_thr_default, lang.prompts.bootstrap_thresholds, lang, true);
                 
