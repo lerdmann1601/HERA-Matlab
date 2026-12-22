@@ -422,11 +422,35 @@ classdef SystemTests < matlab.unittest.TestCase
             testCase.verifyEmpty(dir(fullfile(thrPlotDirA, 'Convergence_Thresholds_*.png')), ...
                 'Threshold convergence plots must be skipped in all-fixed mode');
 
-            % Verify exported configuration.json & data_*.json preserve fixed settings cleanly
-            cfgJsonA = jsondecode(fileread(fullfile(outA, runDirsA(1).name, 'configuration.json')));
+            % Verify exported configuration.json, data_*.json, log_*.csv & PDF reports
+            runDirA = fullfile(outA, runDirsA(1).name);
+            cfgJsonA = jsondecode(fileread(fullfile(runDirA, 'configuration.json')));
             testCase.verifyEqual(cfgJsonA.userInput.fixed_d_thresh(:)', [0.25, 0.15], 'AbsTol', 1e-12);
             testCase.verifyEqual(cfgJsonA.userInput.fixed_rel_thresh(:)', [0.001, 0.002], 'AbsTol', 1e-12);
             testCase.verifyFalse(cfgJsonA.userInput.fixed_rel_sem_cap);
+
+            dataJsonFilesA = dir(fullfile(runDirA, 'Output', 'data_*.json'));
+            testCase.verifyNotEmpty(dataJsonFilesA, 'data_*.json must be exported in all-fixed mode');
+            dataJsonA = jsondecode(fileread(fullfile(runDirA, 'Output', dataJsonFilesA(1).name)));
+            testCase.verifyEqual(dataJsonA.thresholds.d_thresh(:)', [0.25, 0.15], 'AbsTol', 1e-12);
+            testCase.verifyEqual(dataJsonA.thresholds.rel_thresh(:)', [0.001, 0.002], 'AbsTol', 1e-12);
+            testCase.verifyEqual(logical(dataJsonA.thresholds.is_fixed_d(:)'), [true, true]);
+            testCase.verifyEqual(logical(dataJsonA.thresholds.is_fixed_rel(:)'), [true, true]);
+            testCase.verifyFalse(dataJsonA.thresholds.fixed_rel_sem_cap);
+            testCase.verifyEqual(dataJsonA.meta.bootstrap_B.thresholds, 0);
+
+            logFilesA = dir(fullfile(runDirA, 'Output', 'log_*.csv'));
+            testCase.verifyNotEmpty(logFilesA, 'log_*.csv must be exported in all-fixed mode');
+            TlogA = readtable(fullfile(runDirA, 'Output', logFilesA(1).name), 'VariableNamingRule', 'preserve');
+            m1RowsA = strcmp(string(TlogA.Test), "M1");
+            testCase.verifyTrue(any(m1RowsA));
+            testCase.verifyEqual(TlogA.("Delta-Thr")(m1RowsA), repmat(0.25, sum(m1RowsA), 1), 'AbsTol', 1e-9);
+            testCase.verifyEqual(TlogA.("Rel-Thr")(m1RowsA), repmat(0.001, sum(m1RowsA), 1), 'AbsTol', 1e-9);
+
+            testCase.verifyNotEmpty(dir(fullfile(runDirA, 'PDF', 'Bootstrap_Report_*.pdf')), ...
+                'Bootstrap_Report.pdf must still be created (includes raw effect sizes & BCa plots)');
+            testCase.verifyEmpty(dir(fullfile(runDirA, 'PDF', 'Convergence_Report_*.pdf')), ...
+                'Convergence_Report.pdf must be skipped when thresholds are fixed and BCa/Rank use manual B');
 
             % --- Case B: All-fixed, fixed_rel_sem_cap = true ---
             uiB = uiA;
@@ -477,6 +501,76 @@ classdef SystemTests < matlab.unittest.TestCase
             testCase.verifyEqual(specReload.is_fixed_rel, [false, true]);
             testCase.verifyEqual(specReload.fixed_d(1), 0.22, 'AbsTol', 1e-12);
             testCase.verifyEqual(specReload.fixed_rel(2), 0.08, 'AbsTol', 1e-12);
+
+            % --- Case D: Functional Impact on Ranking, Power & Sensitivity Permutations ---
+            % Use identical strong signal in M1 and M2 (reversed columns): extreme fixed cutoff on M1 (0.99)
+            % must suppress all M1 wins & power, while low cutoff on M2 (0.05) permits wins & positive power.
+            uiD = uiA;
+            uiD.custom_data = {m1, m1(:, [4, 3, 2, 1])};
+            uiD.output_dir = fullfile(testCase.tempDir, 'FixedImpact');
+            uiD.create_reports = false;
+            uiD.run_power_analysis = true;
+            uiD.power_simulations = 20;
+            uiD.run_sensitivity_analysis = true;
+            uiD.fixed_d_thresh = [0.99, 0.05];
+            uiD.fixed_rel_thresh = [0.0, 0.0];
+            uiD.fixed_rel_sem_cap = false;
+
+            resD = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(uiD));
+            testCase.verifyFalse(any(resD.all_sig_matrices{1}, 'all'), ...
+                'Fixed d_thresh = 0.99 on M1 must suppress all pairwise wins in M1');
+            testCase.verifyTrue(all(resD.power_results.power_matrices{1} == 0), ...
+                'Fixed d_thresh = 0.99 on M1 must yield 0 empirical power for M1');
+            testCase.verifyTrue(any(resD.all_sig_matrices{2}, 'all'), ...
+                'Low fixed threshold (0.05) on M2 must preserve significant wins in M2');
+            testCase.verifyTrue(any(resD.power_results.power_matrices{2} > 0), ...
+                'Low fixed threshold (0.05) on M2 must yield positive empirical power in M2');
+            testCase.verifyEqual(size(resD.all_permutation_ranks), [4, 2], ...
+                'Sensitivity analysis must execute both permutations with permuted fixed thresholds');
+
+            % --- Case E: End-to-End JSON Batch Mode via start_ranking('configFile', ...) with JSON null ---
+            batchDataDir = fullfile(testCase.tempDir, 'FixedBatchData');
+            mkdir(batchDataDir);
+            subj_ids = arrayfun(@(i) sprintf('S%02d', i), (1:20)', 'UniformOutput', false);
+            writetable(table(subj_ids, m1(:,1), m1(:,2), m1(:,3), m1(:,4), 'VariableNames', {'Subject_ID', 'A', 'B', 'C', 'D'}), ...
+                fullfile(batchDataDir, 'M1.csv'));
+            writetable(table(subj_ids, m2(:,1), m2(:,2), m2(:,3), m2(:,4), 'VariableNames', {'Subject_ID', 'A', 'B', 'C', 'D'}), ...
+                fullfile(batchDataDir, 'M2.csv'));
+
+            batchOutDir = fullfile(testCase.tempDir, 'FixedBatchOut');
+            batchCfg = struct();
+            batchCfg.userInput.folderPath = batchDataDir;
+            batchCfg.userInput.fileType = '.csv';
+            batchCfg.userInput.metric_names = {'M1', 'M2'};
+            batchCfg.userInput.ranking_mode = 'M1_M2';
+            batchCfg.userInput.output_dir = batchOutDir;
+            batchCfg.userInput.create_reports = false;
+            batchCfg.userInput.quiet_mode = true;
+            batchCfg.userInput.run_power_analysis = false;
+            batchCfg.userInput.run_sensitivity_analysis = false;
+            batchCfg.userInput.num_workers = 1;
+            batchCfg.userInput.check_updates = false;
+            batchCfg.userInput.manual_B_thr = 50;
+            batchCfg.userInput.manual_B_ci = 50;
+            batchCfg.userInput.manual_B_rank = 30;
+            batchCfg.userInput.fixed_d_thresh = [0.22, NaN];   % Encodes to [0.22, null] in JSON
+            batchCfg.userInput.fixed_rel_thresh = [NaN, 0.08]; % Encodes to [null, 0.08] in JSON
+            batchCfg.userInput.fixed_rel_sem_cap = false;
+
+            batchJsonPath = fullfile(testCase.tempDir, 'fixed_batch_config.json');
+            writelines(string(jsonencode(batchCfg, 'PrettyPrint', true)), batchJsonPath);
+            HERA.test.TestHelper.runQuiet(@() HERA.start_ranking('configFile', batchJsonPath));
+
+            runDirsE = dir(fullfile(batchOutDir, 'Ranking_*'));
+            testCase.verifyNotEmpty(runDirsE, 'Batch mode run folder must be created');
+            dataJsonFilesE = dir(fullfile(batchOutDir, runDirsE(1).name, 'Output', 'data_*.json'));
+            testCase.verifyNotEmpty(dataJsonFilesE, 'Batch mode must export data_*.json');
+            dataJsonE = jsondecode(fileread(fullfile(batchOutDir, runDirsE(1).name, 'Output', dataJsonFilesE(1).name)));
+            testCase.verifyEqual(dataJsonE.thresholds.d_thresh(1), 0.22, 'AbsTol', 1e-12);
+            testCase.verifyEqual(dataJsonE.thresholds.rel_thresh(2), 0.08, 'AbsTol', 1e-12);
+            testCase.verifyEqual(logical(dataJsonE.thresholds.is_fixed_d(:)'), [true, false]);
+            testCase.verifyEqual(logical(dataJsonE.thresholds.is_fixed_rel(:)'), [false, true]);
+            testCase.verifyEqual(dataJsonE.meta.bootstrap_B.thresholds, 50);
 
             clear cleanUpDiary;
         end

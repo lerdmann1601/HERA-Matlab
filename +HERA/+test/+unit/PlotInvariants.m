@@ -395,7 +395,52 @@ classdef PlotInvariants
             testCase.verifyEmpty(findall(ax_d1, 'Type', 'Line'), 'Raw |Cliff''s Delta| histogram must not draw a KDE overlay');
             testCase.verifyEmpty(findall(ax_r1, 'Type', 'Line'), 'Raw RelDiff histogram must not draw a KDE overlay');
 
-            clear cleanup_2 cleanup_1 cleanup_dir;
+            % --- Fixed & Mixed Threshold Overlay Verification ---
+            % 1. All-fixed with SEM override on RelDiff -> Plot 1 skipped; Plot 2 overlays exact ConstantLines
+            cfg_fix = struct('timestamp', 'TestThrFixed', 'fixed_d_thresh', [0.35, 0.50], ...
+                'fixed_rel_thresh', [0.05, 0.25], 'fixed_rel_sem_cap', true);
+            spec_fix = HERA.run.resolve_fixed_thresholds(cfg_fix, 2, lang);
+            [h_thr_f, h_raw_f] = HERA.test.TestHelper.runQuiet(@() HERA.plot.threshold_distributions( ...
+                {[], []}, {[], []}, d_mat(:, 1:2), r_mat(:, 1:2), ...
+                [0.35, 0.50], [0.18, 0.25], [NaN, NaN], 0, {'M1', 'M2'}, styles, lang, tmp_dir, cfg_fix, spec_fix));
+            cleanup_f = onCleanup(@() close([h_thr_f(isgraphics(h_thr_f)), h_raw_f(isgraphics(h_raw_f))]));
+
+            testCase.verifyEmpty(h_thr_f, 'Plot 1 must be skipped when all thresholds are fixed');
+            testCase.verifyTrue(isgraphics(h_raw_f), 'Plot 2 must still render in all-fixed mode');
+            ax_raw_f = findall(h_raw_f, 'Type', 'axes');
+            ax_fd1 = ax_raw_f(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Cliff''s Delta'), ax_raw_f));
+            ax_fr1 = ax_raw_f(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Rel Diff'), ax_raw_f));
+            ax_fr2 = ax_raw_f(arrayfun(@(a) strcmp(a.Title.String, 'M2 - Rel Diff'), ax_raw_f));
+            xl_fd1 = findall(ax_fd1, 'Type', 'ConstantLine');
+            xl_fr1 = findall(ax_fr1, 'Type', 'ConstantLine');
+            xl_fr2 = findall(ax_fr2, 'Type', 'ConstantLine');
+            testCase.verifyEqual(sort([xl_fd1.Value]), 0.35, 'AbsTol', 1e-12, 'Fixed Cliff''s Delta line must be drawn at 0.35');
+            testCase.verifyEqual(sort([xl_fr1.Value]), [0.05, 0.18], 'AbsTol', 1e-12, 'SEM-capped fixed RelDiff must draw both fixed (0.05) and SEM (0.18) lines');
+            testCase.verifyEqual(sort([xl_fr2.Value]), 0.25, 'AbsTol', 1e-12, 'Uncapped fixed RelDiff must draw only the fixed (0.25) line');
+
+            % 2. Mixed mode -> Plot 1 renders placeholder on fixed tiles & histogram on dynamic tiles;
+            %    Plot 2 draws ConstantLine ONLY on fixed tiles (and none on dynamic tiles)
+            cfg_mix = struct('timestamp', 'TestThrMixed', 'fixed_d_thresh', [0.35, NaN], ...
+                'fixed_rel_thresh', [NaN, 0.25], 'fixed_rel_sem_cap', false);
+            spec_mix = HERA.run.resolve_fixed_thresholds(cfg_mix, 2, lang);
+            [h_thr_m, h_raw_m] = HERA.test.TestHelper.runQuiet(@() HERA.plot.threshold_distributions( ...
+                {[], boot_d{1}}, {boot_r{1}, []}, d_mat(:, 1:2), r_mat(:, 1:2), ...
+                [0.35, 0.30], [0.18, 0.25], [0.12, NaN], 100, {'M1', 'M2'}, styles, lang, tmp_dir, cfg_mix, spec_mix));
+            cleanup_m = onCleanup(@() close([h_thr_m(isgraphics(h_thr_m)), h_raw_m(isgraphics(h_raw_m))]));
+
+            testCase.verifyTrue(isgraphics(h_thr_m) && isgraphics(h_raw_m), 'Both plots must render in mixed mode');
+            ax_thr_m = findall(h_thr_m, 'Type', 'axes');
+            ax_raw_m = findall(h_raw_m, 'Type', 'axes');
+            ax_mt_d1 = ax_thr_m(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Cliff''s Delta'), ax_thr_m));
+            ax_mt_d2 = ax_thr_m(arrayfun(@(a) strcmp(a.Title.String, 'M2 - Cliff''s Delta'), ax_thr_m));
+            ax_mr_d1 = ax_raw_m(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Cliff''s Delta'), ax_raw_m));
+            ax_mr_d2 = ax_raw_m(arrayfun(@(a) strcmp(a.Title.String, 'M2 - Cliff''s Delta'), ax_raw_m));
+            testCase.verifyEmpty(findall(ax_mt_d1, 'Type', 'Histogram'), 'Fixed tile in Plot 1 must show placeholder, not histogram');
+            testCase.verifyNotEmpty(findall(ax_mt_d2, 'Type', 'Histogram'), 'Dynamic tile in Plot 1 must show bootstrap histogram');
+            testCase.verifyEqual([findall(ax_mr_d1, 'Type', 'ConstantLine').Value], 0.35, 'AbsTol', 1e-12);
+            testCase.verifyEmpty(findall(ax_mr_d2, 'Type', 'ConstantLine'), 'Dynamic tile in Plot 2 must not draw a fixed threshold line');
+
+            clear cleanup_m cleanup_f cleanup_2 cleanup_1 cleanup_dir;
         end
 
     end
