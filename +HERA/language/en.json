@@ -17,6 +17,7 @@
         "abort_char": "a",
         "robust_char": "r",
         "simple_char": "s",
+        "fixed_char": "f",
         "all": "all",
         "auto": "auto",
         "or": "or"
@@ -111,9 +112,17 @@
         "choice_manual": "Manual B-value",
         "choice_robust": "Robust search",
         "choice_simple": "Simple search",
+        "choice_fixed": "Fixed thresholds",
         "manual_b_value": "  Manual B value",
         "robust_search_selected": "-> Robust automatic search selected for %s.",
         "simple_search_selected": "-> Simple automatic search selected for %s.",
+        "fixed_thresholds_selected": "-> Fixed thresholds selected. Values will be entered per metric after metric selection.",
+        "fixed_thresholds_header": "\nFixed Effect-Size Thresholds",
+        "fixed_thresholds_hint": "  Enter a fixed value, or press Enter to determine that threshold dynamically via bootstrap.",
+        "fixed_delta_prompt": "  Fixed Cliff's Delta threshold for metric %d (%s) [0..1, Enter = dynamic]: ",
+        "fixed_rel_prompt": "  Fixed Relative Difference threshold for metric %d (%s) [>= 0, Enter = dynamic]: ",
+        "fixed_rel_sem_cap": "  Enforce data-driven SEM minimum floor on fixed relative thresholds?",
+        "fixed_mixed_bootstrap_prompt": "\nSome thresholds were left dynamic. Configure bootstrap settings for the remaining dynamic thresholds:",
         "adjust_convergence": "   Adjust convergence search parameters?"
     },
     "errors": {
@@ -163,6 +172,13 @@
         "invalid_config_missing_field": "Configuration file \"%s\" does not contain a \"userInput\" field.",
         "invalid_sims_value": "Invalid 'sims' value: %s (expected positive integer).",
         "invalid_sims_type": "Invalid 'sims' value (expected positive integer).",
+        "invalid_fixed_threshold_type": "Invalid \"%s\": expected a numeric scalar, vector, or cell array.",
+        "invalid_fixed_threshold_length": "Invalid \"%s\": expected empty, scalar, or %d element(s) matching metric_names, got %d.",
+        "invalid_fixed_threshold_range": "Invalid \"%s\" value %.6g at metric %d: must be a finite number in [%g, %g] (or NaN/empty for dynamic).",
+        "invalid_fixed_threshold_nonneg": "Invalid \"%s\" value %.6g at metric %d: must be a finite number >= %g (or NaN/empty for dynamic).",
+        "invalid_fixed_sem_cap": "Invalid \"fixed_rel_sem_cap\" value: expected logical true/false.",
+        "invalid_optional_threshold_range": "ERROR: Please enter a number between %g and %g, or press Enter for dynamic.",
+        "invalid_optional_threshold_nonneg": "ERROR: Please enter a number >= %g, or press Enter for dynamic.",
         "user_exit": "User aborted the configuration."
     },
     "warnings": {
@@ -194,6 +210,8 @@
         "percentile_manual": "Percentile-Bootstrap: Manual (B = %d)",
         "percentile_simple": "Percentile-Bootstrap: Automatic (Simple)",
         "percentile_robust": "Percentile-Bootstrap: Automatic (Robust)",
+        "thresholds_fixed": "Thresholds: Fixed (Delta: %s, RelDiff: %s, SEM-cap: %s)",
+        "thresholds_mixed": "Thresholds: Mixed (Delta: %s, RelDiff: %s, SEM-cap: %s)",
         "bca_manual": "BCa-Bootstrap: Manual (B = %d)",
         "bca_simple": "BCa-Bootstrap: Automatic (Simple)",
         "bca_robust": "BCa-Bootstrap: Automatic (Robust)",
@@ -228,6 +246,12 @@
         "percentile_bootstrap": "Percentile-Bootstrap for Thresholds",
         "method_manual": "Method: Manual (B = %d)",
         "method_auto": "Method: Automatic (Convergence search)",
+        "method_fixed": "Method: Fixed thresholds (Bootstrap skipped)",
+        "method_mixed": "Method: Mixed (Fixed + Bootstrap for remaining dynamic thresholds)",
+        "fixed_delta_values": "Fixed Cliff's Delta:     %s",
+        "fixed_rel_values": "Fixed Rel. Difference:   %s",
+        "fixed_sem_cap_on": "SEM floor on fixed Rel.: Enabled (max(fixed, SEM))",
+        "fixed_sem_cap_off": "SEM floor on fixed Rel.: Disabled (exact fixed value)",
         "convergence_simple": "Convergence search: Simple",
         "convergence_robust": "Convergence search: Robust",
         "smoothing_window": "Smoothing window:   %d",
@@ -302,6 +326,8 @@
         "toolboxes_install_instruction": "\nPlease install them via the Add-On Explorer."
     },
     "thresholds": {
+        "fixed_all_info": "Using user-defined fixed thresholds for all metrics (Percentile-Bootstrap skipped).",
+        "fixed_mixed_info": "Using mixed thresholds (fixed overrides combined with Percentile-Bootstrap for dynamic entries).",
         "manual_b_info": "Manual Percentile-Bootstrap count B = %d is used for thresholds.",
         "searching_optimal_b": "Searching for optimal Percentile-Bootstrap count (B) for thresholds",
         "primary_criterion": "Primary: IQR/Median-Ratio",
@@ -416,14 +442,25 @@
             "win_criterion2": "Cliff's Delta is above the threshold",
             "win_criterion3": "Relative difference is above the threshold",
             "bootstrap_summary_thr": "A Percentile-Bootstrap with B = %d was used to calculate the thresholds.",
+            "bootstrap_summary_thr_fixed": "User-defined fixed thresholds were used (Percentile-Bootstrap skipped).",
+            "bootstrap_summary_thr_mixed": "A Percentile-Bootstrap with B = %d was used for dynamic thresholds (remaining thresholds fixed).",
             "bootstrap_summary_ci": "A BCa-Bootstrap with B = %d was performed to calculate the %g%% CI of the dataset comparisons.",
             "bootstrap_summary_rank": "To calculate the %g%% Rank-CI of the ranking, the analysis was run in a Cluster-Bootstrap with B = %d."
         },
         "thresholds": {
             "delta_header": "Threshold for Cliff's Delta (lower %g%% CI of the 50th percentile of Cliff's Delta of all dataset comparisons):",
+            "delta_header_fixed": "Threshold for Cliff's Delta (user-defined fixed):",
+            "delta_header_mixed": "Threshold for Cliff's Delta (mixed: fixed / lower %g%% bootstrap CI):",
             "rel_diff_header": "Threshold for relative mean differences (lower %g%% CI of the 50th percentile of relative mean differences):",
+            "rel_diff_header_fixed": "Threshold for relative mean differences (user-defined fixed):",
+            "rel_diff_header_mixed": "Threshold for relative mean differences (mixed: fixed / lower %g%% bootstrap CI):",
             "sem_protection_header": "\nProtection against small mean differences and influence from slight noise/signal fluctuations:",
-            "sem_protection_desc": "Minimum threshold for relative mean differences based on the %g%% CI of the 50th percentile of the SEM of all datasets"
+            "sem_protection_desc": "Minimum threshold for relative mean differences based on the %g%% CI of the 50th percentile of the SEM of all datasets",
+            "sem_protection_fixed_enforced": "Minimum threshold enforced as lower bound on fixed relative thresholds (fixed_rel_sem_cap = true; %g%% CI of the 50th percentile of the SEM):",
+            "sem_protection_info_only": "Data-driven SEM reference (%g%% CI of the 50th percentile of the SEM; informational only, not applied to fixed thresholds):",
+            "tag_fixed": "Fixed",
+            "tag_bootstrap": "Bootstrap",
+            "tag_sem_capped": "Fixed: %.3f, SEM-capped to %.3f"
         },
         "metric1": {
             "header": "=== %s Comparison: Analysis and Initial Ranking ===",
@@ -621,6 +658,10 @@
             "optimal_b_text": "  B = %d",
             "boot_thr": " Boot-Thr. = %.3f",
             "sem_thr": " SEM-Thr. = %.3f",
+            "fixed_thr": " Fixed-Thr. = %.3f",
+            "fixed_no_bootstrap": "Fixed threshold\n(no bootstrap)",
+            "fixed_no_bootstrap_val": "Fixed threshold: %.3f\n(no bootstrap)",
+            "fixed_no_bootstrap_sem": "Fixed threshold: %.3f\n(SEM-capped to %.3f)",
             "optimal_b": "  Optimal B = %d"
         },
         "table": {

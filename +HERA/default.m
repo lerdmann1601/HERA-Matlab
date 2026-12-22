@@ -74,6 +74,13 @@ defaults.manual_B_thr = [];
 defaults.manual_B_ci = [];
 defaults.manual_B_rank = [];
 
+% Fixed Effect-Size Thresholds (Empty = Dynamic Bootstrap Mode)
+% Scalar or [1 x M] vector; [] or NaN entries fall back to dynamic bootstrap per metric.
+% Set fixed_rel_sem_cap = true to enforce the data-driven SEM minimum floor on fixed relative thresholds.
+defaults.fixed_d_thresh = [];
+defaults.fixed_rel_thresh = [];
+defaults.fixed_rel_sem_cap = false;
+
 % Thresholds (Percentile Bootstrap)
 cfg_thr = struct();
 cfg_thr.B_start = 100;

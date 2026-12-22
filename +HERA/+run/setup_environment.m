@@ -132,6 +132,20 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput.alphas = repmat(userInput.alphas(1), 1, num_metrics);
     end
 
+    % Validate and normalize optional fixed effect-size thresholds fail-fast before pool startup
+    thr_spec = HERA.run.resolve_fixed_thresholds(userInput, num_metrics, lang);
+    if any(thr_spec.is_fixed_d)
+        userInput.fixed_d_thresh = thr_spec.fixed_d;
+    else
+        userInput.fixed_d_thresh = [];
+    end
+    if any(thr_spec.is_fixed_rel)
+        userInput.fixed_rel_thresh = thr_spec.fixed_rel;
+    else
+        userInput.fixed_rel_thresh = [];
+    end
+    userInput.fixed_rel_sem_cap = thr_spec.fixed_rel_sem_cap;
+
     % Ensure Permutations exist (Row 1 is always the primary hierarchy [1, 2, ..., M])
     if isempty(userInput.selected_permutations)
         if userInput.run_sensitivity_analysis && num_metrics > 1
@@ -152,6 +166,9 @@ function [userInput, setupData] = setup_environment(userInput)
     userInput.config.metric_names = userInput.metric_names;
     userInput.config.alphas = userInput.alphas;
     userInput.config.selected_permutations = userInput.selected_permutations;
+    userInput.config.fixed_d_thresh = userInput.fixed_d_thresh;
+    userInput.config.fixed_rel_thresh = userInput.fixed_rel_thresh;
+    userInput.config.fixed_rel_sem_cap = userInput.fixed_rel_sem_cap;
     
     % Ensure ranking_mode is synced to config (critical for calculate_ranking logic)
     if isfield(userInput, 'ranking_mode')
@@ -295,21 +312,44 @@ function [userInput, setupData] = setup_environment(userInput)
     % Display settings for threshold calculation.
     cfg = config; % local alias
     fprintf(['\n-> ' lang.run_ranking.percentile_bootstrap '\n']); if use_pause, pause(0.5); end
-    if ~isempty(cfg.manual_B_thr)
-        fprintf(['   ' lang.run_ranking.method_manual '\n'], cfg.manual_B_thr); if use_pause, pause(0.5); end
-    else
-        cfg_thr = cfg.bootstrap_thresholds;
-        fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
-        if isempty(cfg_thr.smoothing_window)
-            fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
+    if thr_spec.all_fixed
+        fprintf(['   ' lang.run_ranking.method_fixed '\n']); if use_pause, pause(0.5); end
+        fprintf(['   ' lang.run_ranking.fixed_delta_values '\n'], format_threshold_list(thr_spec.fixed_d, lang)); if use_pause, pause(0.5); end
+        fprintf(['   ' lang.run_ranking.fixed_rel_values '\n'], format_threshold_list(thr_spec.fixed_rel, lang)); if use_pause, pause(0.5); end
+        if thr_spec.fixed_rel_sem_cap
+            fprintf(['   ' lang.run_ranking.fixed_sem_cap_on '\n']); if use_pause, pause(0.5); end
         else
-            fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.smoothing_window '\n'], cfg_thr.smoothing_window); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.stable_runs '\n'], cfg_thr.convergence_streak_needed); if use_pause, pause(0.5); end
+            fprintf(['   ' lang.run_ranking.fixed_sem_cap_off '\n']); if use_pause, pause(0.5); end
         end
-        fprintf(['   ' lang.run_ranking.b_range '\n'], cfg_thr.B_start, cfg_thr.B_step, cfg_thr.B_end); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.trials_per_b '\n'], cfg_thr.n_trials); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.tolerance '\n'], cfg_thr.convergence_tolerance * 100); if use_pause, pause(0.5); end
+    else
+        if thr_spec.any_fixed
+            fprintf(['   ' lang.run_ranking.method_mixed '\n']); if use_pause, pause(0.5); end
+            fprintf(['   ' lang.run_ranking.fixed_delta_values '\n'], format_threshold_list(thr_spec.fixed_d, lang)); if use_pause, pause(0.5); end
+            fprintf(['   ' lang.run_ranking.fixed_rel_values '\n'], format_threshold_list(thr_spec.fixed_rel, lang)); if use_pause, pause(0.5); end
+            if any(thr_spec.is_fixed_rel)
+                if thr_spec.fixed_rel_sem_cap
+                    fprintf(['   ' lang.run_ranking.fixed_sem_cap_on '\n']); if use_pause, pause(0.5); end
+                else
+                    fprintf(['   ' lang.run_ranking.fixed_sem_cap_off '\n']); if use_pause, pause(0.5); end
+                end
+            end
+        end
+        if ~isempty(cfg.manual_B_thr)
+            fprintf(['   ' lang.run_ranking.method_manual '\n'], cfg.manual_B_thr); if use_pause, pause(0.5); end
+        else
+            cfg_thr = cfg.bootstrap_thresholds;
+            fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
+            if isempty(cfg_thr.smoothing_window)
+                fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
+            else
+                fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end
+                fprintf(['   ' lang.run_ranking.smoothing_window '\n'], cfg_thr.smoothing_window); if use_pause, pause(0.5); end
+                fprintf(['   ' lang.run_ranking.stable_runs '\n'], cfg_thr.convergence_streak_needed); if use_pause, pause(0.5); end
+            end
+            fprintf(['   ' lang.run_ranking.b_range '\n'], cfg_thr.B_start, cfg_thr.B_step, cfg_thr.B_end); if use_pause, pause(0.5); end
+            fprintf(['   ' lang.run_ranking.trials_per_b '\n'], cfg_thr.n_trials); if use_pause, pause(0.5); end
+            fprintf(['   ' lang.run_ranking.tolerance '\n'], cfg_thr.convergence_tolerance * 100); if use_pause, pause(0.5); end
+        end
     end
 
     % Display settings for BCa confidence interval calculation.
@@ -456,4 +496,17 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
     setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions
+end
+
+function out_str = format_threshold_list(vals, lang)
+% FORMAT_THRESHOLD_LIST - Formats a [1 x M] threshold vector with 'auto' for NaN entries.
+    tokens = cell(1, numel(vals));
+    for idx = 1:numel(vals)
+        if isnan(vals(idx))
+            tokens{idx} = lang.general.auto;
+        else
+            tokens{idx} = sprintf('%.3f', vals(idx));
+        end
+    end
+    out_str = ['[', strjoin(tokens, ', '), ']'];
 end

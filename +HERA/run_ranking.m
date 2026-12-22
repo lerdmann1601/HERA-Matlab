@@ -71,10 +71,13 @@ function results = run_ranking(userInput)
 %          .create_reports- (logical) Generate PDF reports and plots (Default: true).
 %          .create_csvs   - (logical) Write BCa/Bootstrap CSV tables (Default: ~quiet_mode).
 %          .quiet_mode    - (logical) Suppress verbose console output and pauses (Default: false).
-%          .manual_B_thr  - (int) Manual bootstrap count for thresholds ([] = auto).
-%          .manual_B_ci   - (int) Manual bootstrap count for CIs ([] = auto).
-%          .manual_B_rank - (int) Manual bootstrap count for ranking ([] = auto).
-%          .system        - (struct) Optional internal performance tuning heuristics.
+%          .manual_B_thr     - (int) Manual bootstrap count for thresholds ([] = auto).
+%          .manual_B_ci      - (int) Manual bootstrap count for CIs ([] = auto).
+%          .manual_B_rank    - (int) Manual bootstrap count for ranking ([] = auto).
+%          .fixed_d_thresh   - (double/cell) Fixed Cliff's Delta threshold(s) in [0, 1] ([]/NaN = dynamic bootstrap).
+%          .fixed_rel_thresh - (double/cell) Fixed Relative Difference threshold(s) >= 0 ([]/NaN = dynamic bootstrap).
+%          .fixed_rel_sem_cap- (logical) Enforce SEM lower bound on fixed relative thresholds (Default: false).
+%          .system           - (struct) Optional internal performance tuning heuristics.
 %
 % Outputs:
 %   results - (Optional) Struct containing detailed analysis results:
