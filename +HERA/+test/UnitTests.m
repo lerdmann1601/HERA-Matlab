@@ -165,6 +165,11 @@ classdef UnitTests < matlab.unittest.TestCase
             RankingGuards.test_ranking_mode_validation(testCase, testCase.lang);
         end
 
+        function test_lexicographic_modes_axioms(testCase)
+            import HERA.test.unit.RankingGuards
+            RankingGuards.test_lexicographic_modes_axioms(testCase, testCase.lang);
+        end
+
         %% --- Plot Package: Visual Invariants & Edge Cases ---
         function test_detail_comparison_sorting_and_edge_cases(testCase)
             import HERA.test.unit.PlotInvariants

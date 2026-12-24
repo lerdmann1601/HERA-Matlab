@@ -11,7 +11,7 @@ classdef StartValidators
     %   - Yes/No Boolean Parsing
     %   - Numeric Input Validation (Integer, Float, Ranges)
     %   - Metric Count Logic
-    %   - Ranking Mode Configuration (M1_M2, M1_M3A)
+    %   - Ranking Mode Configuration (2-metric: M1_M2, M1_M3A, M1_M3B; 3-metric: M1_M2_M3, M1_M3B_M3B)
     %   - CLI Exit Command Interception (HERA:UserExit)
     %   - Boundary & Safe Parsing Checks (Inf, non-literals, duplicate permutations)
     %
@@ -111,7 +111,11 @@ classdef StartValidators
         function validate_ranking_mode(testCase, lang)
             import HERA.start.ConfigValidator
 
-            % Mode 2 logic
+            % Mode 2 logic (default = M1_M2, plus M1_M3A and M1_M3B)
+            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_2_metrics('', lang);
+            testCase.verifyTrue(isValid);
+            testCase.verifyEqual(val, 'M1_M2');
+
             [isValid, ~, val] = ConfigValidator.validate_ranking_mode_2_metrics('1', lang);
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 'M1_M2');
@@ -120,8 +124,30 @@ classdef StartValidators
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 'M1_M3A');
 
-            % Invalid
-            [isValid, err, ~] = ConfigValidator.validate_ranking_mode_2_metrics('3', lang);
+            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_2_metrics('3', lang);
+            testCase.verifyTrue(isValid);
+            testCase.verifyEqual(val, 'M1_M3B');
+
+            % Invalid 2-metric option
+            [isValid, err, ~] = ConfigValidator.validate_ranking_mode_2_metrics('4', lang);
+            testCase.verifyFalse(isValid);
+            testCase.verifyNotEmpty(err);
+
+            % Mode 3 logic (default = M1_M2_M3, plus M1_M3B_M3B)
+            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_3_metrics('', lang);
+            testCase.verifyTrue(isValid);
+            testCase.verifyEqual(val, 'M1_M2_M3');
+
+            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_3_metrics('1', lang);
+            testCase.verifyTrue(isValid);
+            testCase.verifyEqual(val, 'M1_M2_M3');
+
+            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_3_metrics('2', lang);
+            testCase.verifyTrue(isValid);
+            testCase.verifyEqual(val, 'M1_M3B_M3B');
+
+            % Invalid 3-metric option
+            [isValid, err, ~] = ConfigValidator.validate_ranking_mode_3_metrics('3', lang);
             testCase.verifyFalse(isValid);
             testCase.verifyNotEmpty(err);
         end

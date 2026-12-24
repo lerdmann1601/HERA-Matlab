@@ -574,5 +574,140 @@ classdef SystemTests < matlab.unittest.TestCase
 
             clear cleanUpDiary;
         end
+
+        function test_LexicographicModesEndToEnd(testCase)
+            % TEST_LEXICOGRAPHICMODESENDTOEND - Full-pipeline verification of M1_M3B and M1_M3B_M3B.
+            % Validates end-to-end execution with full reports, Sankey stages, CSV logs,
+            % JSON export, sensitivity permutations, and power analysis.
+
+            cleanUpDiary = onCleanup(@() diary('off'));
+            n = 25;
+
+            % --- Part A: 2-Metric M1_M3B (Full Cluster Resolution + Reports + CSV/JSON + Sankey) ---
+            m1_a = HERA.test.TestHelper.generate_exact_data(n, [1.00, 0.99, 0.98], 0.0);
+            m2_a = HERA.test.TestHelper.generate_exact_data(n, [5.0, 15.0, 25.0], 1.0);
+            outA = fullfile(testCase.tempDir, 'Lex2M');
+
+            uiA = struct();
+            uiA.custom_data = {m1_a, m2_a};
+            uiA.metric_names = {'Primary', 'Secondary'};
+            uiA.dataset_names = {'A', 'B', 'C'};
+            uiA.ranking_mode = 'M1_M3B';
+            uiA.output_dir = outA;
+            uiA.create_reports = true;
+            uiA.quiet_mode = true;
+            uiA.run_power_analysis = true;
+            uiA.power_simulations = 20;
+            uiA.run_sensitivity_analysis = true;
+            uiA.num_workers = 1;
+            uiA.reproducible = true;
+            uiA.seed = 42;
+            uiA.check_updates = false;
+            uiA.fixed_d_thresh = [0.2, 0.2];
+            uiA.fixed_rel_thresh = [0.10, 0.10];
+            uiA.manual_B_ci = 50;
+            uiA.manual_B_rank = 30;
+
+            resA = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(uiA));
+            testCase.verifyEqual(resA.final_order, [3, 2, 1], 'M1_M3B must resolve 3-way M1-neutral cluster');
+            testCase.verifyNotEmpty(resA.swap_details.metric3_swaps_b);
+            testCase.verifyEqual(size(resA.all_permutation_ranks), [3, 2]);
+
+            runDirsA = dir(fullfile(outA, 'Ranking_*'));
+            testCase.verifyNotEmpty(runDirsA);
+            runDirA = fullfile(outA, runDirsA(1).name);
+
+            % Verify CSV log covers all m*M = 3*2 = 6 rows with Stage 3B reasons
+            logFilesA = dir(fullfile(runDirA, 'Output', 'log_*.csv'));
+            testCase.verifyNotEmpty(logFilesA);
+            logTblA = readtable(fullfile(runDirA, 'Output', logFilesA(1).name), 'VariableNamingRule', 'preserve');
+            testCase.verifyEqual(height(logTblA), 6, 'M1_M3B log must contain all pairs for both M1 and M2');
+            m2RowsA = strcmp(string(logTblA.Test), "Secondary");
+            testCase.verifyEqual(sum(m2RowsA), 3);
+            testCase.verifyTrue(any(contains(string(logTblA.Reason(m2RowsA)), "(2)")));
+
+            % Verify JSON export & reports/plots
+            dataFilesA = dir(fullfile(runDirA, 'Output', 'data_*.json'));
+            dataJsonA = jsondecode(fileread(fullfile(runDirA, 'Output', dataFilesA(1).name)));
+            testCase.verifyEqual(string(dataJsonA.config.ranking_mode), "M1_M3B");
+            testCase.verifyNotEmpty(dir(fullfile(runDirA, 'Graphics', 'Ranking', 'Sankey_Rank_Shifts_*.png')));
+            testCase.verifyNotEmpty(dir(fullfile(runDirA, 'Graphics', 'Detail_Comparison', 'Correction_Metric3_*.png')));
+            testCase.verifyNotEmpty(dir(fullfile(runDirA, 'PDF', 'Ranking_Report_*.pdf')));
+            testCase.verifyNotEmpty(dir(fullfile(runDirA, 'Final_Report_*.pdf')));
+
+            % Direct Sankey handle verification for M1_M3B (2 stages)
+            lang = HERA.start.Utils.language_code('en');
+            stylesA = HERA.design('light', 3, true);
+            sharedA = struct('metric_names', {uiA.metric_names}, 'dataset_names', {uiA.dataset_names}, ...
+                'num_datasets', 3, 'config', struct('timestamp', 'TestLex2', 'ranking_mode', 'M1_M3B'));
+            tmpPlotA = fullfile(testCase.tempDir, 'SankeyCheckA'); mkdir(tmpPlotA);
+            hSankeyA = HERA.test.TestHelper.runQuiet(@() HERA.plot.sankey_diagram(resA, sharedA, stylesA, lang, tmpPlotA));
+            cleanFigA = onCleanup(@() close(hSankeyA(isgraphics(hSankeyA))));
+            axA = findall(hSankeyA, 'Type', 'axes');
+            testCase.verifyEqual(axA(1).XTick, [1, 2], 'M1_M3B Sankey must render 2 stages');
+            testCase.verifyTrue(contains(string(axA(1).XTickLabel{2}), "Cluster Tie-break"));
+            clear cleanFigA;
+
+            % --- Part B: 3-Metric M1_M3B_M3B (Two-Level Lexicographic + Reports + CSV/JSON + Sankey) ---
+            m1_b = HERA.test.TestHelper.generate_exact_data(n, [30.00, 10.04, 10.03, 10.02, 10.01], 0.001);
+            m2_b = HERA.test.TestHelper.generate_exact_data(n, [ 5.00, 10.02, 10.01, 20.02, 20.01], 0.001);
+            m3_b = HERA.test.TestHelper.generate_exact_data(n, [ 5.00, 50.00, 70.00, 10.00, 30.00], 0.5);
+            outB = fullfile(testCase.tempDir, 'Lex3M');
+
+            uiB = uiA;
+            uiB.custom_data = {m1_b, m2_b, m3_b};
+            uiB.metric_names = {'M1_Acc', 'M2_Prec', 'M3_Speed'};
+            uiB.dataset_names = {'A', 'B', 'C', 'D', 'E'};
+            uiB.ranking_mode = 'M1_M3B_M3B';
+            uiB.output_dir = outB;
+            uiB.fixed_d_thresh = [0.2, 0.2, 0.2];
+            uiB.fixed_rel_thresh = [0.10, 0.10, 0.10];
+
+            resB = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(uiB));
+            testCase.verifyEqual(resB.intermediate_orders.after_metric1, [1, 2, 3, 4, 5]);
+            testCase.verifyEqual(resB.intermediate_orders.after_metric2, [1, 4, 5, 2, 3]);
+            testCase.verifyEqual(resB.final_order, [1, 5, 4, 3, 2]);
+            testCase.verifyNotEmpty(resB.swap_details.metric2_swaps_b);
+            testCase.verifyNotEmpty(resB.swap_details.metric3_swaps_b);
+            testCase.verifyEqual(size(resB.all_permutation_ranks), [5, 6]);
+
+            runDirsB = dir(fullfile(outB, 'Ranking_*'));
+            testCase.verifyNotEmpty(runDirsB);
+            runDirB = fullfile(outB, runDirsB(1).name);
+
+            % Verify CSV log covers all m*M = 10*3 = 30 rows across M1, M2, and M3
+            logFilesB = dir(fullfile(runDirB, 'Output', 'log_*.csv'));
+            testCase.verifyNotEmpty(logFilesB);
+            logTblB = readtable(fullfile(runDirB, 'Output', logFilesB(1).name), 'VariableNamingRule', 'preserve');
+            testCase.verifyEqual(height(logTblB), 30, 'M1_M3B_M3B log must contain all 10 pairs for all 3 metrics');
+            testCase.verifyEqual(sum(strcmp(string(logTblB.Test), "M2_Prec")), 10);
+            testCase.verifyEqual(sum(strcmp(string(logTblB.Test), "M3_Speed")), 10);
+
+            % Verify JSON export & all plots/reports
+            dataFilesB = dir(fullfile(runDirB, 'Output', 'data_*.json'));
+            dataJsonB = jsondecode(fileread(fullfile(runDirB, 'Output', dataFilesB(1).name)));
+            testCase.verifyEqual(string(dataJsonB.config.ranking_mode), "M1_M3B_M3B");
+            testCase.verifyTrue(isfield(dataJsonB.results.swap_details, 'metric2_swaps_b'));
+            testCase.verifyNotEmpty(dir(fullfile(runDirB, 'Graphics', 'Detail_Comparison', 'Correction_Metric2_*.png')));
+            testCase.verifyNotEmpty(dir(fullfile(runDirB, 'Graphics', 'Detail_Comparison', 'Correction_Metric3_*.png')));
+            testCase.verifyNotEmpty(dir(fullfile(runDirB, 'Graphics', 'Ranking', 'Sankey_Rank_Shifts_*.png')));
+            testCase.verifyNotEmpty(dir(fullfile(runDirB, 'PDF', 'Ranking_Report_*.pdf')));
+            testCase.verifyNotEmpty(dir(fullfile(runDirB, 'Final_Report_*.pdf')));
+
+            % Direct Sankey handle verification for M1_M3B_M3B (3 stages)
+            stylesB = HERA.design('light', 5, true);
+            sharedB = struct('metric_names', {uiB.metric_names}, 'dataset_names', {uiB.dataset_names}, ...
+                'num_datasets', 5, 'config', struct('timestamp', 'TestLex3', 'ranking_mode', 'M1_M3B_M3B'));
+            tmpPlotB = fullfile(testCase.tempDir, 'SankeyCheckB'); mkdir(tmpPlotB);
+            hSankeyB = HERA.test.TestHelper.runQuiet(@() HERA.plot.sankey_diagram(resB, sharedB, stylesB, lang, tmpPlotB));
+            cleanFigB = onCleanup(@() close(hSankeyB(isgraphics(hSankeyB))));
+            axB = findall(hSankeyB, 'Type', 'axes');
+            testCase.verifyEqual(axB(1).XTick, [1, 2, 3], 'M1_M3B_M3B Sankey must render 3 stages');
+            testCase.verifyTrue(contains(string(axB(1).XTickLabel{2}), "Cluster Tie-break"));
+            testCase.verifyTrue(contains(string(axB(1).XTickLabel{3}), "Cluster Tie-break"));
+            clear cleanFigB;
+
+            clear cleanUpDiary;
+        end
     end
 end

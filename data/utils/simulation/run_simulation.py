@@ -62,7 +62,7 @@ Outputs generated in <data_folder>/Simulation_Output_<timestamp>/:
 
 Usage:
     python3 run_simulation.py [-i ITERATIONS] [-w WORKERS] [--seed SEED] [-o OUTPUT_DIR]
-                              [--hera-mode {M1_M2_M3,M1_M2,M1_M3A_M3B}] [--hera-b-thr B_THR]
+                              [--hera-mode {M1,M1_M2,M1_M3A,M1_M3B,M1_M2_M3,M1_M3B_M3B}] [--hera-b-thr B_THR]
                               [--hera-b-ci B_CI] [--hera-b-rank B_RANK]
                               [--topsis-weights W1 W2 W3]
 
@@ -265,7 +265,7 @@ def main() -> None:
     parser.add_argument(
         "--hera-mode",
         type=str,
-        choices=["M1", "M1_M2", "M1_M3A", "M1_M2_M3"],
+        choices=["M1", "M1_M2", "M1_M3A", "M1_M3B", "M1_M2_M3", "M1_M3B_M3B"],
         default=None,
         help=f"Override HERA hierarchical ranking mode (default: {HERA_CONFIG['ranking_mode']}, or via HERA_SIM_RANKING_MODE env var)"
     )
