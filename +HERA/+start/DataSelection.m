@@ -135,6 +135,7 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
             fprintf('%s\n', lang.start_ranking.metric_logic_2);
             fprintf('  %s\n', lang.start_ranking.metric_logic_2_opt1);
             fprintf('  %s\n', lang.start_ranking.metric_logic_2_opt2);
+            fprintf('  %s\n', lang.start_ranking.metric_logic_2_opt3);
             while true
                 user_input = input(sprintf('%s [1]: ', lang.start_ranking.metric_logic_2_prompt), 's');
                 HERA.start.UserInterface.check_exit_command(user_input, lang);
@@ -148,8 +149,22 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
                 end
             end
         else % num_metrics == 3
-             % If standard mode, use default. If manual, it's also M1_M2_M3
-            userInput.ranking_mode = 'M1_M2_M3';
+            % Allow selecting between compensatory (default) and strict lexicographic 3-metric hierarchy
+            fprintf('%s\n', lang.start_ranking.metric_logic_3);
+            fprintf('  %s\n', lang.start_ranking.metric_logic_3_opt1);
+            fprintf('  %s\n', lang.start_ranking.metric_logic_3_opt2);
+            while true
+                user_input = input(sprintf('%s [1]: ', lang.start_ranking.metric_logic_3_prompt), 's');
+                HERA.start.UserInterface.check_exit_command(user_input, lang);
+                [isValid, error_msg, val] = ConfigValidator.validate_ranking_mode_3_metrics(user_input, lang);
+                
+                if isValid
+                    userInput.ranking_mode = val;
+                    break;
+                else
+                    fprintf('%s\n', error_msg);
+                end
+            end
         end
         
         %% Configuration of Sensitivity Analysis

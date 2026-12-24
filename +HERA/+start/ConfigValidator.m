@@ -344,8 +344,36 @@ classdef ConfigValidator
             elseif strcmp(user_input, '2')
                 value = 'M1_M3A';
                 isValid = true;
+            elseif strcmp(user_input, '3')
+                value = 'M1_M3B';
+                isValid = true;
             else
                 error_msg = lang.errors.invalid_metric_logic_2;
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_ranking_mode_3_metrics(user_input, lang)
+            % validate_ranking_mode_3_metrics - Selects ranking logic for 3-metric case.
+            
+            isValid = false;
+            error_msg = '';
+            value = '';
+            
+            % Default option 1 (full compensatory hierarchy)
+            if isempty(user_input)
+                value = 'M1_M2_M3';
+                isValid = true;
+                return;
+            end
+            
+            if strcmp(user_input, '1')
+                value = 'M1_M2_M3';
+                isValid = true;
+            elseif strcmp(user_input, '2')
+                value = 'M1_M3B_M3B';
+                isValid = true;
+            else
+                error_msg = lang.errors.invalid_metric_logic_3;
             end
         end
         
