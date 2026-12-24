@@ -22,18 +22,23 @@ function [final_order, final_rank, all_sig_matrices, all_alpha_matrices, all_p_v
 %   2. Initial Ranking (Metric 1): 
 %      Creates an initial sorted order based on the number of significant and relevant "wins" according to Metric 1. This is always performed.
 %   3. Rank Correction (Metric 2 - Optional): 
-%      If ranking_mode is 'M1_M2' or 'M1_M2_M3', iteratively adjusts the Metric 1 ranking by swapping any pair where a lower-ranked dataset beats a higher-ranked one according to Metric 2.
+%      - If 'M1_M2' or 'M1_M2_M3': Iteratively adjusts the Metric 1 ranking by swapping any pair where a lower-ranked dataset beats a higher-ranked one according to Metric 2 (compensatory).
+%      - If 'M1_M3B_M3B': Iteratively resolves M1-neutral clusters via adjacent swaps using Metric 2 (strict lexicographic semiorder; never breaks M1 wins).
 %   4. Rank Correction (Metric 3 / Tie-break - Optional): 
-%      - If 'M1_M3A': Performs a final tie-break using Metric 2's data based on Metric 1 neutrality.
+%      - If 'M1_M3A': Performs a single-pass tie-break using Metric 2's data based on Metric 1 neutrality (Logic 3A).
+%      - If 'M1_M3B': Iteratively resolves M1-neutral clusters via adjacent swaps using Metric 2's data (Logic 3B).
 %      - If 'M1_M2_M3': Performs a final adjustment based on Metric 3, prioritizing pairs that were "neutral" in previous metrics (Logic 3A and 3B).
+%      - If 'M1_M3B_M3B': Iteratively resolves (M1 & M2)-neutral clusters via adjacent swaps using Metric 3 (Logic 3B), preserving both M1 and M2 wins.
 %   5. Finalization: 
 %      Generates the final rank vector and bundles all intermediate results and swap details for logging.
 %
 % Ranking Logic:
-%   - 'M1':       Initial Sorting (Metric 1) only.
-%   - 'M1_M2':    Initial Sorting (Metric 1) -> Iterative Correction (Metric 2).
-%   - 'M1_M3A':   Initial Sorting (Metric 1) -> Single Tie-Break (Metric 2, using Logic 3A rules).
-%   - 'M1_M2_M3': Initial Sorting (Metric 1) -> Iterative Correction (Metric 2) -> Full Correction (Metric 3, Logic 3A+3B).
+%   - 'M1':         Initial Sorting (Metric 1) only.
+%   - 'M1_M2':      Initial Sorting (Metric 1) -> Iterative Correction (Metric 2).
+%   - 'M1_M3A':     Initial Sorting (Metric 1) -> Single Tie-Break (Metric 2, using Logic 3A rules).
+%   - 'M1_M3B':     Initial Sorting (Metric 1) -> Iterative Cluster Resolution (Metric 2, using Logic 3B under M1 neutrality).
+%   - 'M1_M2_M3':   Initial Sorting (Metric 1) -> Iterative Correction (Metric 2) -> Full Correction (Metric 3, Logic 3A+3B).
+%   - 'M1_M3B_M3B': Initial Sorting (Metric 1) -> Iterative Cluster Resolution (Metric 2, Logic 3B) -> Iterative Cluster Resolution (Metric 3, Logic 3B).
 %
 % Inputs:
 %   all_data             - Cell array of data matrices in hierarchical order (1, 2, or 3 cells).
@@ -78,12 +83,27 @@ num_metrics = numel(all_data);
 m = size(pair_idx_all, 1);
 num_datasets = size(all_data{1}, 2);
 ranking_mode = config.ranking_mode;
-valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M2_M3'};
+valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'};
 if ~(ischar(ranking_mode) || (isstring(ranking_mode) && isscalar(ranking_mode))) ...
         || ~any(strcmp(char(ranking_mode), valid_ranking_modes))
     error('HERA:CalculateRanking:InvalidRankingMode', lang.errors.invalid_ranking_mode, strjoin(valid_ranking_modes, ', '));
 end
 ranking_mode = char(ranking_mode);
+
+% Fail-fast metric-count compatibility check for strict lexicographic modes
+if strcmp(ranking_mode, 'M1_M3B') && num_metrics ~= 2
+    msg_fmt = 'Ranking mode "%s" requires exactly %d metrics, got %d.';
+    if isfield(lang, 'errors') && isfield(lang.errors, 'invalid_ranking_mode_metric_count')
+        msg_fmt = lang.errors.invalid_ranking_mode_metric_count;
+    end
+    error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 2, num_metrics);
+elseif strcmp(ranking_mode, 'M1_M3B_M3B') && num_metrics ~= 3
+    msg_fmt = 'Ranking mode "%s" requires exactly %d metrics, got %d.';
+    if isfield(lang, 'errors') && isfield(lang.errors, 'invalid_ranking_mode_metric_count')
+        msg_fmt = lang.errors.invalid_ranking_mode_metric_count;
+    end
+    error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 3, num_metrics);
+end
 
 % Initialization of cell arrays to store the results for each metric.
 all_temp_results = cell(1, num_metrics);
@@ -92,9 +112,10 @@ all_alpha_matrices = cell(1, num_metrics);
 all_p_value_matrices = cell(1, num_metrics);
 all_pairwise_swaps = cell(1, num_metrics);
 
-% Initialize cycle detection flags to ensure they exist for logging output.
+% Initialize cycle detection and optional Stage 2/3B swap tracking to ensure fields always exist.
 cycle_detected_m2 = false;
 cycle_detected_m3b = false;
+metric2_swaps_b = zeros(0, 2);
 
 % Loop over each metric to perform the statistical tests.
 for metric_idx = 1:num_metrics
@@ -390,15 +411,28 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
         metric2_global_swaps = unique(metric2_global_swaps(1:swap_count_metric2, :), 'rows');
     end
     intermediate_orders.after_metric2 = final_order; % Stores the ranking after stage 2.
+elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')
+    % Strict Lexicographic Semiorder (Stage 3B on Metric 2 under M1 neutrality).
+    % Resolves arbitrarily sized M1-neutral clusters via adjacent swaps without breaking any M1 win.
+    sig_metric2_matrix = all_sig_matrices{2};
+    metric2_global_swaps = zeros(0, 2);
+    neutral_m1_mask = ~(sig_metric1_matrix | sig_metric1_matrix');
+    [final_order, metric2_swaps_b, cycle_detected_m2] = run_stage3b_swaps( ...
+        final_order, sig_metric2_matrix, neutral_m1_mask, num_datasets, collect_details, m);
+    if cycle_detected_m2 && ~quiet_mode
+        % Cycle Detection: Warn when reverting to the stable Stage 1 ordering.
+        warning('HERA:CalculateRanking:CycleM2', '%s', lang.warnings.cycle_detected_m2);
+    end
+    intermediate_orders.after_metric2 = final_order; % Stores the ranking after stage 2 (3B).
 else
     % If logic 2 is skipped, pass the order from metric 1 and set logs to empty.
     intermediate_orders.after_metric2 = intermediate_orders.after_metric1;
     metric2_global_swaps = zeros(0, 2); % Empty array with correct shape
     
-    % Define sig_metric2_matrix as empty or all false for M1_M3A logic,
-    % which checks M2 neutrality (which it is, as it wasn't run)
+    % Define sig_metric2_matrix as empty or all false for M1_M3A / M1_M3B logic,
+    % which checks M1 neutrality using M2 as the tie-breaker.
     if num_metrics >= 2
-        sig_metric2_matrix = all_sig_matrices{2}; % Still need this for M1_M3A
+        sig_metric2_matrix = all_sig_matrices{2}; % Still need this for M1_M3A / M1_M3B
     else
         sig_metric2_matrix = false(num_datasets); % Placeholder if no M2
     end
@@ -441,6 +475,19 @@ if num_metrics == 2 && strcmp(ranking_mode, 'M1_M3A')
     end
     % Logic 2 (B) is explicitly skipped in this mode.
     
+elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3B')
+    % Logic 3B (Lexicographic Cluster Resolution) using Metric 2 under strict Metric 1 neutrality.
+    % Resolves arbitrarily sized M1-neutral clusters iteratively without ever breaking M1 wins.
+    sig_metric2_tiebreak_matrix = all_sig_matrices{2};
+    neutral_m1_mask = ~(sig_metric1_matrix | sig_metric1_matrix');
+    [final_order, metric3_swaps_b, cycle_detected_m3b] = run_stage3b_swaps( ...
+        final_order, sig_metric2_tiebreak_matrix, neutral_m1_mask, num_datasets, collect_details, m);
+    if cycle_detected_m3b && ~quiet_mode
+        % Cycle Detection: Warn when reverting to the stable Stage 1 ordering.
+        warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
+    end
+    % Logic 1 (A) is explicitly skipped in this mode.
+    
 elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
     % Logic 3A and 3B using Metric 3 
     sig_metric2_neutrality_matrix = all_sig_matrices{2};
@@ -473,59 +520,24 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
     end
     
     % Logic 2 (B): Iterative swap if Metric 1 AND 2 were neutral.
-    if collect_details
-        metric3_swaps_b = zeros(m, 2); % Log for swap logic B.
-        swap_count_metric3b = 0;
+    neutral_m12_mask = ~(sig_metric1_matrix | sig_metric1_matrix' | sig_metric2_matrix | sig_metric2_matrix');
+    [final_order, metric3_swaps_b, cycle_detected_m3b] = run_stage3b_swaps( ...
+        final_order, sig_metric3_matrix, neutral_m12_mask, num_datasets, collect_details, m);
+    if cycle_detected_m3b && ~quiet_mode
+        % Cycle Detection: Warn when reverting to the stable Stage 3A ordering.
+        warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
     end
-    
-    % Backup state for Rollback safety
-    backup_order_3b = final_order;
-    
-    changed = true;
-    iteration_count = 0;
-    max_iterations = num_datasets^2 + 100; % Defensive loop bound (adjacent asymmetric swaps strictly reduce inversions)
-    
-    while changed && iteration_count < max_iterations
-        changed = false;
-        iteration_count = iteration_count + 1;
-        
-        for k = 1:(num_datasets - 1)
-            d1 = final_order(k);
-            d2 = final_order(k + 1);
-            
-            % Checks if the first two metrics could not make a significant decision.
-            metric1_neutral = ~sig_metric1_matrix(d1, d2) && ~sig_metric1_matrix(d2, d1);
-            metric2_neutral = ~sig_metric2_matrix(d1, d2) && ~sig_metric2_matrix(d2, d1);
-            
-            % If both are neutral and Metric 3 shows a significant difference.
-            if metric1_neutral && metric2_neutral && sig_metric3_matrix(d2, d1)
-                final_order([k, k + 1]) = final_order([k + 1, k]);
-                if collect_details
-                    swap_count_metric3b = swap_count_metric3b + 1;
-                    metric3_swaps_b(swap_count_metric3b, :) = [d2, d1];
-                end
-                changed = true;
-            end
-        end
-    end
-    
-    if changed && iteration_count >= max_iterations
-        % Cycle Detection:
-        % If the sorting loop does not converge (cycle), revert to the stable ranking 
-        % from the previous stage to ensure determinism.
-        if ~quiet_mode
-            warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
-        end
-        final_order = backup_order_3b;
-        if collect_details
-            swap_count_metric3b = 0;
-            metric3_swaps_b = zeros(0, 2);
-        end
-        cycle_detected_m3b = true;
-    end
-    
-    if collect_details
-        metric3_swaps_b = unique(metric3_swaps_b(1:swap_count_metric3b, :), 'rows');
+
+elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')
+    % Logic 3B (Strict Lexicographic Refinement) using Metric 3 under M1 AND M2 neutrality.
+    % Preserves both M1 wins from Stage 1 and M2 wins from Stage 2 (3B), guaranteeing Pareto-monotonicity.
+    sig_metric3_matrix = all_sig_matrices{3};
+    neutral_m12_mask = ~(sig_metric1_matrix | sig_metric1_matrix' | sig_metric2_matrix | sig_metric2_matrix');
+    [final_order, metric3_swaps_b, cycle_detected_m3b] = run_stage3b_swaps( ...
+        final_order, sig_metric3_matrix, neutral_m12_mask, num_datasets, collect_details, m);
+    if cycle_detected_m3b && ~quiet_mode
+        % Cycle Detection: Warn when reverting to the stable Stage 2 (3B) ordering.
+        warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
     end
 end
 % Always set the final intermediate order, even if M3 logic was skipped.
@@ -550,12 +562,14 @@ if nargout >= 6
         swap_details.pairwise_swaps_metric2 = all_pairwise_swaps{2};
         swap_details.results_metric2 = all_temp_results{2};
         swap_details.metric2_global_swaps = metric2_global_swaps;
+        swap_details.metric2_swaps_b = metric2_swaps_b;
         swap_details.cycle_m2 = cycle_detected_m2;
     else
         % Add empty placeholders if M2 was not run
         swap_details.pairwise_swaps_metric2 = zeros(0, 5);
         swap_details.results_metric2 = cell(m, 7);
         swap_details.metric2_global_swaps = zeros(0, 2);
+        swap_details.metric2_swaps_b = zeros(0, 2);
         swap_details.cycle_m2 = cycle_detected_m2;
     end
     
@@ -566,7 +580,7 @@ if nargout >= 6
         swap_details.metric3_swaps_b = metric3_swaps_b;
         swap_details.cycle_m3b = cycle_detected_m3b;
     else
-        % Add placeholders if M3 was not run (metric3_swaps_a may still be populated in M1_M3A mode)
+        % Add placeholders if M3 was not run (metric3_swaps_a/b may still be populated in M1_M3A / M1_M3B mode)
         swap_details.pairwise_swaps_metric3 = zeros(0, 5);
         swap_details.results_metric3 = cell(m, 7);
         swap_details.metric3_swaps_a = metric3_swaps_a;
@@ -576,4 +590,68 @@ if nargout >= 6
 else
     swap_details = struct(); % Return empty if not requested
 end
+end
+
+function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order, sig_active, neutral_mask, num_datasets, collect_details, m)
+% RUN_STAGE3B_SWAPS - Iterative adjacent-swap refinement within neutral clusters (Logic 3B).
+%
+% Description:
+%   Iteratively swaps adjacent candidates (d1, d2) whenever they are mutually neutral
+%   according to all higher-priority metrics (neutral_mask(d1, d2) == true) and the
+%   active metric demonstrates a significant and relevant win for the lower-ranked
+%   candidate (sig_active(d2, d1) == true). Because swaps are strictly adjacent and
+%   neutrality-guarded, established higher-priority wins can never be inverted.
+%   If cyclic rank shifts prevent convergence within max_iterations, the order
+%   deterministically rolls back to its pre-stage state.
+
+    if collect_details
+        swaps_b = zeros(m, 2); % Preallocate log for Stage 3B swaps.
+        swap_count = 0;
+    else
+        swaps_b = zeros(0, 2);
+    end
+
+    % Backup state for Rollback safety
+    backup_order = final_order;
+    cycle_detected = false;
+
+    changed = true;
+    iteration_count = 0;
+    max_iterations = num_datasets^2 + 100; % Defensive loop bound against intransitive cycles
+
+    while changed && iteration_count < max_iterations
+        changed = false;
+        iteration_count = iteration_count + 1;
+
+        for k = 1:(num_datasets - 1)
+            d1 = final_order(k);
+            d2 = final_order(k + 1);
+
+            % Swap only if higher-priority metrics are neutral AND active metric shows d2 beats d1.
+            if neutral_mask(d1, d2) && sig_active(d2, d1)
+                final_order([k, k + 1]) = final_order([k + 1, k]);
+                if collect_details
+                    swap_count = swap_count + 1;
+                    swaps_b(swap_count, :) = [d2, d1];
+                end
+                changed = true;
+            end
+        end
+    end
+
+    if changed && iteration_count >= max_iterations
+        % Cycle Detection:
+        % If the sorting loop does not converge (cycle), revert to the stable ranking
+        % from the previous stage to ensure determinism.
+        final_order = backup_order;
+        if collect_details
+            swap_count = 0;
+            swaps_b = zeros(0, 2);
+        end
+        cycle_detected = true;
+    end
+
+    if collect_details
+        swaps_b = unique(swaps_b(1:swap_count, :), 'rows');
+    end
 end

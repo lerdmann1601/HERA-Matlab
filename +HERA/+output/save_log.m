@@ -201,6 +201,61 @@ function save_log(results, thresholds, config, shared_info)
                     log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), sprintf('%d', is_sig), swap_flag, reason, sort_key};
                 end
             end
+        elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')
+            % M1_M3B_M3B Metric 2 Log (Lexicographic Stage 3B under M1 neutrality)
+            for k = 1:m
+                log_idx = log_idx + 1;
+                res = swap_details.results_metric2(k, :);
+                name_i = res{1}; name_j = res{2}; p_obs = res{3}; d_obs = res{4}; rel_obs = res{5}; i_idx = res{6}; j_idx = res{7};
+                alpha_k = all_alpha_matrices{2}(i_idx, j_idx);
+                is_metric2_sig = all_sig_matrices{2}(i_idx, j_idx) || all_sig_matrices{2}(j_idx, i_idx);
+                metric1_neutral = ~all_sig_matrices{1}(i_idx, j_idx) && ~all_sig_matrices{1}(j_idx, i_idx);
+
+                % Check if this pair was swapped during Metric 2 Stage 3B cluster resolution
+                is_swap_b2 = any(all(swap_details.metric2_swaps_b == [i_idx, j_idx], 2)) || any(all(swap_details.metric2_swaps_b == [j_idx, i_idx], 2));
+                swap_flag = sprintf('%d', is_swap_b2);
+
+                pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
+                if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx = 1; end
+
+                ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2));
+                ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 2), ci_r_all(pair_row_idx, 2, 2));
+
+                if is_swap_b2
+                    sort_key = 1;
+                    reason = sprintf(lang.output.log.reason_m3b_single, metric_names{1});
+                elseif metric1_neutral && is_metric2_sig
+                    if all_sig_matrices{2}(i_idx, j_idx)
+                        winner = i_idx; loser = j_idx;
+                    else
+                        winner = j_idx; loser = i_idx;
+                    end
+                    if point_estimate_ranks(winner) < point_estimate_ranks(loser)
+                        sort_key = 2;
+                        reason = lang.output.log.reason_m3b_correct;
+                    elseif swap_details.cycle_m2
+                        sort_key = 4;
+                        reason = lang.output.log.reason_m2_cycle;
+                    else
+                        sort_key = 4;
+                        reason = lang.output.log.reason_m3b_no_direct;
+                    end
+                elseif metric1_neutral && ~is_metric2_sig
+                    sort_key = 4;
+                    reason = sprintf(lang.output.log.reason_m3b_no_win, metric_names{2});
+                else
+                    % M1 already decided the pair; M2 is not allowed to override M1 wins
+                    sort_key = 3;
+                    reason = sprintf(lang.output.log.reason_m3b_no_comp, metric_names{1});
+                end
+
+                if power_analysis_done
+                    power_str = sprintf('%.1f', results.power_results.power_matrices{2}(k) * 100);
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), sprintf('%d', is_metric2_sig), power_str, swap_flag, reason, sort_key};
+                else
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), sprintf('%d', is_metric2_sig), swap_flag, reason, sort_key};
+                end
+            end
         end % End of conditional M2 log
 
         % Iterate through all pairwise comparisons to collect log data for Metric 3 / Tie-break (CONDITIONAL)
@@ -266,6 +321,64 @@ function save_log(results, thresholds, config, shared_info)
                     else
                         log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), signif_str, swap_flag, reason, sort_key};
                     end
+                end
+            end
+
+        elseif (num_metrics == 2 && strcmp(ranking_mode, 'M1_M3B'))
+            % M1_M3B Logic Log (Lexicographic Stage 3B cluster resolution using M2 data)
+            for k = 1:m
+                res = swap_details.results_metric2(k, :);
+                name_i = res{1}; name_j = res{2}; p_obs = res{3}; d_obs = res{4}; rel_obs = res{5}; i_idx = res{6}; j_idx = res{7};
+
+                % Check if this pair was swapped due to Metric 3B logic
+                is_swap_b = any(all(swap_details.metric3_swaps_b == [i_idx, j_idx], 2)) || any(all(swap_details.metric3_swaps_b == [j_idx, i_idx], 2));
+                swap_flag = sprintf('%d', is_swap_b);
+
+                metric1_neutral = ~all_sig_matrices{1}(i_idx, j_idx) && ~all_sig_matrices{1}(j_idx, i_idx);
+                is_metric2_sig = all_sig_matrices{2}(i_idx, j_idx) || all_sig_matrices{2}(j_idx, i_idx);
+
+                if is_swap_b
+                    sort_key = 1;
+                    reason = sprintf(lang.output.log.reason_m3b_single, metric_names{1});
+                elseif metric1_neutral && is_metric2_sig
+                    if all_sig_matrices{2}(i_idx, j_idx)
+                        winner = i_idx; loser = j_idx;
+                    else
+                        winner = j_idx; loser = i_idx;
+                    end
+                    if point_estimate_ranks(winner) < point_estimate_ranks(loser)
+                        sort_key = 2;
+                        reason = lang.output.log.reason_m3b_correct;
+                    elseif swap_details.cycle_m3b
+                        sort_key = 4;
+                        reason = lang.output.log.reason_m3_cycle;
+                    else
+                        sort_key = 4;
+                        reason = lang.output.log.reason_m3b_no_direct;
+                    end
+                elseif metric1_neutral && ~is_metric2_sig
+                    sort_key = 4;
+                    reason = sprintf(lang.output.log.reason_m3b_no_win, metric_names{2});
+                else
+                    % M1 already decided the pair; M2 cannot override M1 wins
+                    sort_key = 3;
+                    reason = sprintf(lang.output.log.reason_m3b_no_comp, metric_names{1});
+                end
+
+                log_idx = log_idx + 1;
+                alpha_k = all_alpha_matrices{2}(i_idx, j_idx); % Alpha from M2
+                signif_str = sprintf('%d', is_metric2_sig);
+                pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | ...
+                    (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
+                if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx = 1; end
+                ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2)); % CIs from M2
+                ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 2), ci_r_all(pair_row_idx, 2, 2)); % CIs from M2
+
+                if power_analysis_done
+                    power_str = sprintf('%.1f', results.power_results.power_matrices{2}(k) * 100);
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), signif_str, power_str, swap_flag, reason, sort_key};
+                else
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{2}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(2), rel_obs, ci_r_str, rel_thresh(2), signif_str, swap_flag, reason, sort_key};
                 end
             end
         
@@ -373,6 +486,67 @@ function save_log(results, thresholds, config, shared_info)
                     else
                         log_data(log_idx, :) = {name_i, name_j, metric_names{3}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(3), rel_obs, ci_r_str, rel_thresh(3), signif_str, swap_flag, reason, sort_key};
                     end
+                end
+            end
+
+        elseif (num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B'))
+            % M1_M3B_M3B Metric 3 Log (Strict Lexicographic Stage 3B under M1 AND M2 neutrality)
+            for k = 1:m
+                res = swap_details.results_metric3(k, :);
+                name_i = res{1}; name_j = res{2}; p_obs = res{3}; d_obs = res{4}; rel_obs = res{5}; i_idx = res{6}; j_idx = res{7};
+
+                is_swap_b = any(all(swap_details.metric3_swaps_b == [i_idx, j_idx], 2)) || any(all(swap_details.metric3_swaps_b == [j_idx, i_idx], 2));
+                metric1_neutral = ~all_sig_matrices{1}(i_idx, j_idx) && ~all_sig_matrices{1}(j_idx, i_idx);
+                metric2_neutral = ~all_sig_matrices{2}(i_idx, j_idx) && ~all_sig_matrices{2}(j_idx, i_idx);
+                is_a_peer_comparison = metric1_neutral && metric2_neutral;
+                is_metric3_sig = all_sig_matrices{3}(i_idx, j_idx) || all_sig_matrices{3}(j_idx, i_idx);
+                swap_flag = '0';
+
+                if is_swap_b
+                    sort_key = 1; swap_flag = '1';
+                    reason = sprintf(lang.output.log.reason_m3b, metric_names{1}, metric_names{2});
+                elseif is_a_peer_comparison
+                    if is_metric3_sig
+                        if all_sig_matrices{3}(i_idx, j_idx)
+                            winner = i_idx; loser = j_idx;
+                        else
+                            winner = j_idx; loser = i_idx;
+                        end
+                        if point_estimate_ranks(winner) < point_estimate_ranks(loser)
+                            sort_key = 2; reason = lang.output.log.reason_m3b_correct;
+                        elseif swap_details.cycle_m3b
+                            sort_key = 4; reason = lang.output.log.reason_m3_cycle;
+                        else
+                            sort_key = 4; reason = lang.output.log.reason_m3b_no_direct;
+                        end
+                    else
+                        sort_key = 7; reason = sprintf(lang.output.log.reason_m3b_no_win, metric_names{3});
+                    end
+                elseif ~metric1_neutral
+                    % M1 already decided the pair; M3 is strictly barred from overriding M1 wins
+                    sort_key = 5;
+                    reason = sprintf(lang.output.log.reason_m3b_no_comp, metric_names{1});
+                else
+                    % M2 already decided the pair within an M1-neutral cluster; M3 cannot override M2 wins
+                    sort_key = 6;
+                    reason = sprintf(lang.output.log.reason_m3b_no_comp, metric_names{2});
+                end
+
+                log_idx = log_idx + 1;
+                alpha_k = all_alpha_matrices{3}(i_idx, j_idx);
+                signif_str = sprintf('%d', is_metric3_sig);
+                pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | ...
+                    (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
+                if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx = 1; end
+
+                ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 3), ci_d_all(pair_row_idx, 2, 3));
+                ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 3), ci_r_all(pair_row_idx, 2, 3));
+
+                if power_analysis_done
+                    power_str = sprintf('%.1f', results.power_results.power_matrices{3}(k) * 100);
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{3}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(3), rel_obs, ci_r_str, rel_thresh(3), signif_str, power_str, swap_flag, reason, sort_key};
+                else
+                    log_data(log_idx, :) = {name_i, name_j, metric_names{3}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(3), rel_obs, ci_r_str, rel_thresh(3), signif_str, swap_flag, reason, sort_key};
                 end
             end
         end % End of conditional M3 log

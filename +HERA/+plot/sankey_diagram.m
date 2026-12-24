@@ -51,16 +51,28 @@ if num_metrics > 1
         stages{end+1} = results.intermediate_orders.after_metric2;
         x_coords(end+1) = 2;
         x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m2_corr, metric_names{2});
+    elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')
+        stages{end+1} = results.intermediate_orders.after_metric2; % M2 Stage 3B cluster resolution order
+        x_coords(end+1) = 2;
+        x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m2_cluster, metric_names{2});
     elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3A')
         stages{end+1} = results.intermediate_orders.after_metric3; % M3A order
         x_coords(end+1) = 2;
         x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m2_tie, metric_names{2});
+    elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3B')
+        stages{end+1} = results.intermediate_orders.after_metric3; % M3B cluster resolution order
+        x_coords(end+1) = 2;
+        x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m2_cluster, metric_names{2});
     end
 
     if num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
         stages{end+1} = results.intermediate_orders.after_metric3;
         x_coords(end+1) = 3;
         x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m3_corr, metric_names{3});
+    elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')
+        stages{end+1} = results.intermediate_orders.after_metric3;
+        x_coords(end+1) = 3;
+        x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m3_cluster, metric_names{3});
     end
 
     num_stages = numel(stages);

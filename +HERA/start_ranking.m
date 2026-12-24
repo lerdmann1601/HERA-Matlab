@@ -109,7 +109,7 @@ function start_ranking(varargin)
 %   Important:
 %   - In JSON, Windows paths must use double backslashes (\\). macOS/Linux paths use single forward slashes (/).
 %   - 'metric_names' defines the hierarchical order of the analysis.
-%   - 'ranking_mode' must be specified ('M1', 'M1_M2', 'M1_M3A', 'M1_M2_M3') and must match the number of metrics.
+%   - 'ranking_mode' must be specified ('M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B') and must match the number of metrics.
 %
 %   You can optionally add more settings to override the defaults. For example:
 %   {

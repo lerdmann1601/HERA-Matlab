@@ -61,7 +61,7 @@ function results = run_ranking(userInput)
 %          .dataset_names - (cell, optional) Names of the columns/datasets.
 %
 %       Common Settings (Optional overrides):
-%          .ranking_mode  - (char) 'M1', 'M1_M2', 'M1_M3A', or 'M1_M2_M3' (Default: M1_M2_M3).
+%          .ranking_mode  - (char) 'M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', or 'M1_M3B_M3B' (Default: M1_M2_M3).
 %          .output_dir    - (char) Path to save results (Default: current dir).
 %          .num_workers   - (int/char) Number of parallel workers or 'auto'.
 %          .ci_level      - (double) Confidence level for Intervals (Default: 0.95).
