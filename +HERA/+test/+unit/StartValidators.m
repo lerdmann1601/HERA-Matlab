@@ -124,7 +124,7 @@ classdef StartValidators
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 'M1_M3A');
 
-            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_2_metrics('3', lang);
+            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_2_metrics(' 3 ', lang);
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 'M1_M3B');
 
@@ -142,7 +142,7 @@ classdef StartValidators
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 'M1_M2_M3');
 
-            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_3_metrics('2', lang);
+            [isValid, ~, val] = ConfigValidator.validate_ranking_mode_3_metrics(" 2 ", lang);
             testCase.verifyTrue(isValid);
             testCase.verifyEqual(val, 'M1_M3B_M3B');
 

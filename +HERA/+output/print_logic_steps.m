@@ -6,9 +6,9 @@ function print_logic_steps(results, thresholds, config, shared_info)
 %
 % Description:
 %   Displays the hierarchical ranking process including:
-%   - Metric 1 Logic: Comparisons, tied-breaking (Cliff's Delta/Mean), and table of swaps.
-%   - Metric 2 Logic (if used): Corrections based on the second metric.
-%   - Metric 3 / Logic 3A/3B (if used): Further refinements and final tie-breaking.
+%   - Metric 1 Logic: Comparisons, tie-breaking (Cliff's Delta/Mean), and table of swaps.
+%   - Metric 2 Logic (if used): Compensatory corrections (M1_M2, M1_M2_M3) or lexicographic Stage 3B cluster resolution (M1_M3B_M3B).
+%   - Metric 3 / Logic 3A/3B (if used): Bounded tie-breaking (M1_M3A) and cluster refinement (M1_M3B, M1_M2_M3, M1_M3B_M3B).
 %
 % Inputs:
 %   results     - Struct containing logic details (swaps, intermediate ranks).
@@ -268,7 +268,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         fprintf(['\n' lang.output.metric3.logic1_3A '\n'], metric_names{1}, metric_names{2});
         fprintf([lang.output.metric3.criteria '\n'], ...
             d_thresh(2), rel_thresh(2)); % Use Metric 2 thresholds
-        fprintf(['\n' lang.output.metric3.swaps_header '\n\n'], metric_names{2});
+        fprintf(['\n' lang.output.metric3.swaps_header_3b_2m '\n\n'], metric_names{2});
         
         % Note: In M1_M3A mode, only pairwise_swaps_metric3 (from M2 data) and metric3_swaps_a exist.
         pairwise_swaps_metric3_logicA = swap_details.pairwise_swaps_metric2; % Data comes from M2
@@ -333,7 +333,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         fprintf(['\n' lang.output.metric3.logic2_3b_m1 '\n'], metric_names{1}, metric_names{2});
         fprintf([lang.output.metric3.criteria '\n'], ...
             d_thresh(2), rel_thresh(2)); % Use Metric 2 thresholds
-        fprintf(['\n' lang.output.metric3.swaps_header '\n\n'], metric_names{2});
+        fprintf(['\n' lang.output.metric3.swaps_header_3b_2m '\n\n'], metric_names{2});
 
         pairwise_swaps_metric3_logicB = swap_details.pairwise_swaps_metric2; % Data comes from M2
         swaps_to_print = zeros(0, 5);
@@ -401,7 +401,11 @@ function print_logic_steps(results, thresholds, config, shared_info)
         end
         fprintf([lang.output.metric3.criteria '\n'], ...
             d_thresh(3), rel_thresh(3));
-        fprintf(['\n' lang.output.metric3.swaps_header '\n\n'], metric_names{3});
+        if strcmp(ranking_mode, 'M1_M3B_M3B')
+            fprintf(['\n' lang.output.metric3.swaps_header_3b '\n\n'], metric_names{3});
+        else
+            fprintf(['\n' lang.output.metric3.swaps_header '\n\n'], metric_names{3});
+        end
         pairwise_swaps_metric3 = swap_details.pairwise_swaps_metric3;
         if isempty(pairwise_swaps_metric3)
             fprintf([lang.output.log.none_found '\n']);

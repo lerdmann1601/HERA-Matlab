@@ -418,7 +418,7 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')
     metric2_global_swaps = zeros(0, 2);
     neutral_m1_mask = ~(sig_metric1_matrix | sig_metric1_matrix');
     [final_order, metric2_swaps_b, cycle_detected_m2] = run_stage3b_swaps( ...
-        final_order, sig_metric2_matrix, neutral_m1_mask, num_datasets, collect_details, m);
+        final_order, sig_metric2_matrix, neutral_m1_mask, num_datasets, collect_details);
     if cycle_detected_m2 && ~quiet_mode
         % Cycle Detection: Warn when reverting to the stable Stage 1 ordering.
         warning('HERA:CalculateRanking:CycleM2', '%s', lang.warnings.cycle_detected_m2);
@@ -481,7 +481,7 @@ elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3B')
     sig_metric2_tiebreak_matrix = all_sig_matrices{2};
     neutral_m1_mask = ~(sig_metric1_matrix | sig_metric1_matrix');
     [final_order, metric3_swaps_b, cycle_detected_m3b] = run_stage3b_swaps( ...
-        final_order, sig_metric2_tiebreak_matrix, neutral_m1_mask, num_datasets, collect_details, m);
+        final_order, sig_metric2_tiebreak_matrix, neutral_m1_mask, num_datasets, collect_details);
     if cycle_detected_m3b && ~quiet_mode
         % Cycle Detection: Warn when reverting to the stable Stage 1 ordering.
         warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
@@ -522,7 +522,7 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
     % Logic 2 (B): Iterative swap if Metric 1 AND 2 were neutral.
     neutral_m12_mask = ~(sig_metric1_matrix | sig_metric1_matrix' | sig_metric2_matrix | sig_metric2_matrix');
     [final_order, metric3_swaps_b, cycle_detected_m3b] = run_stage3b_swaps( ...
-        final_order, sig_metric3_matrix, neutral_m12_mask, num_datasets, collect_details, m);
+        final_order, sig_metric3_matrix, neutral_m12_mask, num_datasets, collect_details);
     if cycle_detected_m3b && ~quiet_mode
         % Cycle Detection: Warn when reverting to the stable Stage 3A ordering.
         warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
@@ -530,11 +530,11 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
 
 elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')
     % Logic 3B (Strict Lexicographic Refinement) using Metric 3 under M1 AND M2 neutrality.
-    % Preserves both M1 wins from Stage 1 and M2 wins from Stage 2 (3B), guaranteeing Pareto-monotonicity.
+    % Reuses neutral_m1_mask from Stage 2 (3B) and preserves both M1 and M2 wins, guaranteeing Pareto-monotonicity.
     sig_metric3_matrix = all_sig_matrices{3};
-    neutral_m12_mask = ~(sig_metric1_matrix | sig_metric1_matrix' | sig_metric2_matrix | sig_metric2_matrix');
+    neutral_m12_mask = neutral_m1_mask & ~(sig_metric2_matrix | sig_metric2_matrix');
     [final_order, metric3_swaps_b, cycle_detected_m3b] = run_stage3b_swaps( ...
-        final_order, sig_metric3_matrix, neutral_m12_mask, num_datasets, collect_details, m);
+        final_order, sig_metric3_matrix, neutral_m12_mask, num_datasets, collect_details);
     if cycle_detected_m3b && ~quiet_mode
         % Cycle Detection: Warn when reverting to the stable Stage 2 (3B) ordering.
         warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
@@ -592,24 +592,39 @@ else
 end
 end
 
-function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order, sig_active, neutral_mask, num_datasets, collect_details, m)
+function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order, sig_active, neutral_mask, num_datasets, collect_details)
 % RUN_STAGE3B_SWAPS - Iterative adjacent-swap refinement within neutral clusters (Logic 3B).
+%
+% Syntax:
+%   [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order, sig_active, neutral_mask, num_datasets, collect_details)
 %
 % Description:
 %   Iteratively swaps adjacent candidates (d1, d2) whenever they are mutually neutral
 %   according to all higher-priority metrics (neutral_mask(d1, d2) == true) and the
 %   active metric demonstrates a significant and relevant win for the lower-ranked
-%   candidate (sig_active(d2, d1) == true). Because swaps are strictly adjacent and
-%   neutrality-guarded, established higher-priority wins can never be inverted.
-%   If cyclic rank shifts prevent convergence within max_iterations, the order
-%   deterministically rolls back to its pre-stage state.
+%   candidate (sig_active(d2, d1) == true). Because swaps are strictly adjacent under
+%   an asymmetric relation, each swap strictly reduces total pairwise inversions
+%   (<= N*(N-1)/2 swaps), guaranteeing both cycle-free termination and preservation of
+%   all established higher-priority wins. A defensive iteration cap with deterministic
+%   rollback is retained for structural safety.
+%
+% Inputs:
+%   final_order     - [1 x N] Current dataset index ordering entering this stage.
+%   sig_active      - [N x N] Logical asymmetric win matrix for the active metric.
+%   neutral_mask    - [N x N] Logical symmetric neutrality mask across higher-priority metrics.
+%   num_datasets    - (double) Number of datasets N.
+%   collect_details - (logical) True to record unique executed [winner, loser] swaps (false in bootstrap hot-path).
+%
+% Outputs:
+%   final_order     - [1 x N] Updated dataset index ordering.
+%   swaps_b         - [Swaps x 2] Sorted unique [winner, loser] pairs swapped (zeros(0,2) if none/skipped).
+%   cycle_detected  - (logical) True if defensive max_iterations cap triggered rollback.
 
     if collect_details
-        swaps_b = zeros(m, 2); % Preallocate log for Stage 3B swaps.
-        swap_count = 0;
-    else
-        swaps_b = zeros(0, 2);
+        % Fixed-size N x N logical tracker avoids dynamic array growth and unique() overhead.
+        swapped_mask = false(num_datasets);
     end
+    swaps_b = zeros(0, 2);
 
     % Backup state for Rollback safety
     backup_order = final_order;
@@ -617,7 +632,7 @@ function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order,
 
     changed = true;
     iteration_count = 0;
-    max_iterations = num_datasets^2 + 100; % Defensive loop bound against intransitive cycles
+    max_iterations = num_datasets^2 + 100; % Defensive loop bound (adjacent asymmetric swaps strictly reduce inversions)
 
     while changed && iteration_count < max_iterations
         changed = false;
@@ -631,8 +646,7 @@ function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order,
             if neutral_mask(d1, d2) && sig_active(d2, d1)
                 final_order([k, k + 1]) = final_order([k + 1, k]);
                 if collect_details
-                    swap_count = swap_count + 1;
-                    swaps_b(swap_count, :) = [d2, d1];
+                    swapped_mask(d2, d1) = true;
                 end
                 changed = true;
             end
@@ -640,18 +654,13 @@ function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order,
     end
 
     if changed && iteration_count >= max_iterations
-        % Cycle Detection:
-        % If the sorting loop does not converge (cycle), revert to the stable ranking
-        % from the previous stage to ensure determinism.
+        % Defensive Rollback:
+        % Revert to the stable ranking from the previous stage if the safety bound is ever hit.
         final_order = backup_order;
-        if collect_details
-            swap_count = 0;
-            swaps_b = zeros(0, 2);
-        end
         cycle_detected = true;
-    end
-
-    if collect_details
-        swaps_b = unique(swaps_b(1:swap_count, :), 'rows');
+    elseif collect_details && any(swapped_mask, 'all')
+        % Extract sorted unique [winner, loser] swap rows matching legacy unique(..., 'rows') order.
+        [r_sw, c_sw] = find(swapped_mask);
+        swaps_b = sortrows([r_sw(:), c_sw(:)]);
     end
 end

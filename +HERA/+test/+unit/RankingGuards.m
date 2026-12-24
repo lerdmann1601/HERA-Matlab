@@ -202,6 +202,39 @@ classdef RankingGuards
 
             testCase.verifyEqual(ord_pm_neu, [1, 2], 'M3 must not override M1 win when M2 is neutral');
             testCase.verifyEqual(ord_pm_win, [1, 2], 'Improving B on M2 must preserve Pareto-monotonicity');
+
+            % --- Edge Case 5: Column-Order Invariance on M1_M3B_M3B ---
+            % Permuting input column order must yield the exact same ranked candidate names.
+            perm_cols = [4, 2, 5, 1, 3];
+            names_5 = {'A','B','C','D','E'};
+            d_5_perm = {m1_5(:, perm_cols), m2_5(:, perm_cols), m3_5(:, perm_cols)};
+            eff_5_perm = TestHelper.calculate_real_effects(d_5_perm, 3);
+            [ord_perm, ~] = HERA.calculate_ranking(d_5_perm, eff_5_perm, thr3, cfg_lex3, names_5(perm_cols), pairs5, lang);
+            testCase.verifyEqual(names_5(perm_cols(ord_perm)), {'A','E','D','C','B'}, ...
+                'M1_M3B_M3B final candidate ranking must be invariant to input column order');
+
+            % --- Edge Case 6: NaN Pairwise Deletion & Bootstrap Hot-Path Parity (collect_details=false) ---
+            % Inject NaNs into 20% of rows; verify full-detail (nargout=6) and bootstrap hot-path (nargout=2) match exactly.
+            m1_nan = m1_5; m2_nan = m2_5; m3_nan = m3_5;
+            m1_nan(1:4, 2) = NaN; m2_nan(5:8, 4) = NaN; m3_nan(9:12, 5) = NaN;
+            d_nan = {m1_nan, m2_nan, m3_nan};
+            eff_nan = TestHelper.calculate_real_effects(d_nan, 3);
+            [ord_nan_full, r_nan_full, ~, ~, ~, ~] = HERA.calculate_ranking(d_nan, eff_nan, thr3, cfg_lex3, names_5, pairs5, lang);
+            [ord_nan_fast, r_nan_fast] = HERA.calculate_ranking(d_nan, eff_nan, thr3, cfg_lex3, names_5, pairs5, lang);
+            testCase.verifyEqual(ord_nan_fast, ord_nan_full, 'Hot-path nargout=2 must match full nargout=6 under NaNs');
+            testCase.verifyEqual(r_nan_fast, r_nan_full);
+            testCase.verifyEqual(ord_nan_full, [1, 5, 4, 3, 2], 'M1_M3B_M3B must remain stable under partial NaN missingness');
+
+            % --- Edge Case 7: Guaranteed Cycle-Free Termination on Condorcet 3-Cycle inside M1-Neutral Cluster ---
+            % Inject an intransitive Cliff's Delta 3-cycle (2>1, 3>2, 1>3) in M2 inside a 3-way M1-neutral cluster.
+            % Adjacent swaps strictly reduce pairwise inversions, guaranteeing termination with cycle_m3b == false.
+            m2_cyc = TestHelper.generate_exact_data(n, [10.0, 20.0, 30.0], 0.0);
+            eff_cyc = struct();
+            eff_cyc.d_vals_all = [0.05, -0.9; 0.05, 0.9; 0.05, -0.9]; % pairs (1,2): 2>1; (1,3): 1>3; (2,3): 3>2
+            eff_cyc.rel_vals_all = [0.01, 0.5; 0.01, 0.5; 0.01, 0.5];
+            [ord_cyc, ~, ~, ~, ~, sd_cyc] = HERA.calculate_ranking({m1_neu, m2_cyc}, eff_cyc, thr2, cfg_3b, {'A','B','C'}, pairs3, lang);
+            testCase.verifyEqual(sort(ord_cyc), [1, 2, 3], 'M1_M3B must terminate with a valid permutation under a Condorcet cycle');
+            testCase.verifyFalse(sd_cyc.cycle_m3b, 'Adjacent swaps under an asymmetric relation must terminate without hitting max_iterations');
         end
 
     end

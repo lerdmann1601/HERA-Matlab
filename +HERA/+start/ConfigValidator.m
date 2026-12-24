@@ -330,21 +330,22 @@ classdef ConfigValidator
             isValid = false;
             error_msg = '';
             value = '';
+            clean_input = strtrim(char(user_input));
             
             % Default option 1
-            if isempty(user_input)
+            if isempty(clean_input)
                 value = 'M1_M2';
                 isValid = true;
                 return;
             end
             
-            if strcmp(user_input, '1')
+            if strcmp(clean_input, '1')
                 value = 'M1_M2';
                 isValid = true;
-            elseif strcmp(user_input, '2')
+            elseif strcmp(clean_input, '2')
                 value = 'M1_M3A';
                 isValid = true;
-            elseif strcmp(user_input, '3')
+            elseif strcmp(clean_input, '3')
                 value = 'M1_M3B';
                 isValid = true;
             else
@@ -358,18 +359,19 @@ classdef ConfigValidator
             isValid = false;
             error_msg = '';
             value = '';
+            clean_input = strtrim(char(user_input));
             
             % Default option 1 (full compensatory hierarchy)
-            if isempty(user_input)
+            if isempty(clean_input)
                 value = 'M1_M2_M3';
                 isValid = true;
                 return;
             end
             
-            if strcmp(user_input, '1')
+            if strcmp(clean_input, '1')
                 value = 'M1_M2_M3';
                 isValid = true;
-            elseif strcmp(user_input, '2')
+            elseif strcmp(clean_input, '2')
                 value = 'M1_M3B_M3B';
                 isValid = true;
             else
