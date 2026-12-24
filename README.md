@@ -51,10 +51,10 @@ For more information please refer to the Project
 
 ## Key Features
 
-* **Hierarchical-Compensatory Logic**: Define primary, secondary, and tertiary metrics
-  for the sequential comparison. Secondary and tertiary metrics act as iterative rank correctors
-  or tie-breakers (e.g., `M1_M2`, `M1_M3A`). Overall, the primary metric sorts, the secondary metric
-  corrects, and the tertiary metric finalizes the ranking (e.g., `M1_M2_M3`).
+* **Hierarchical-Compensatory & Lexicographic Logic**: Define primary, secondary, and tertiary metrics
+  for the sequential comparison. Choose between compensatory/veto rank correction (`M1_M2`, `M1_M2_M3`)
+  and strictly non-compensatory lexicographic semiorder modes (`M1_M3A`, `M1_M3B`, `M1_M3B_M3B`)
+  that resolve neutral clusters while keeping higher-priority wins intact.
 * **Data-Driven (or Fixed) Thresholds**: Automatically calculates adaptive effect size
   thresholds via Percentile Bootstrapping with a dynamic SEM guardrail to
   maintain practical relevance relative to measurement noise—while optionally
