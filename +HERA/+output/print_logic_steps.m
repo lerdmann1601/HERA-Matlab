@@ -187,11 +187,16 @@ function print_logic_steps(results, thresholds, config, shared_info)
     end
 
     %% 4. Console Output Metric 2
-    % Only show if Metric 2 logic (M1_M2 or M1_M2_M3) was applied
-    if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M1_M2_M3'))
+    % Only show if Metric 2 logic (M1_M2, M1_M2_M3, or M1_M3B_M3B) was applied
+    if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M1_M2_M3') || ...
+            (num_metrics == 3 && strcmp(ranking_mode, 'M1_M3B_M3B')))
         
         fprintf(['\n' lang.output.metric2.header '\n'], metric_names{2});
-        fprintf(['\n' lang.output.metric2.logic '\n'], metric_names{2});
+        if strcmp(ranking_mode, 'M1_M3B_M3B')
+            fprintf(['\n' lang.output.metric2.logic_3b '\n'], metric_names{1}, metric_names{2});
+        else
+            fprintf(['\n' lang.output.metric2.logic '\n'], metric_names{2});
+        end
         fprintf([lang.output.metric2.criteria '\n'], ...
             d_thresh(2), rel_thresh(2));
         fprintf(['\n' lang.output.metric2.swaps_header '\n\n'], metric_names{2});
@@ -321,12 +326,79 @@ function print_logic_steps(results, thresholds, config, shared_info)
             idx = final_order(r); % 'final_order' contains the final sequence of indices.
             fprintf([lang.output.tables.format '\n'], r, format_text(dataset_names{idx}, width_dataset, 'l'), metric_names{2}, mean_metrics(idx, 2));
         end
+
+    elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3B')
+        % Output for M1_M3B logic (Lexicographic Stage 3B cluster resolution using M2 data)
+        fprintf(['\n' lang.output.metric3.header '\n'], metric_names{2});
+        fprintf(['\n' lang.output.metric3.logic2_3b_m1 '\n'], metric_names{1}, metric_names{2});
+        fprintf([lang.output.metric3.criteria '\n'], ...
+            d_thresh(2), rel_thresh(2)); % Use Metric 2 thresholds
+        fprintf(['\n' lang.output.metric3.swaps_header '\n\n'], metric_names{2});
+
+        pairwise_swaps_metric3_logicB = swap_details.pairwise_swaps_metric2; % Data comes from M2
+        swaps_to_print = zeros(0, 5);
+
+        % Filter the swaps_metric2 list to only those that were executed by Logic 3B
+        if ~isempty(pairwise_swaps_metric3_logicB) && ~isempty(swap_details.metric3_swaps_b)
+            [~, ia, ~] = intersect(pairwise_swaps_metric3_logicB(:, 1:2), swap_details.metric3_swaps_b, 'rows');
+            swaps_to_print = pairwise_swaps_metric3_logicB(ia, :);
+        end
+
+        if isempty(swaps_to_print)
+            fprintf([lang.output.log.none_found '\n']);
+        else
+            % Prints a formatted table (same format as M1_M3A)
+            header_parts = {lang.output.log.headers_no_power{1}, lang.output.tables.vs, ...
+                lang.output.log.headers_no_power{2}, lang.output.log.headers_no_power{4}, ...
+                lang.output.tables.delta_short, lang.output.log.headers_no_power{7}, ...
+                lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
+
+            table_data = cell(size(swaps_to_print, 1), numel(header_parts));
+            for k = 1:size(swaps_to_print, 1)
+                i1 = swaps_to_print(k, 1); i2 = swaps_to_print(k, 2);
+                pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1));
+
+                table_data{k, 1} = dataset_names{i1};
+                table_data{k, 2} = lang.output.tables.vs;
+                table_data{k, 3} = dataset_names{i2};
+                table_data{k, 4} = sprintf('%.4f', swaps_to_print(k, 3));
+                table_data{k, 5} = sprintf('%+.3f', swaps_to_print(k, 4));
+                table_data{k, 6} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2)); % Use M2 CI
+                table_data{k, 7} = sprintf('%.3f', swaps_to_print(k, 5));
+                table_data{k, 8} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 2), ci_r_all(pair_row_idx, 2, 2)); % Use M2 CI
+            end
+            % Calculate column widths
+            col_widths = cellfun(@strlength, header_parts);
+            for r = 1:size(table_data, 1), for c = 1:size(table_data, 2), col_widths(c) = max(col_widths(c), strlength(table_data{r, c})); end, end
+            col_widths = col_widths + 2;
+            num_cols = numel(header_parts);
+            data_alignments = repmat({'c'}, 1, num_cols); data_alignments{1} = 'r'; data_alignments{3} = 'l';
+            % Header fully centered
+            header_line = strjoin(arrayfun(@(c) format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
+            fprintf('%s\n', header_line); fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+            % Data rows (use data_alignments)
+            for r = 1:size(table_data, 1)
+                row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
+                fprintf('%s\n', row_line);
+            end
+            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+        end
+        % Output of the final ranking after cluster resolution.
+        fprintf(['\n' lang.output.metric3.final_ranking '\n\n'], metric_names{2});
+        for r = 1:num_datasets
+            idx = final_order(r); % 'final_order' contains the final sequence of indices.
+            fprintf([lang.output.tables.format '\n'], r, format_text(dataset_names{idx}, width_dataset, 'l'), metric_names{2}, mean_metrics(idx, 2));
+        end
     
-    elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
-        %  Output for M1_M2_M3 logic 
+    elseif num_metrics == 3 && (strcmp(ranking_mode, 'M1_M2_M3') || strcmp(ranking_mode, 'M1_M3B_M3B'))
+        % Output for M1_M2_M3 (Logic 3A+3B) and M1_M3B_M3B (Strict Lexicographic Stage 3B)
         fprintf(['\n' lang.output.metric3.header '\n'], metric_names{3});
-        fprintf(['\n' lang.output.metric3.logic1 '\n'], metric_names{2}, metric_names{3});
-        fprintf([lang.output.metric3.logic2 '\n'], metric_names{1}, metric_names{2}, metric_names{3});
+        if strcmp(ranking_mode, 'M1_M3B_M3B')
+            fprintf(['\n' lang.output.metric3.logic2_3b_m12 '\n'], metric_names{1}, metric_names{2}, metric_names{3});
+        else
+            fprintf(['\n' lang.output.metric3.logic1 '\n'], metric_names{2}, metric_names{3});
+            fprintf([lang.output.metric3.logic2 '\n'], metric_names{1}, metric_names{2}, metric_names{3});
+        end
         fprintf([lang.output.metric3.criteria '\n'], ...
             d_thresh(3), rel_thresh(3));
         fprintf(['\n' lang.output.metric3.swaps_header '\n\n'], metric_names{3});

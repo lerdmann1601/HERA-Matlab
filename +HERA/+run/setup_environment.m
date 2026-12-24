@@ -73,12 +73,19 @@ function [userInput, setupData] = setup_environment(userInput)
     end
 
     % Validate ranking_mode fail-fast before initializing parallel pools or running bootstraps
-    valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M2_M3'};
+    valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'};
     if ~(ischar(userInput.ranking_mode) || (isstring(userInput.ranking_mode) && isscalar(userInput.ranking_mode))) ...
             || ~any(strcmp(char(userInput.ranking_mode), valid_ranking_modes))
         error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode, strjoin(valid_ranking_modes, ', '));
     end
     userInput.ranking_mode = char(userInput.ranking_mode);
+
+    % Fail-fast metric-count compatibility check for strict lexicographic modes
+    if strcmp(userInput.ranking_mode, 'M1_M3B') && num_metrics ~= 2
+        error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_metric_count, userInput.ranking_mode, 2, num_metrics);
+    elseif strcmp(userInput.ranking_mode, 'M1_M3B_M3B') && num_metrics ~= 3
+        error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_metric_count, userInput.ranking_mode, 3, num_metrics);
+    end
 
     % Automatic Target Memory Calculation
     % If target_memory is empty (default), calculate it based on system RAM

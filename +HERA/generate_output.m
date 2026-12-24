@@ -12,7 +12,7 @@ function generate_output(results, thresholds, config, shared_info)
 %   1. Display of statistical thresholds: 
 %      Outputs the thresholds used for the analysis to the console (dynamically for 1-3 metrics).
 %   2. Presentation of the hierarchical ranking: 
-%      Shows the step-by-step adjustment of the ranking based on the selected logic (M1, M1_M2, M1_M3A, M1_M2_M3).
+%      Shows the step-by-step adjustment of the ranking based on the selected logic (M1, M1_M2, M1_M3A, M1_M3B, M1_M2_M3, M1_M3B_M3B).
 %   3. Creation of the final results table: 
 %      Summarizes the final ranks, confidence intervals, and metric statistics in a table (console and CSV, dynamic columns).
 %   4. Creation of the sensitivity analysis table (optional): 
