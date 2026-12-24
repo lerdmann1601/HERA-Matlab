@@ -32,8 +32,12 @@ function Summary(userInput, configLoadedFromFile, lang)
                 logic_mode_str = lang.summary.logic_M1_M2;
             case 'M1_M3A'
                 logic_mode_str = lang.summary.logic_M1_M3A;
+            case 'M1_M3B'
+                logic_mode_str = lang.summary.logic_M1_M3B;
             case 'M1_M2_M3'
                 logic_mode_str = lang.summary.logic_M1_M2_M3;
+            case 'M1_M3B_M3B'
+                logic_mode_str = lang.summary.logic_M1_M3B_M3B;
             otherwise
                 logic_mode_str = 'Unknown';
         end
