@@ -99,7 +99,17 @@ cycle_detected_m3b = false;
 % Loop over each metric to perform the statistical tests.
 for metric_idx = 1:num_metrics
     % Extracts the relevant data and thresholds for the current metric.
-    data = all_data{metric_idx};
+    if isempty(subset_indices)
+        % Standard mode: use full metric matrix directly.
+        data = all_data{metric_idx};
+    else
+        % Optimized mode: gather virtual bootstrap subset once per metric instead of per pair.
+        data = all_data{metric_idx}(subset_indices, :);
+    end
+    if metric_idx == 1
+        % Retain Metric 1 view to avoid re-indexing subset_indices in Stage 1 mean calculation.
+        data_m1 = data;
+    end
     d_vals = effect_sizes.d_vals_all(:, metric_idx);
     rel_vals = effect_sizes.rel_vals_all(:, metric_idx);
     d_thr = thresholds.d_thresh(metric_idx);
@@ -115,15 +125,8 @@ for metric_idx = 1:num_metrics
     for k = 1:m
         i = pair_idx_all(k, 1);
         j = pair_idx_all(k, 2);
-        if isempty(subset_indices)
-            % Standard mode: use full columns
-            col_i = data(:, i);
-            col_j = data(:, j);
-        else
-            % Optimized mode: use virtual subset
-            col_i = data(subset_indices, i);
-            col_j = data(subset_indices, j);
-        end
+        col_i = data(:, i);
+        col_j = data(:, j);
         
         % --- Robust Handling of Missing Data (NaN) ---
         if is_clean
@@ -243,17 +246,9 @@ collect_details = (nargout >= 6);
 sig_metric1_matrix = all_sig_matrices{1};
 
 if is_clean
-    if isempty(subset_indices)
-        mean_metric1 = mean(all_data{1}, 1)';
-    else
-        mean_metric1 = mean(all_data{1}(subset_indices, :), 1)';
-    end
+    mean_metric1 = mean(data_m1, 1)';
 else
-    if isempty(subset_indices)
-        mean_metric1 = mean(all_data{1}, 1, 'omitnan')';
-    else
-        mean_metric1 = mean(all_data{1}(subset_indices, :), 1, 'omitnan')';
-    end
+    mean_metric1 = mean(data_m1, 1, 'omitnan')';
 end
 
 % Build O(1) symmetric pair lookup matrix to avoid linear find() calls inside sorting loops.
@@ -331,11 +326,10 @@ intermediate_orders.after_metric1 = final_order; % Stores the ranking after stag
 if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M1_M2_M3'))
     sig_metric2_matrix = all_sig_matrices{2};
     if collect_details
-        metric2_global_swaps = zeros(m, 2);
-        swap_count_metric2 = 0;
-    else
-        metric2_global_swaps = zeros(0, 2);
+        % Fixed-size N x N logical tracker avoids dynamic array growth on cycles and unique() overhead.
+        swapped_m2_mask = false(num_datasets);
     end
+    metric2_global_swaps = zeros(0, 2);
 
     % Backup state for Rollback safety
     backup_order_m2 = final_order;
@@ -359,8 +353,7 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
                 if sig_metric2_matrix(d2_idx, d1_idx)
                     if collect_details
                         % Log the swap for output (skipped during bootstrap hot-path).
-                        swap_count_metric2 = swap_count_metric2 + 1;
-                        metric2_global_swaps(swap_count_metric2, :) = [d2_idx, d1_idx];
+                        swapped_m2_mask(d2_idx, d1_idx) = true;
                     end
                     
                     % Perform swap.
@@ -379,15 +372,11 @@ if num_metrics >= 2 && (strcmp(ranking_mode, 'M1_M2') || strcmp(ranking_mode, 'M
             warning('HERA:CalculateRanking:CycleM2', '%s', lang.warnings.cycle_detected_m2);
         end
         final_order = backup_order_m2;
-        if collect_details
-            swap_count_metric2 = 0;
-            metric2_global_swaps = zeros(0, 2);
-        end
         cycle_detected_m2 = true;
-    end
-    
-    if collect_details
-        metric2_global_swaps = unique(metric2_global_swaps(1:swap_count_metric2, :), 'rows');
+    elseif collect_details && any(swapped_m2_mask, 'all')
+        % Extract sorted unique [winner, loser] swap rows matching legacy unique(..., 'rows') order.
+        [r_sw, c_sw] = find(swapped_m2_mask);
+        metric2_global_swaps = sortrows([r_sw(:), c_sw(:)]);
     end
     intermediate_orders.after_metric2 = final_order; % Stores the ranking after stage 2.
 else
@@ -474,9 +463,10 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
     
     % Logic 2 (B): Iterative swap if Metric 1 AND 2 were neutral.
     if collect_details
-        metric3_swaps_b = zeros(m, 2); % Log for swap logic B.
-        swap_count_metric3b = 0;
+        % Fixed-size N x N logical tracker avoids dynamic array growth and unique() overhead.
+        swapped_3b_mask = false(num_datasets);
     end
+    neutral_m12_mask = ~(sig_metric1_matrix | sig_metric1_matrix' | sig_metric2_matrix | sig_metric2_matrix');
     
     % Backup state for Rollback safety
     backup_order_3b = final_order;
@@ -493,16 +483,11 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
             d1 = final_order(k);
             d2 = final_order(k + 1);
             
-            % Checks if the first two metrics could not make a significant decision.
-            metric1_neutral = ~sig_metric1_matrix(d1, d2) && ~sig_metric1_matrix(d2, d1);
-            metric2_neutral = ~sig_metric2_matrix(d1, d2) && ~sig_metric2_matrix(d2, d1);
-            
-            % If both are neutral and Metric 3 shows a significant difference.
-            if metric1_neutral && metric2_neutral && sig_metric3_matrix(d2, d1)
+            % Swap only if both Metric 1 and Metric 2 are neutral and Metric 3 shows d2 beats d1.
+            if neutral_m12_mask(d1, d2) && sig_metric3_matrix(d2, d1)
                 final_order([k, k + 1]) = final_order([k + 1, k]);
                 if collect_details
-                    swap_count_metric3b = swap_count_metric3b + 1;
-                    metric3_swaps_b(swap_count_metric3b, :) = [d2, d1];
+                    swapped_3b_mask(d2, d1) = true;
                 end
                 changed = true;
             end
@@ -517,15 +502,11 @@ elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
             warning('HERA:CalculateRanking:CycleM3', '%s', lang.warnings.cycle_detected_m3);
         end
         final_order = backup_order_3b;
-        if collect_details
-            swap_count_metric3b = 0;
-            metric3_swaps_b = zeros(0, 2);
-        end
         cycle_detected_m3b = true;
-    end
-    
-    if collect_details
-        metric3_swaps_b = unique(metric3_swaps_b(1:swap_count_metric3b, :), 'rows');
+    elseif collect_details && any(swapped_3b_mask, 'all')
+        % Extract sorted unique [winner, loser] swap rows matching legacy unique(..., 'rows') order.
+        [r_sw, c_sw] = find(swapped_3b_mask);
+        metric3_swaps_b = sortrows([r_sw(:), c_sw(:)]);
     end
 end
 % Always set the final intermediate order, even if M3 logic was skipped.
@@ -534,9 +515,7 @@ intermediate_orders.after_metric3 = final_order;
 %% 5. Finalization and Preparation for Outputs
 % Creates the final rank vector (e.g., final_rank(5) = 1 means dataset 5 is rank 1).
 final_rank = zeros(num_datasets, 1);
-for r = 1:num_datasets
-    final_rank(final_order(r)) = r;
-end
+final_rank(final_order) = 1:num_datasets;
 
 % Collects all detail information for output and logging in a struct.
 if nargout >= 6
