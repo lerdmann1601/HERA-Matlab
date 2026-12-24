@@ -5,12 +5,17 @@ graph TD
     classDef start fill:#f9f9f9,stroke:#666,stroke-width:2px,color:#000;
 
     A[User Configuration]:::start --> B{Number of Metrics}
-    B -- 1 Metric --> C[Stage 1 Only]
+    B -- 1 Metric --> C["Stage 1 Only<br/>(M1)"]
     B -- 2 Metrics --> D{Mode Selection}
-    D -- Compensatory --> E[Stage 1 + Stage 2]
-    D -- Tie-Break --> F[Stage 1 + Stage 3a]
-    B -- 3 Metrics --> G[Full Hierarchy]
+    D -- Compensatory --> E["Stage 1 + Stage 2<br/>(M1_M2)"]
+    D -- Bounded Tie-Break --> F["Stage 1 + Stage 3a<br/>(M1_M3A)"]
+    D -- Lexicographic --> G["Stage 1 + Stage 3b<br/>(M1_M3B)"]
+    B -- 3 Metrics --> I{Mode Selection}
+    I -- Compensatory --> J["Stage 1 + 2 + 3a/3b<br/>(M1_M2_M3)"]
+    I -- Lexicographic --> K["Stage 1 + 3b + 3b<br/>(M1_M3B_M3B)"]
     C --> H[Final Ranking]:::highlight
     E --> H
     F --> H
     G --> H
+    J --> H
+    K --> H

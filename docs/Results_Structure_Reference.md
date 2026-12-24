@@ -20,8 +20,8 @@ The final ranking is achieved through a multi-stage sequential process:
     * **Step 3: Mean Value**: If `d_val` is neutral (within numerical tolerance $\epsilon = 10^{-9}$), the raw mean value of Metric 1 serves as the final tie-breaker.
 2. **Compensatory Correction (Metric 2)**: The baseline ranking from Stage 1 is iteratively adjusted via global pairwise comparisons. If a lower-ranked dataset shows a statistically significant and practically relevant win over a higher-ranked one according to Metric 2, their positions are swapped. This unifies compensatory and strict veto logic, allowing Metric 2 to override the primary ordering whenever a robust superiority in the secondary criterion is established.
 3. **Local Adjustment and Refinement (Metric 3)**: Metric 3 (using Sublogic 1 / Logic 3A and Sublogic 2 / Logic 3B) specifically resolves local indifferences where the preceding hierarchy remained neutral:
-    * **Sublogic 1 (Logic 3A - Constrained Local Correction)**: One-time swap of adjacent datasets if Metric 2 was neutral (in `M1_M2_M3` mode, or Metric 1 in `M1_M3A` mode) and Metric 3 shows a statistically significant and practically relevant win.
-    * **Sublogic 2 (Logic 3B - Indifference Resolution)**: Iterative swaps of adjacent datasets within neutral clusters where *both* Metric 1 AND Metric 2 were neutral and Metric 3 shows a statistically significant and practically relevant win.
+    * **Sublogic 1 (Logic 3A - Constrained Local Correction)**: One-time swap of adjacent datasets if Metric 2 was neutral (in `M1_M2_M3` mode, or Metric 1 in `M1_M3A` mode) and the active tie-breaker shows a statistically significant and practically relevant win.
+    * **Sublogic 2 (Logic 3B - Indifference / Cluster Resolution)**: Iterative swaps of adjacent datasets within neutral clusters where all higher-priority metrics were neutral (`M1` in `M1_M3B` and Stage 2 of `M1_M3B_M3B`; `M1` AND `M2` in `M1_M2_M3` and Stage 3 of `M1_M3B_M3B`), preserving all higher-priority wins as strict invariants.
 4. **Intransitivity Safeguard**: Iterative stages (Stage 2 and Stage 3B) enforce a deterministic iteration limit ($I_{\max} = N^2$, with a safety margin); if cyclic rank shifts prevent convergence, the loop is aborted (`cycle_m2` / `cycle_m3b` set to `true`) and the ranking reverts to the validated ordering of the preceding stage.
 
 For more details on the possible ranking logics, see [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained).
@@ -70,11 +70,12 @@ When running `results = HERA.run_ranking(...)`, the returned structure contains 
 | `swap_details.results_metric1` | `{Pairs x 7}` | Raw comparison data for Metric 1: [Winner_Name, Loser_Name, p_val, d_val, r_val, Winner_Idx, Loser_Idx]. |
 | `swap_details.results_metric2` | `{Pairs x 7}` | Raw comparison data for Metric 2: [Winner_Name, Loser_Name, p_val, d_val, r_val, Winner_Idx, Loser_Idx]. |
 | `swap_details.results_metric3` | `{Pairs x 7}` | Raw comparison data for Metric 3: [Winner_Name, Loser_Name, p_val, d_val, r_val, Winner_Idx, Loser_Idx]. |
-| `swap_details.metric2_global_swaps` | `[Swaps x 2]` | Indices [Winner, Loser] of datasets swapped during the iterative sorting of Metric 2 hierarchy. |
-| `swap_details.cycle_m2` | bool | True if a cyclic rank shift was detected and resolved during iterative Metric 2 correction (present when $M \ge 2$). |
-| `swap_details.metric3_swaps_a` | `[Swaps x 2]` | Swaps performed via Logic 3A (Tie-break if Metric 1 or 2 was neutral). |
-| `swap_details.metric3_swaps_b` | `[Swaps x 2]` | Swaps performed via Logic 3B (Iterative if both previous metrics neutral). |
-| `swap_details.cycle_m3b` | bool | True if a cyclic rank shift was detected and resolved during iterative Logic 3B refinement (present when $M = 3$). |
+| `swap_details.metric2_global_swaps` | `[Swaps x 2]` | Indices [Winner, Loser] of datasets swapped during iterative global Metric 2 correction (`M1_M2`, `M1_M2_M3`). |
+| `swap_details.metric2_swaps_b` | `[Swaps x 2]` | Indices [Winner, Loser] of datasets swapped during lexicographic Stage 3B Metric 2 cluster resolution (`M1_M3B_M3B`; empty otherwise). |
+| `swap_details.cycle_m2` | bool | True if a cyclic rank shift was detected and resolved during iterative Metric 2 correction (`M1_M2`, `M1_M2_M3`, or `M1_M3B_M3B`). |
+| `swap_details.metric3_swaps_a` | `[Swaps x 2]` | Swaps performed via Logic 3A (one-time tie-break if Metric 1 or 2 was neutral). |
+| `swap_details.metric3_swaps_b` | `[Swaps x 2]` | Swaps performed via Logic 3B (iterative cluster resolution under higher-priority neutrality in `M1_M3B`, `M1_M2_M3`, and `M1_M3B_M3B`). |
+| `swap_details.cycle_m3b` | bool | True if a cyclic rank shift was detected and resolved during iterative Logic 3B refinement (`M1_M3B`, `M1_M2_M3`, or `M1_M3B_M3B`). |
 | `intermediate_orders.after_metric1` | `[1 x N]` | Ranking order determined after processing Metric 1. |
 | `intermediate_orders.after_metric2` | `[1 x N]` | Ranking order determined after processing Metric 2. |
 | `intermediate_orders.after_metric3` | `[1 x N]` | Ranking order determined after processing Metric 3. |

@@ -67,8 +67,11 @@ Stage 2 unifies compensatory and strict veto approaches: Metric 2 acts as an ind
 
 Stage 3 extends beyond simple tie-breaking to resolve remaining local indifferences where Metric 1 or Metric 2 did not establish a robust difference, using two sequential sub-logics:
 
-- **Sublogic 1 / Logic 3A (Constrained Local Correction)**: Performs a single-pass swap of adjacent candidates if the preceding comparison was neutral (Metric 2 in `M1_M2_M3` mode, or Metric 1 in `M1_M3A` mode) and Metric 3 shows a statistically significant and practically relevant win. In `M1_M2_M3` mode, this provides a bounded local correction without triggering cascading global shifts; in `M1_M3A` mode, it functions as a lexicographic tie-breaker for Metric 1.
-- **Sublogic 2 / Logic 3B (Indifference Resolution)**: Performs iterative swaps of adjacent candidates within neutral clusters where *both* Metric 1 AND Metric 2 were neutral, utilizing Metric 3 wins until a stable local ordering is achieved.
+- **Sublogic 1 / Logic 3A (Constrained Local Correction)**: Performs a single-pass swap of adjacent candidates if the preceding comparison was neutral (Metric 2 in `M1_M2_M3` mode, or Metric 1 in `M1_M3A` mode) and the active tie-breaker shows a statistically significant and practically relevant win. In `M1_M2_M3` mode, this provides a bounded local correction without triggering cascading global shifts; in `M1_M3A` mode, it functions as a single-step ($\pm 1$) lexicographic tie-breaker for Metric 1.
+- **Sublogic 2 / Logic 3B (Indifference / Cluster Resolution)**: Performs iterative swaps of adjacent candidates within neutral clusters where all higher-priority metrics were neutral, utilizing the active metric until a stable local ordering is achieved. Because swaps are strictly adjacent and guarded by higher-priority neutrality, established wins of higher-priority metrics are mathematical invariants and can never be inverted:
+  - In `M1_M3B` (2 metrics), Metric 2 resolves arbitrarily sized $M_1$-neutral clusters without overriding any $M_1$ win (classical *lexicographic semiorder*).
+  - In `M1_M3B_M3B` (3 metrics), Stage 3B is applied sequentially—first Metric 2 within $M_1$-neutral clusters, then Metric 3 within $(M_1 \land M_2)$-neutral clusters—guaranteeing strict hierarchical monotonicity ($M_1 \gg M_2 \gg M_3$) and Pareto-monotonicity.
+  - In `M1_M2_M3` (3 metrics), Logic 3B resolves remaining $(M_1 \land M_2)$-neutral clusters after Stage 2 and Logic 3A.
 
 ### Handling Intransitivity (Cycle Detection & Fallback)
 
@@ -81,12 +84,18 @@ Pairwise comparisons across multiple criteria or skewed distributions can theore
 
 ## 3. Operational Modes & Use Cases
 
-| Mode | Stage Progression | Logical Focus | Recommended Use Case |
-| :--- | :--- | :--- | :--- |
-| **`M1`** | Stage 1 only | **Single-Metric** | Evaluating a single primary performance metric. |
-| **`M1_M2`** | Stage 1 $\rightarrow$ 2 | **Compensatory** | Balancing primary performance against a secondary compensatory or strict veto criterion. |
-| **`M1_M3A`** | Stage 1 $\rightarrow$ 3A | **Lexicographic** | Resolving adjacent primary-metric indifferences (ties) without overriding established primary wins. |
-| **`M1_M2_M3`** | Stage 1 $\rightarrow$ 2 $\rightarrow$ 3 (3A & 3B) | **Full Hierarchy** | Multi-criteria sequential benchmarking where $M_1$ sorts, $M_2$ compensates/corrects, and $M_3$ locally adjusts and refines. |
+HERA offers two orthogonal decision philosophies for multi-metric benchmarking—**Compensatory / Veto** (where $M_2$ may override $M_1$) and **Strict Lexicographic Semiorder** (where established higher-priority wins are unbreakable barriers and lower-priority metrics resolve neutral clusters):
+
+![Flexible Configuration options for Ranking Logic](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/paper/images/features.png)
+
+| Mode | Metrics | Stage Progression | Logical Focus | Recommended Use Case |
+| :--- | :---: | :--- | :--- | :--- |
+| **`M1`** | 1 | Stage 1 only | **Single-Metric** | Evaluating a single primary performance metric. |
+| **`M1_M2`** | 2 | Stage 1 $\rightarrow$ 2 | **Compensatory / Veto** | Balancing primary performance against a secondary compensatory or strict veto criterion. |
+| **`M1_M3A`** | 2 | Stage 1 $\rightarrow$ 3A | **Bounded Lexicographic** | Resolving adjacent primary-metric indifferences ($\pm 1$ step cap) without overriding established primary wins. |
+| **`M1_M3B`** | 2 | Stage 1 $\rightarrow$ 3B | **Lexicographic Semiorder** | Fully resolving arbitrarily sized $M_1$-neutral clusters via $M_2$ while strictly protecting all $M_1$ wins. |
+| **`M1_M2_M3`** | 3 | Stage 1 $\rightarrow$ 2 $\rightarrow$ 3 (3A & 3B) | **Full Compensatory Hierarchy** | Multi-criteria sequential benchmarking where $M_1$ sorts, $M_2$ compensates/corrects, and $M_3$ locally adjusts and refines. |
+| **`M1_M3B_M3B`** | 3 | Stage 1 $\rightarrow$ 3B($M_2$) $\rightarrow$ 3B($M_3$) | **Strict Lexicographic Semiorder** | Strict non-compensatory priority ($M_1 \gg M_2 \gg M_3$): $M_2$ resolves $M_1$-neutral clusters and $M_3$ resolves $(M_1 \land M_2)$-neutral clusters with full Pareto-monotonicity. |
 
 ---
 

@@ -122,7 +122,7 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 | | `metric_names` | array | - | List of metric/file names in hierarchical order. *(Note: Higher values indicate better performance. Otherwise, invert metrics prior to input).* |
 | | `output_dir` | string | `pwd` | Path to save results. |
 | | `language` | string | `"en"` | Output language code. |
-| **Logic** | `ranking_mode` | string | `"M1_M2_M3"` | Logic mode (`M1`, `M1_M2`, `M1_M3A`, `M1_M2_M3`). |
+| **Logic** | `ranking_mode` | string | `"M1_M2_M3"` | Logic mode (`M1`, `M1_M2`, `M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`). |
 | | `run_sensitivity_analysis` | bool | `true` | Run ranking for all metric permutations. |
 | | `selected_permutations` | array | `[]` | List of custom permutations to test (empty = all). |
 | | `run_power_analysis` | bool | `true` | Run resampling-based empirical power analysis. |
