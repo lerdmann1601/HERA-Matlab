@@ -241,7 +241,7 @@ function save_log(results, thresholds, config, shared_info)
                         reason = lang.output.log.reason_m3b_no_direct;
                     end
                 elseif metric1_neutral && ~is_metric2_sig
-                    sort_key = 4;
+                    sort_key = 5;
                     reason = sprintf(lang.output.log.reason_m3b_no_win, metric_names{2});
                 else
                     % M1 already decided the pair; M2 is not allowed to override M1 wins
@@ -357,7 +357,7 @@ function save_log(results, thresholds, config, shared_info)
                         reason = lang.output.log.reason_m3b_no_direct;
                     end
                 elseif metric1_neutral && ~is_metric2_sig
-                    sort_key = 4;
+                    sort_key = 5;
                     reason = sprintf(lang.output.log.reason_m3b_no_win, metric_names{2});
                 else
                     % M1 already decided the pair; M2 cannot override M1 wins
