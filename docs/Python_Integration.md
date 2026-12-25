@@ -247,14 +247,14 @@ The repository includes an automated build helper script that compiles the MATLA
 3. Upload the `.whl` and `.tar.gz` files from `deploy/dist/` as release assets.
 4. Publish the release.
 
-### Step 3: Publish to PyPI via GitHub Actions
+### Step 3: Automated Verification & Publish to PyPI via GitHub Actions
 
-Since GitHub Actions runners cannot build MATLAB packages without a cloud license, PyPI publication uses PyPI Trusted Publishing to deploy the pre-built release assets:
+Since GitHub Actions runners cannot build MATLAB packages without a cloud compiler license, PyPI publication uses PyPI Trusted Publishing (`publish_pypi.yml`) gated behind all automated release checks:
 
-1. Go to the **Actions** tab in GitHub.
-2. Select the **Publish to PyPI** workflow in the sidebar.
-3. Click **Run workflow**, enter your **Release Tag** (e.g., `v1.5.0`), and submit.
-4. The workflow downloads the pre-built assets from your GitHub Release and securely uploads them directly to PyPI.
+1. Publishing a full (non-prerelease) GitHub Release automatically triggers **Release Verification & Publish to PyPI** (`publish_pypi.yml`).
+2. The pipeline runs the MATLAB validation suite (with native Code Coverage & `codeIssues` gate), the Python unit tests (`mypy` + `unittest`), and the Java-free macOS Apple Silicon verification in parallel.
+3. Only if all three suites pass does `publish-to-pypi` download the pre-built `.whl` and `.tar.gz` assets from the GitHub Release and upload them securely to PyPI.
+4. *(Manual retry fallback)*: You can also trigger the workflow manually under **Actions → Release Verification & Publish to PyPI → Run workflow**, enter your **Release Tag** (e.g., `v1.5.0`), and choose whether to re-run the test suites (`run_tests`).
 
 For further details on CI/CD architecture, see [Automated Build (GitHub Actions)](Automated_Build.md#publishing-to-pypi).
 

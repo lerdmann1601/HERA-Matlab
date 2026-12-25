@@ -349,11 +349,14 @@ python3 -m unittest discover -s tests/python -v
 
 ### GitHub Actions (Cloud Testing & Release Verification)
 
-All three CI test suites (**Testing HERA** with native MATLAB Code Coverage &
-`codeIssues` static analysis gate, **Python Interface & Simulation Tests** with
-`mypy`, and **Verify JVM-Free Runtime (macOS Apple Silicon)**) run automatically
-whenever a new GitHub Release is published (`release: [published]`) and can also
-be triggered manually at any time:
+Whenever a new GitHub Release is published (`release: [published]`), the unified
+**Release Verification & Publish to PyPI** pipeline (`publish_pypi.yml`) runs
+all three verification suites in parallel—**Testing HERA** (76 MATLAB tests +
+native Code Coverage + `codeIssues` static analysis gate), **Python Interface &
+Simulation Tests** (24 Python tests + `mypy`), and **Verify JVM-Free Runtime
+(macOS Apple Silicon)**—and automatically publishes the pre-built release wheels
+to PyPI only after all three suites pass (skipping pre-releases). Each test
+workflow can also be triggered individually at any time:
 
 1. Go to the **Actions** tab in this repository.
 2. Select **Testing HERA** (or **Python Interface & Simulation Tests**) from the left sidebar.

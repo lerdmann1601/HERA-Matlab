@@ -5,7 +5,7 @@
 > as a secret (`MLM_LICENSE_TOKEN`) in the repository settings.
 > I sadly cannot provide a compiler license for this repository.
 > Student licenses may not support this feature.
-> *(Note: All three test and verification workflows—`manual_test.yml` for MATLAB tests + native Code Coverage + `codeIssues` gate, `python_tests.yml` for Python unit tests + `mypy`, and `verify_nojvm_macos.yml` for zero-Java Apple Silicon release verification—run automatically without any commercial license whenever a GitHub Release is published, and can also be triggered manually via `workflow_dispatch`.)*
+> *(Note: Publishing a GitHub Release automatically triggers the unified release gatekeeper workflow `publish_pypi.yml` without requiring any commercial MATLAB license: it runs all three reusable verification suites in parallel—`manual_test.yml` for MATLAB tests + native Code Coverage + `codeIssues` gate, `python_tests.yml` for Python unit tests + `mypy`, and `verify_nojvm_macos.yml` for zero-Java Apple Silicon verification—and publishes to PyPI only if all three succeed. Each test workflow can also be run individually via `workflow_dispatch`.)*
 
 To enable GitHub Actions for building and testing MATLAB artifacts, you need to provide a valid
 MATLAB license token:
@@ -41,7 +41,7 @@ The workflow performs the following steps:
 
 ## Publishing to PyPI
 
-To publish the Python package to PyPI, follow this *manual workflow* (since the GitHub Runner cannot build the package due to licensing):
+PyPI publication is automated via a gated release workflow (`publish_pypi.yml`) using PyPI Trusted Publishing (since GitHub runners build artifacts locally due to compiler licensing, the workflow verifies the uploaded release artifacts and publishes them automatically once all checks pass):
 
 ### Prerequisites
 
@@ -99,8 +99,7 @@ To publish the Python package to PyPI, follow this *manual workflow* (since the 
      - The Python distributions: `deploy/dist/*.whl` and `deploy/dist/*.tar.gz`
    - Publish the release.
 
-3. **Publish to PyPI**:
-   - Go to the *Actions* tab in GitHub.
-   - Select *Publish to PyPI*.
-   - Click *Run workflow* and enter the *Release Tag* you just created (e.g. `v1.5.0`).
-   - The action will automatically detect the pre-built artifacts in your release and upload them directly to PyPI. No further patching or replacement is required.
+3. **Automated Verification & PyPI Publication**:
+   - Publishing a full (non-prerelease) GitHub Release automatically triggers **Release Verification & Publish to PyPI** (`publish_pypi.yml`).
+   - It runs all three verification suites in parallel (`manual_test.yml`, `python_tests.yml`, and `verify_nojvm_macos.yml`) and automatically downloads and uploads the pre-built `.whl` and `.tar.gz` assets to PyPI **only if all three suites pass**.
+   - *(Manual fallback)*: You can also trigger **Release Verification & Publish to PyPI** manually via *Actions → Run workflow* with a *Release Tag* (e.g., `v1.5.0`) and an optional `run_tests` toggle.

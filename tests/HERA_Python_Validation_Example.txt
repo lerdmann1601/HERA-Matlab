@@ -3,8 +3,8 @@ HERA Python Interface, Packaging & Simulation Validation Log (Example)
 ================================================================================
 Command:     python3 -m unittest discover -s tests/python -v
 Test Suite:  tests/python/test_python_interface.py
-Environment: Python 3.13.1 (Darwin arm64) | numpy 2.4.4 | pandas 2.2.3 | scipy 1.15.1
-Timestamp:   2026-12-14 11:57:05
+Environment: Python 3.13.1 (Darwin arm64) | numpy 2.4.4 | pandas 2.2.3 | scipy 1.15.1 | matplotlib 3.9.3
+Timestamp:   2026-12-25 23:21:01
 ================================================================================
 
 Running Python Test Suite...
@@ -15,11 +15,18 @@ test_install_jupyter_kernel_and_cli_modes (test_python_interface.TestLauncher.te
 test_launcher_flag_parsing_preserves_script_flags (test_python_interface.TestLauncher.test_launcher_flag_parsing_preserves_script_flags) ... ok
 test_linux_windows_env_and_runtime_discovery (test_python_interface.TestLauncher.test_linux_windows_env_and_runtime_discovery) ... ok
 test_macos_apple_silicon_vs_intel_and_env_preservation (test_python_interface.TestLauncher.test_macos_apple_silicon_vs_intel_and_env_preservation) ... ok
+test_cobertura_deduplication_and_markdown_summary (test_python_interface.TestMatlabCoverageSummary.test_cobertura_deduplication_and_markdown_summary) ... ok
+test_missing_reports_degrade_gracefully (test_python_interface.TestMatlabCoverageSummary.test_missing_reports_degrade_gracefully) ... ok
 test_cwd_independent_and_full_patching (test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching) ... ok
 test_patched_init_defers_bootstrap_for_cli_helpers (test_python_interface.TestPreparePyPI.test_patched_init_defers_bootstrap_for_cli_helpers) ... ok
 test_complex_array_rejected (test_python_interface.TestRuntimeWrapper.test_complex_array_rejected) ... ok
 test_diary_log_backfill_and_stdout_opt_out (test_python_interface.TestRuntimeWrapper.test_diary_log_backfill_and_stdout_opt_out) ... ok
 test_numeric_lists_paths_none_scalars_and_custom_data (test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data) ... ok
+test_output_package_facade_and_direct_import (test_python_interface.TestSimulationOutputPackage.test_output_package_facade_and_direct_import) ... ok
+test_output_streaming_checkpoints_and_config_exports (test_python_interface.TestSimulationOutputPackage.test_output_streaming_checkpoints_and_config_exports) ... ok
+test_plot_cli_entrypoints_and_direct_import (test_python_interface.TestSimulationPlotPackage.test_plot_cli_entrypoints_and_direct_import) ... ok
+test_plot_package_exports_and_path_resolution (test_python_interface.TestSimulationPlotPackage.test_plot_package_exports_and_path_resolution) ... ok
+test_plot_pipeline_end_to_end_and_edge_cases (test_python_interface.TestSimulationPlotPackage.test_plot_pipeline_end_to_end_and_edge_cases) ... ok
 test_config_modes_and_engine_repo_root (test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root) ... ok
 test_reporting_sample_size_stratification_no_candidate_mixing (test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing) ... ok
 test_reporting_wilson_ci_and_ordinal_pi95_bounds (test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds) ... ok
@@ -28,7 +35,7 @@ test_suppress_stdout_stderr_preserves_exceptions (test_python_interface.TestSimu
 test_synthesis_baseline_gradient_spans_exact_endpoints (test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints) ... ok
 
 ----------------------------------------------------------------------
-Ran 17 tests in 1.786s
+Ran 24 tests in 40.585s
 
 OK
 
@@ -36,23 +43,30 @@ Test Results Summary:
     Name                                                                                                       Passed  Failed   Error  Duration [s]
     _________________________________________________________________________________________________________  ______  ______  ______  ____________
 
-    test_python_interface.TestInstallRuntime.test_install_runtime_override_and_standard_paths                    true   false   false      0.033126
-    test_python_interface.TestLauncher.test_dispatch_from_env_executes_script_module_and_code                    true   false   false      0.280777
-    test_python_interface.TestLauncher.test_install_jupyter_kernel_and_cli_modes                                 true   false   false      0.198781
-    test_python_interface.TestLauncher.test_launcher_flag_parsing_preserves_script_flags                         true   false   false      0.000076
-    test_python_interface.TestLauncher.test_linux_windows_env_and_runtime_discovery                              true   false   false      0.004963
-    test_python_interface.TestLauncher.test_macos_apple_silicon_vs_intel_and_env_preservation                    true   false   false      0.000888
-    test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching                                 true   false   false      0.165806
-    test_python_interface.TestPreparePyPI.test_patched_init_defers_bootstrap_for_cli_helpers                     true   false   false      0.179127
-    test_python_interface.TestRuntimeWrapper.test_complex_array_rejected                                         true   false   false      0.003313
-    test_python_interface.TestRuntimeWrapper.test_diary_log_backfill_and_stdout_opt_out                          true   false   false      0.004718
-    test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data               true   false   false      0.002211
-    test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root                             true   false   false      0.892536
-    test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing      true   false   false      0.012357
-    test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds                   true   false   false      0.005998
-    test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode                            true   false   false      0.000808
-    test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions                   true   false   false      0.000144
-    test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints             true   false   false      0.000030
+    test_python_interface.TestInstallRuntime.test_install_runtime_override_and_standard_paths                    true   false   false      0.033771
+    test_python_interface.TestLauncher.test_dispatch_from_env_executes_script_module_and_code                    true   false   false      0.300247
+    test_python_interface.TestLauncher.test_install_jupyter_kernel_and_cli_modes                                 true   false   false      0.228570
+    test_python_interface.TestLauncher.test_launcher_flag_parsing_preserves_script_flags                         true   false   false      0.000094
+    test_python_interface.TestLauncher.test_linux_windows_env_and_runtime_discovery                              true   false   false      0.005638
+    test_python_interface.TestLauncher.test_macos_apple_silicon_vs_intel_and_env_preservation                    true   false   false      0.001061
+    test_python_interface.TestMatlabCoverageSummary.test_cobertura_deduplication_and_markdown_summary            true   false   false      0.008287
+    test_python_interface.TestMatlabCoverageSummary.test_missing_reports_degrade_gracefully                      true   false   false      0.000944
+    test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching                                 true   false   false      0.184318
+    test_python_interface.TestPreparePyPI.test_patched_init_defers_bootstrap_for_cli_helpers                     true   false   false      0.200529
+    test_python_interface.TestRuntimeWrapper.test_complex_array_rejected                                         true   false   false      0.001264
+    test_python_interface.TestRuntimeWrapper.test_diary_log_backfill_and_stdout_opt_out                          true   false   false      0.006892
+    test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data               true   false   false      0.002478
+    test_python_interface.TestSimulationOutputPackage.test_output_package_facade_and_direct_import               true   false   false     15.523237
+    test_python_interface.TestSimulationOutputPackage.test_output_streaming_checkpoints_and_config_exports       true   false   false      1.065339
+    test_python_interface.TestSimulationPlotPackage.test_plot_cli_entrypoints_and_direct_import                  true   false   false      4.767731
+    test_python_interface.TestSimulationPlotPackage.test_plot_package_exports_and_path_resolution                true   false   false      0.065661
+    test_python_interface.TestSimulationPlotPackage.test_plot_pipeline_end_to_end_and_edge_cases                 true   false   false     18.171994
+    test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root                             true   false   false      0.000098
+    test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing      true   false   false      0.008822
+    test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds                   true   false   false      0.005518
+    test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode                            true   false   false      0.001847
+    test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions                   true   false   false      0.000189
+    test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints             true   false   false      0.000037
 
-Summary: 17/17 passed, 0 failed, 0 errors (Total: 1.786 s)
+Summary: 24/24 passed, 0 failed, 0 errors (Total: 40.585 s)
 Status:  PASS
