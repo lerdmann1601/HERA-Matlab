@@ -13,7 +13,8 @@ classdef UnitTests < matlab.unittest.TestCase
     %       * StartUtils      : +start/Utils (fill_defaults, clean_struct) & bootstrap strings
     %       * RunExecution    : +run/get_batch_config, +run/get_parfor_limit & +run/get_target_memory
     %       * RankingGuards   : borda_ranking & fail-fast ranking_mode validation
-    %       * PlotInvariants  : +plot/ sorting, bubble scaling, win-loss ordering, histograms
+    %       * PlotInvariants  : +plot/ sorting, bubble scaling, win-loss ordering, histograms, themes, convergence plots
+    %       * DataAndOutput   : load_data, get_language, save_log, print_logic_steps & convergence.config
     %   - Manages shared language resources via TestClassSetup
     %
     % Author: Lukas von Erdmannsdorff
@@ -65,6 +66,11 @@ classdef UnitTests < matlab.unittest.TestCase
         function test_config_validator_edge_cases(testCase)
             import HERA.test.unit.StartValidators
             StartValidators.test_config_validator_edge_cases(testCase, testCase.lang);
+        end
+
+        function test_config_validator_full_suite(testCase)
+            import HERA.test.unit.StartValidators
+            StartValidators.test_config_validator_full_suite(testCase, testCase.lang);
         end
 
         %% --- Start Package: Utilities & Logic ---
@@ -184,6 +190,32 @@ classdef UnitTests < matlab.unittest.TestCase
         function test_threshold_distributions_invariance_and_edge_cases(testCase)
             import HERA.test.unit.PlotInvariants
             PlotInvariants.test_threshold_distributions_invariance_and_edge_cases(testCase, testCase.lang);
+        end
+
+        function test_design_themes_and_palettes(testCase)
+            import HERA.test.unit.PlotInvariants
+            PlotInvariants.test_design_themes_and_palettes(testCase);
+        end
+
+        function test_convergence_plots_bca_and_rank(testCase)
+            import HERA.test.unit.PlotInvariants
+            PlotInvariants.test_convergence_plots_bca_and_rank(testCase, testCase.lang);
+        end
+
+        %% --- Data Loading, Output Logging & Convergence Config ---
+        function test_load_data_excel_and_validation_guards(testCase)
+            import HERA.test.unit.DataAndOutput
+            DataAndOutput.test_load_data_excel_and_validation_guards(testCase, testCase.lang);
+        end
+
+        function test_output_logs_and_logic_steps_all_modes(testCase)
+            import HERA.test.unit.DataAndOutput
+            DataAndOutput.test_output_logs_and_logic_steps_all_modes(testCase, testCase.lang);
+        end
+
+        function test_convergence_config_validation(testCase)
+            import HERA.test.unit.DataAndOutput
+            DataAndOutput.test_convergence_config_validation(testCase);
         end
 
     end

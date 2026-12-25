@@ -7,13 +7,13 @@ classdef StartValidators
     %   Invoked by the master orchestrator +HERA/+test/UnitTests.m.
     %
     % Scope:
-    %   - Main Action Selection (Standard, Manual, Load)
-    %   - Yes/No Boolean Parsing
-    %   - Numeric Input Validation (Integer, Float, Ranges)
-    %   - Metric Count Logic
-    %   - Ranking Mode Configuration (M1_M2, M1_M3A)
+    %   - Main Action, Final Action, Save Choice & Theme Selection
+    %   - Yes/No Boolean Parsing & Worker Count ('auto' vs positive integer)
+    %   - Numeric Input Validation (Integer, Float, Ranges) & Convergence B_end Guard
+    %   - File Type & Folder Content Validation (including cancel / empty folder)
+    %   - Metric Count, Metric Order, Ranking Mode (M1_M2, M1_M3A) & Permutation Selection
+    %   - Bootstrap Method & Optional Fixed Threshold Validation (bounded & non-negative)
     %   - CLI Exit Command Interception (HERA:UserExit)
-    %   - Boundary & Safe Parsing Checks (Inf, non-literals, duplicate permutations)
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -163,6 +163,140 @@ classdef StartValidators
             [ok_valid, ~, val] = ConfigValidator.validate_metric_order('2 1 3', 3, 3, lang);
             testCase.verifyTrue(ok_valid);
             testCase.verifyEqual(val, [2, 1, 3]);
+        end
+
+        function test_config_validator_full_suite(testCase, lang)
+            % Case: Comprehensive Coverage of Remaining ConfigValidator Methods
+            % Description: Verifies final action, save choice, worker count, file type,
+            %              folder content (valid, empty, cancelled), permutation choice,
+            %              bootstrap method (with/without fixed), optional thresholds,
+            %              B_end constraint, and all 4 plot themes.
+
+            import HERA.start.ConfigValidator
+
+            % 1. validate_final_action (default, start/new/abort, invalid)
+            [ok, ~, val] = ConfigValidator.validate_final_action('', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.start_char);
+            [ok, ~, val] = ConfigValidator.validate_final_action(upper(lang.general.abort_char), lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.abort_char);
+            [ok, err, ~] = ConfigValidator.validate_final_action('invalid', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 2. validate_save_choice (default=no, yes, invalid)
+            [ok, ~, val] = ConfigValidator.validate_save_choice('', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.no_char);
+            [ok, ~, val] = ConfigValidator.validate_save_choice(lang.general.yes_char, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.yes_char);
+            [ok, err, ~] = ConfigValidator.validate_save_choice('z', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 3. validate_yes_no default empty fallback
+            [ok, ~, val] = ConfigValidator.validate_yes_no('', false, lang);
+            testCase.verifyTrue(ok); testCase.verifyFalse(val);
+
+            % 4. validate_numeric default empty fallback & negative rejection
+            [ok, ~, val] = ConfigValidator.validate_numeric('', 42, true, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 42);
+            [ok, err, ~] = ConfigValidator.validate_numeric('-1', 5, false, lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 5. validate_worker_count (default, 'auto', positive int, 0/float/invalid)
+            [ok, ~, val] = ConfigValidator.validate_worker_count('', 'auto', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'auto');
+            [ok, ~, val] = ConfigValidator.validate_worker_count('AUTO', 2, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.auto);
+            [ok, ~, val] = ConfigValidator.validate_worker_count('4', 'auto', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 4);
+            [ok, err, ~] = ConfigValidator.validate_worker_count('0', 'auto', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+            [ok, err, ~] = ConfigValidator.validate_worker_count('2.5', 'auto', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 6. validate_file_type (default .csv, csv, xlsx, invalid)
+            [ok, ~, val] = ConfigValidator.validate_file_type('', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, '.csv');
+            [ok, ~, val] = ConfigValidator.validate_file_type(lang.general.csv_char, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, '.csv');
+            [ok, ~, val] = ConfigValidator.validate_file_type(lang.general.excel_char, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, '.xlsx');
+            [ok, err, ~] = ConfigValidator.validate_file_type('txt', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 7. validate_folder_content (cancelled 0, empty dir, dir with matching file)
+            [ok, err, ~] = ConfigValidator.validate_folder_content(0, '.csv', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            tmp_dir = tempname;
+            mkdir(tmp_dir);
+            cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
+            [ok, err, ~] = ConfigValidator.validate_folder_content(tmp_dir, '.csv', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            writelines("Subject_ID,A,B", fullfile(tmp_dir, 'M1.csv'));
+            [ok, ~, files] = ConfigValidator.validate_folder_content(tmp_dir, '.csv', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(numel(files), 1);
+
+            % 8. validate_metric_count default & validate_ranking_mode_2_metrics default
+            [ok, ~, val] = ConfigValidator.validate_metric_count('', 3, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 3);
+            [ok, ~, val] = ConfigValidator.validate_ranking_mode_2_metrics('', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'M1_M2');
+
+            % 9. validate_permutation_choice (empty, 'all', valid indices, out-of-range)
+            [ok, ~, val] = ConfigValidator.validate_permutation_choice('', 5, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'all');
+            [ok, ~, val] = ConfigValidator.validate_permutation_choice(upper(lang.general.all), 5, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'all');
+            [ok, ~, val] = ConfigValidator.validate_permutation_choice('1 3,5', 5, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, [1, 3, 5]);
+            [ok, err, ~] = ConfigValidator.validate_permutation_choice('6', 5, lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 10. validate_bootstrap_method (default, manual/robust/simple, allow_fixed)
+            [ok, ~, val] = ConfigValidator.validate_bootstrap_method('', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.robust_char);
+            [ok, ~, val] = ConfigValidator.validate_bootstrap_method(lang.general.manual_char, lang, false);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.manual_char);
+            [ok, ~, ~] = ConfigValidator.validate_bootstrap_method(lang.general.fixed_char, lang, false);
+            testCase.verifyFalse(ok, 'Fixed mode must be rejected when allow_fixed is false');
+            [ok, ~, val] = ConfigValidator.validate_bootstrap_method(lang.general.fixed_char, lang, true);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, lang.general.fixed_char);
+            [ok, err, ~] = ConfigValidator.validate_bootstrap_method('bogus', lang, true);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 11. validate_optional_threshold (empty, auto, valid, bounded & non-negative errors)
+            [ok, ~, val] = ConfigValidator.validate_optional_threshold('', 0, 1, lang);
+            testCase.verifyTrue(ok); testCase.verifyTrue(isnan(val));
+            [ok, ~, val] = ConfigValidator.validate_optional_threshold('auto', 0, Inf, lang);
+            testCase.verifyTrue(ok); testCase.verifyTrue(isnan(val));
+            [ok, ~, val] = ConfigValidator.validate_optional_threshold('0.25', 0, 1, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 0.25);
+            [ok, err, ~] = ConfigValidator.validate_optional_threshold('1.5', 0, 1, lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+            [ok, err, ~] = ConfigValidator.validate_optional_threshold('-0.1', 0, Inf, lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 12. validate_convergence_b_end
+            [ok, ~, val] = ConfigValidator.validate_convergence_b_end(500, 100, lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 500);
+            [ok, err, ~] = ConfigValidator.validate_convergence_b_end(100, 100, lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            % 13. validate_theme_choice (default, all 4 themes, invalid)
+            [ok, ~, val] = ConfigValidator.validate_theme_choice('', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'light');
+            [ok, ~, val] = ConfigValidator.validate_theme_choice('dark', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'dark');
+            [ok, ~, val] = ConfigValidator.validate_theme_choice('light', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'light');
+            [ok, ~, val] = ConfigValidator.validate_theme_choice('colourblind_light', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'colourblind light');
+            [ok, ~, val] = ConfigValidator.validate_theme_choice('colourblind dark', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'colourblind dark');
+            [ok, err, ~] = ConfigValidator.validate_theme_choice('neon', lang);
+            testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
+
+            clear cleanup_dir;
         end
 
     end

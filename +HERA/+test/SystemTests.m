@@ -9,6 +9,8 @@ classdef SystemTests < matlab.unittest.TestCase
     %   4. Quiet Report Generation & Output Integrity
     %   5. Subject-ID Alignment Validation Across Metric Files
     %   6. Fixed & Mixed User-Defined Effect-Size Thresholds (with/without SEM cap, Reports & JSON)
+    %   7. Convergence Analysis Robustness Study (Mini-JSON End-to-End & Config Guards)
+    %   8. Automatic Bootstrap Convergence with Full 3-Metric Reports (M1_M2_M3, Dark Theme)
     %
     %   These tests ensure that the application entry points (start_ranking, run_ranking)
     %   correctly parse inputs and orchestrate the analysis pipeline.
@@ -573,6 +575,144 @@ classdef SystemTests < matlab.unittest.TestCase
             testCase.verifyEqual(dataJsonE.meta.bootstrap_B.thresholds, 50);
 
             clear cleanUpDiary;
+        end
+
+        function test_ConvergenceAnalysis_MiniJSON(testCase)
+            % Test 7: Convergence Analysis Robustness Study (Mini-JSON End-to-End & Guards)
+            % Verifies HERA.analysis.convergence_analysis argument validation and executes a
+            % compact 2-scenario JSON study exercising simulate, plot, save_csv, and calc_pooled_csv.
+
+            fprintf('\n[SystemTest] Convergence Analysis (Mini-JSON End-to-End)...\n');
+
+            % 1. Fail-fast argument validation guards
+            testCase.verifyError(@() HERA.analysis.convergence_analysis(fullfile(testCase.tempDir, 'missing.json')), ...
+                'HERA:Convergence:ConfigNotFound');
+            testCase.verifyError(@() HERA.analysis.convergence_analysis('not_a_json_file'), ...
+                'HERA:Convergence:InvalidFirstArgument');
+            testCase.verifyError(@() HERA.analysis.convergence_analysis(0, testCase.tempDir), ...
+                'HERA:Convergence:InvalidSimCount');
+            testCase.verifyError(@() HERA.analysis.convergence_analysis(1.5, testCase.tempDir), ...
+                'HERA:Convergence:InvalidSimCount');
+
+            % 2. Build compact deterministic JSON study (2 scenarios so calc_pooled_csv executes)
+            convOutDir = fullfile(testCase.tempDir, 'ConvMiniOut');
+            mkdir(convOutDir);
+
+            cfg = struct();
+            cfg.n_sims_per_cond = 2;
+            cfg.output_dir = convOutDir;
+            cfg.N = 3;
+            cfg.selected_scenarios = [1, 5]; % Baseline-S (Normal) + Quantization (Likert)
+            cfg.scenarios = [ ...
+                struct('n', 15, 'Dist', 'Normal', 'Base', 10.0, 'Step', 1.0, 'End', [],  'SD', 2.0), ...
+                struct('n', 15, 'Dist', 'Likert', 'Base', 3.0,  'Step', [],  'End', 5.0, 'SD', 1.2)];
+            cfg.selected_modes = {'Relaxed', 'Default'};
+            cfg.selected_methods = {'thr', 'bca', 'rnk'};
+            cfg.refs = struct('thr', 40, 'bca', 40, 'rnk', 30);
+            cfg.num_workers = 'auto'; % Reuses active parallel pool without restart overhead
+            cfg.simulation_seed = 123;
+
+            mini_thr = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 20, 'step', 20, 'end', 40);
+            mini_bca = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 20, 'step', 20, 'end', 40);
+            mini_rnk = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 20, 'step', 20, 'end', 40);
+            cfg.modes.Relaxed = struct('thr', mini_thr, 'bca', mini_bca, 'rnk', mini_rnk);
+            cfg.modes.Default = struct('thr', mini_thr, 'bca', mini_bca, 'rnk', mini_rnk);
+
+            jsonPath = fullfile(testCase.tempDir, 'mini_convergence.json');
+            writelines(string(jsonencode(cfg, 'PrettyPrint', true)), jsonPath);
+
+            originalLog = get(0, 'DiaryFile');
+            originalState = get(0, 'Diary');
+            cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
+            cleanUpFigs = onCleanup(@() close('all', 'force'));
+
+            conv_res = HERA.test.TestHelper.runQuiet(@() HERA.analysis.convergence_analysis(jsonPath));
+            clear cleanUpFigs cleanUpDiary;
+
+            % 3. Verify returned struct and generated artifacts (CSVs, Pooled CSV, PNGs, PDFs, JSON)
+            testCase.verifyEqual(numel(conv_res), 2, 'Expected results for both configured scenarios');
+            testCase.verifyTrue(all(isfinite([conv_res.eff_median])), 'Scenario median effect sizes must be finite');
+
+            repDirs = dir(fullfile(convOutDir, 'Robustness_Report_*'));
+            testCase.verifyNotEmpty(repDirs, 'Robustness_Report_* directory must be created');
+            repDir = fullfile(convOutDir, repDirs(1).name);
+
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'Global_Summary_*.pdf')), 'Global summary PDF must be generated');
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'configuration_*.json')), 'Effective configuration JSON must be saved');
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'conv_log_*.txt')), 'Convergence log file must be saved');
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'CSV', 'Global_Summary_*.csv')), 'Global CSV summary must be saved');
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'CSV', 'Pooled_Results_*.csv')), 'Pooled CSV summary must be saved for multi-scenario runs');
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'CSV', 'Method_Parameters_*.csv')), 'Method parameters CSV must be saved');
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'Graphics', '**', '*.png')), 'Convergence graphics PNGs must be saved');
+            testCase.verifyNotEmpty(dir(fullfile(repDir, 'PDF', '*.pdf')), 'Scenario PDF reports must be saved');
+        end
+
+        function test_AutoConvergence_WithReports(testCase)
+            % Test 8: Automatic Bootstrap Convergence with Full 3-Metric Reports (M1_M2_M3, Dark Theme)
+            % Verifies auto-B convergence loops and report generation across Thresholds, BCa CI,
+            % and Ranking stability (exercising bca_convergence, rank_convergence, dark theme,
+            % power analysis, and 3-metric sensitivity/reporting pipelines end-to-end).
+
+            fprintf('\n[SystemTest] Auto-Convergence + Full 3-Metric Reports (Dark Theme)...\n');
+
+            rng(2026);
+            n = 20;
+            m1 = randn(n, 4) + [0, 3, 3, 6];
+            m2 = randn(n, 4) + [6, 3, 3, 0];
+            m3 = randn(n, 4) + [1, 1, 5, 1];
+
+            outDir = fullfile(testCase.tempDir, 'AutoConvReports');
+            ui = struct();
+            ui.custom_data = {m1, m2, m3};
+            ui.metric_names = {'M1', 'M2', 'M3'};
+            ui.dataset_names = {'A', 'B', 'C', 'D'};
+            ui.ranking_mode = 'M1_M2_M3';
+            ui.output_dir = outDir;
+            ui.create_reports = true;
+            ui.quiet_mode = true;
+            ui.plot_theme = 'dark';
+            ui.reproducible = true;
+            ui.seed = 2026;
+            ui.check_updates = false;
+            ui.run_power_analysis = true;
+            ui.power_simulations = 20;
+            ui.run_sensitivity_analysis = true;
+            ui.selected_permutations = [1, 2, 3; 2, 1, 3]; % 2 permutations keep runtime fast while covering Borda/sensitivity
+            ui.num_workers = 'auto';
+
+            fast_bs = struct('B_start', 20, 'B_step', 20, 'B_end', 60, ...
+                'n_trials', 3, 'min_steps_for_convergence_check', 2, ...
+                'smoothing_window', 2, 'convergence_streak_needed', 2, ...
+                'convergence_tolerance', 0.05);
+            ui.bootstrap_thresholds = fast_bs;
+            ui.bootstrap_ci = fast_bs;
+            ui.bootstrap_ranks = fast_bs;
+
+            originalLog = get(0, 'DiaryFile');
+            originalState = get(0, 'Diary');
+            cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
+            cleanUpFigs = onCleanup(@() close('all', 'force'));
+
+            res = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(ui));
+            clear cleanUpFigs cleanUpDiary;
+
+            testCase.verifyEqual(numel(res.final_rank), 4);
+            testCase.verifyNotEmpty(res.meta.stability_analysis.thresholds, 'Threshold auto-convergence data expected');
+            testCase.verifyNotEmpty(res.meta.stability_analysis.ci, 'BCa auto-convergence data expected');
+            testCase.verifyNotEmpty(res.meta.stability_analysis.ranks, 'Ranking auto-convergence data expected');
+
+            runDirs = dir(fullfile(outDir, 'Ranking_*'));
+            testCase.verifyNotEmpty(runDirs);
+            runDir = fullfile(outDir, runDirs(1).name);
+
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'Final_Report_*.pdf')), 'Consolidated Final Report PDF must exist');
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'PDF', 'Convergence_Report_*.pdf')), 'Convergence Report PDF must exist');
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'PDF', 'Bootstrap_Report_*.pdf')), 'Bootstrap Report PDF must exist');
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'PDF', 'Ranking_Report_*.pdf')), 'Ranking Report PDF must exist');
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'Graphics', 'CI_Histograms', '*Convergence*.png')), ...
+                'BCa convergence PNG must be generated');
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'Graphics', 'Ranking', '*Convergence*.png')), ...
+                'Rank stability convergence PNG must be generated');
         end
     end
 end

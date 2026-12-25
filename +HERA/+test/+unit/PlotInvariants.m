@@ -12,6 +12,8 @@ classdef PlotInvariants
     %   - final_summary: Global area-proportional bubble scaling, row ordering, NaN filtering
     %   - win_loss_matrix: Final-rank axis synchronization, power intensities, fallback guard
     %   - threshold_distributions: |Cliff's Delta| sign invariance, flush domain bins, NaN guards
+    %   - design: All 4 themes, palette regimes (Okabe-Ito, Paul Tol Discrete, Smooth Rainbow), power colormaps
+    %   - bca_convergence & rank_convergence: Smoothed robust curves, elbow markers, PNG export
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -441,6 +443,130 @@ classdef PlotInvariants
             testCase.verifyEmpty(findall(ax_mr_d2, 'Type', 'ConstantLine'), 'Dynamic tile in Plot 2 must not draw a fixed threshold line');
 
             clear cleanup_m cleanup_f cleanup_2 cleanup_1 cleanup_dir;
+        end
+
+        function test_design_themes_and_palettes(testCase)
+            % Case: Theme Palette & Colormap Verification across HERA.design
+            % Description: Verifies all 4 themes ('light', 'dark', 'colourblind light',
+            %              'colourblind dark'), all 3 Sankey palette regimes (N <= 7 Okabe-Ito,
+            %              8 <= N <= 23 Paul Tol Discrete, N > 23 Smooth Rainbow), and both
+            %              power-analysis colormap branches (has_power_results true/false).
+
+            themes = {'light', 'dark', 'colourblind light', 'colourblind dark'};
+            n_regimes = [0, 1, 5, 12, 26]; % Covers N=0, N=1, N<=7 (Okabe-Ito), 8..23 (Paul Tol Discrete), >23 (Smooth Rainbow)
+
+            for t_idx = 1:numel(themes)
+                theme_name = themes{t_idx};
+                is_dark = contains(theme_name, 'dark');
+                for n_val = n_regimes
+                    for has_pwr = [false, true]
+                        st = HERA.design(theme_name, n_val, has_pwr);
+
+                        % Validate core background/text contrast
+                        if is_dark
+                            testCase.verifyEqual(st.colors.background, [0 0 0], ...
+                                sprintf('%s must use dark background', theme_name));
+                            testCase.verifyEqual(st.colors.text, [1 1 1], ...
+                                sprintf('%s must use white text', theme_name));
+                        else
+                            testCase.verifyEqual(st.colors.background, [1 1 1], ...
+                                sprintf('%s must use light background', theme_name));
+                            testCase.verifyEqual(st.colors.text, [0 0 0], ...
+                                sprintf('%s must use black text', theme_name));
+                        end
+
+                        % Validate Sankey ribbon and edge palettes ([N x 3] within [0, 1])
+                        testCase.verifyEqual(size(st.sankey.colors), [n_val, 3], ...
+                            sprintf('sankey.colors must have [%d x 3] rows for %s', n_val, theme_name));
+                        testCase.verifyEqual(size(st.sankey.edge_colors), [n_val, 3], ...
+                            sprintf('sankey.edge_colors must have [%d x 3] rows for %s', n_val, theme_name));
+                        if n_val > 0
+                            testCase.verifyGreaterThanOrEqual(min(st.sankey.colors, [], 'all'), 0);
+                            testCase.verifyLessThanOrEqual(max(st.sankey.colors, [], 'all'), 1);
+                            testCase.verifyGreaterThanOrEqual(min(st.sankey.edge_colors, [], 'all'), 0);
+                            testCase.verifyLessThanOrEqual(max(st.sankey.edge_colors, [], 'all'), 1);
+                        end
+
+                        % Validate Win-Loss matrix intensity scaling for power vs no-power
+                        if has_pwr
+                            testCase.verifyEqual(numel(st.win_loss.intensities), 4);
+                            testCase.verifyLessThan(st.win_loss.intensities(1), st.win_loss.intensities(end));
+                        else
+                            testCase.verifyEqual(st.win_loss.intensities, [1, 1, 1, 1]);
+                            testCase.verifyEqual(st.win_loss.gray_values, [0, 0, 0, 0]);
+                        end
+                    end
+                end
+            end
+        end
+
+        function test_convergence_plots_bca_and_rank(testCase, lang)
+            % Case: BCa & Rank Stability Convergence Plots (Robust Smoothing + Elbow Markers)
+            % Description: Exercises HERA.plot.bca_convergence (both global + detailed tiled
+            %              figures, PNG exports, robust smoothing, and elbow markers) and
+            %              HERA.plot.rank_convergence (converged smoothed + non-converged elbow).
+
+            tmp_dir = tempname;
+            mkdir(tmp_dir);
+            cleanup_dir = onCleanup(@() rmdir(tmp_dir, 's'));
+
+            B_vec = [50, 100, 150, 200, 250];
+            overall_stab = [0.12, 0.08, 0.05, 0.03, 0.025];
+            % [2 effect types x 2 metrics x 5 steps]
+            stab_mat = zeros(2, 2, numel(B_vec));
+            stab_mat(1, 1, :) = [0.14, 0.09, 0.05, 0.03, 0.02];
+            stab_mat(1, 2, :) = [0.11, 0.08, 0.05, 0.03, 0.025];
+            stab_mat(2, 1, :) = [0.13, 0.07, 0.04, 0.03, 0.028];
+            stab_mat(2, 2, :) = [0.10, 0.08, 0.06, 0.035, 0.027];
+
+            cfg = struct();
+            cfg.timestamp = 'TestConvPlots';
+            cfg.bootstrap_ci = struct('n_trials', 5, 'smoothing_window', 3, 'convergence_streak_needed', 2);
+            cfg.bootstrap_ranks = struct('n_trials', 5, 'smoothing_window', 3, 'convergence_streak_needed', 2);
+
+            styles_light = HERA.design('light', 4, false);
+            styles_dark = HERA.design('dark', 4, false);
+
+            % 1. BCa convergence with robust smoothing + local elbow markers (2 metrics -> 4 tiles)
+            [h_glob, h_det] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_convergence( ...
+                B_vec, overall_stab, stab_mat, 150, cfg, {'M1', 'M2'}, tmp_dir, styles_light, lang, [3, 2, 3, 4]));
+            cleanup_bca1 = onCleanup(@() close([h_glob(isgraphics(h_glob)), h_det(isgraphics(h_det))]));
+
+            testCase.verifyTrue(isgraphics(h_glob), 'bca_convergence must return a valid global figure');
+            testCase.verifyTrue(isgraphics(h_det), 'bca_convergence must return a valid detailed figure');
+            testCase.verifyEqual(numel(findall(h_det, 'Type', 'axes')), 4, ...
+                '2 metrics x 2 effect types must render 4 detailed convergence tiles');
+            testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'CI_Histograms', '*TestConvPlots*.png')), ...
+                'bca_convergence must save global and detailed PNG artifacts');
+
+            % 2. BCa convergence in simple (unsmoothed) mode without elbows on dark theme
+            cfg_simple = cfg;
+            cfg_simple.timestamp = 'TestConvSimple';
+            cfg_simple.bootstrap_ci.smoothing_window = [];
+            cfg_simple.bootstrap_ci.convergence_streak_needed = [];
+            [h_glob2, h_det2] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_convergence( ...
+                B_vec, overall_stab, stab_mat(:, 1, :), 250, cfg_simple, {'M1'}, tmp_dir, styles_dark, lang));
+            cleanup_bca2 = onCleanup(@() close([h_glob2(isgraphics(h_glob2)), h_det2(isgraphics(h_det2))]));
+            testCase.verifyTrue(isgraphics(h_glob2) && isgraphics(h_det2));
+
+            % 3. Rank convergence: non-converged with robust smoothing + elbow marker (selected_B at right edge)
+            h_rk1 = HERA.test.TestHelper.runQuiet(@() HERA.plot.rank_convergence( ...
+                B_vec, overall_stab, 250, false, 3, cfg, styles_light, lang));
+            cleanup_rk1 = onCleanup(@() close(h_rk1(isgraphics(h_rk1))));
+            testCase.verifyTrue(isgraphics(h_rk1), 'rank_convergence must return a valid figure (elbow path)');
+            ax_rk1 = findall(h_rk1, 'Type', 'axes');
+            testCase.verifyNotEmpty(findall(ax_rk1, 'Type', 'ConstantLine'), ...
+                'Non-converged rank_convergence with elbow_idx must draw vertical elbow guide line');
+
+            % 4. Rank convergence: converged without elbow in simple mode
+            cfg_simple.bootstrap_ranks.smoothing_window = [];
+            cfg_simple.bootstrap_ranks.convergence_streak_needed = [];
+            h_rk2 = HERA.test.TestHelper.runQuiet(@() HERA.plot.rank_convergence( ...
+                B_vec, overall_stab, 150, true, [], cfg_simple, styles_dark, lang));
+            cleanup_rk2 = onCleanup(@() close(h_rk2(isgraphics(h_rk2))));
+            testCase.verifyTrue(isgraphics(h_rk2), 'rank_convergence must return a valid figure (converged path)');
+
+            clear cleanup_rk2 cleanup_rk1 cleanup_bca2 cleanup_bca1 cleanup_dir;
         end
 
     end
