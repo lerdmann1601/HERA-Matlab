@@ -276,13 +276,15 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
-comprising **68 test cases** organized into four suites:
+comprising **76 test cases** organized into four suites:
 
-1. **Unit Tests** (30 cases): Checks individual components, helper functions,
+1. **Unit Tests** (36 cases): Checks individual components, helper functions,
     execution logic (Run/Start packages), RAM-aware batch sizing, fixed/mixed
     threshold resolution, configuration validation/defaults (including fail-fast
-    `ranking_mode` validation), visual plot invariants, and Borda edge cases to
-    ensure specific parts of the code work correctly.
+    `ranking_mode` and convergence config validation), `.xlsx`/CSV data loading
+    and error guards, log/console output across all modes, theme palettes,
+    visual plot invariants (including BCa and rank convergence plots), and Borda
+    edge cases to ensure specific parts of the code work correctly.
 2. **Statistical Tests** (13 cases): Verifies the core mathematical functions
     (e.g., Jackknife, Cliff's Delta, Relative Difference, BCa intervals, elbow
     detection, convergence checks), chunked RNG hardware-invariance, column-order
@@ -291,10 +293,11 @@ comprising **68 test cases** organized into four suites:
 3. **Scientific Tests** (19 cases): Comprehensive validation of ranking logic,
     statistical accuracy, and robustness against edge cases (e.g., zero
     variance, outliers, missing data).
-4. **System Tests** (6 cases): Runs the entire HERA pipeline from start to
+4. **System Tests** (8 cases): Runs the entire HERA pipeline from start to
     finish to ensure that the JSON configuration (batch), Developer API, `NaN`
     data handling, fixed/mixed user-defined thresholds, quiet report/output
-    integrity, and subject-ID alignment validation are working correctly.
+    integrity, subject-ID alignment validation, automatic bootstrap convergence
+    reports, and the Monte Carlo convergence analysis study are working correctly.
 
 In addition, the repository includes **24 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
