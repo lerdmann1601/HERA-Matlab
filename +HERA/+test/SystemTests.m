@@ -594,7 +594,7 @@ classdef SystemTests < matlab.unittest.TestCase
             testCase.verifyError(@() HERA.analysis.convergence_analysis(1.5, testCase.tempDir), ...
                 'HERA:Convergence:InvalidSimCount');
 
-            % 2. Build compact deterministic JSON study (2 scenarios so calc_pooled_csv executes)
+            % 2. Build compact deterministic JSON study (2 scenarios -> Strategy A + calc_pooled_csv)
             convOutDir = fullfile(testCase.tempDir, 'ConvMiniOut');
             mkdir(convOutDir);
 
@@ -608,13 +608,13 @@ classdef SystemTests < matlab.unittest.TestCase
                 struct('n', 15, 'Dist', 'Likert', 'Base', 3.0,  'Step', [],  'End', 5.0, 'SD', 1.2)];
             cfg.selected_modes = {'Relaxed', 'Default'};
             cfg.selected_methods = {'thr', 'bca', 'rnk'};
-            cfg.refs = struct('thr', 40, 'bca', 40, 'rnk', 30);
+            cfg.refs = struct('thr', 30, 'bca', 30, 'rnk', 25);
             cfg.num_workers = 'auto'; % Reuses active parallel pool without restart overhead
             cfg.simulation_seed = 123;
 
-            mini_thr = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 20, 'step', 20, 'end', 40);
-            mini_bca = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 20, 'step', 20, 'end', 40);
-            mini_rnk = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 20, 'step', 20, 'end', 40);
+            mini_thr = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 15, 'step', 15, 'end', 30);
+            mini_bca = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 15, 'step', 15, 'end', 30);
+            mini_rnk = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 15, 'step', 15, 'end', 30);
             cfg.modes.Relaxed = struct('thr', mini_thr, 'bca', mini_bca, 'rnk', mini_rnk);
             cfg.modes.Default = struct('thr', mini_thr, 'bca', mini_bca, 'rnk', mini_rnk);
 
@@ -627,11 +627,38 @@ classdef SystemTests < matlab.unittest.TestCase
             cleanUpFigs = onCleanup(@() close('all', 'force'));
 
             conv_res = HERA.test.TestHelper.runQuiet(@() HERA.analysis.convergence_analysis(jsonPath));
+
+            % 3. Strategy B (Tail Mode / Client Serial Outer Loop) + Bimodal, Paired rho & MCAR NaN
+            %    Uses n = 40 (>= 40 threshold), n_sims = 1, 1 mode (total_batch_tests = 3 < 4 workers)
+            %    so both prepare_simulation and run_single_test execute via Strategy B on 4+ core runners.
+            convTailDir = fullfile(testCase.tempDir, 'ConvTailOut');
+            mkdir(convTailDir);
+
+            cfgB = struct();
+            cfgB.n_sims_per_cond = 1;
+            cfgB.output_dir = convTailDir;
+            cfgB.N = 3;
+            cfgB.selected_scenarios = 6; % Bimodality
+            cfgB.scenarios = struct('n', 40, 'Dist', 'Bimodal', 'Base', 10.0, 'Step', 1.5, ...
+                'Base2', 15.0, 'SD', 1.0, 'rho', 0.25, 'nan_rate', 0.05);
+            cfgB.selected_modes = {'Relaxed'};
+            cfgB.selected_methods = {'thr', 'bca', 'rnk'};
+            cfgB.refs = struct('thr', 25, 'bca', 25, 'rnk', 20);
+            cfgB.num_workers = 'auto';
+            cfgB.simulation_seed = 456;
+            cfgB.modes.Relaxed = struct('thr', mini_thr, 'bca', mini_bca, 'rnk', mini_rnk);
+
+            jsonPathB = fullfile(testCase.tempDir, 'tail_convergence.json');
+            writelines(string(jsonencode(cfgB, 'PrettyPrint', true)), jsonPathB);
+
+            conv_res_b = HERA.test.TestHelper.runQuiet(@() HERA.analysis.convergence_analysis(jsonPathB));
             clear cleanUpFigs cleanUpDiary;
 
-            % 3. Verify returned struct and generated artifacts (CSVs, Pooled CSV, PNGs, PDFs, JSON)
+            % 4. Verify returned structs and generated artifacts (CSVs, Pooled CSV, PNGs, PDFs, JSON)
             testCase.verifyEqual(numel(conv_res), 2, 'Expected results for both configured scenarios');
             testCase.verifyTrue(all(isfinite([conv_res.eff_median])), 'Scenario median effect sizes must be finite');
+            testCase.verifyEqual(numel(conv_res_b), 1, 'Expected result for Strategy-B Bimodal scenario');
+            testCase.verifyTrue(isfinite(conv_res_b.eff_median), 'Strategy-B median effect size must be finite');
 
             repDirs = dir(fullfile(convOutDir, 'Robustness_Report_*'));
             testCase.verifyNotEmpty(repDirs, 'Robustness_Report_* directory must be created');

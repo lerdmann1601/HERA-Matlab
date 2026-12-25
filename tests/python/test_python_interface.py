@@ -1732,6 +1732,12 @@ class TestMatlabCoverageSummary(unittest.TestCase):
         <class name="empty_helper" filename="+run/empty_helper.m">
           <lines/>
         </class>
+        <class name="MainConfig" filename="+start/MainConfig.m">
+          <lines>
+            <line number="1" hits="0"/>
+            <line number="2" hits="0"/>
+          </lines>
+        </class>
       </classes>
     </package>
   </packages>
@@ -1783,8 +1789,10 @@ class TestMatlabCoverageSummary(unittest.TestCase):
             self.assertIn("`v1.6.0`", out)
             self.assertIn("**30/30** passed", out)
             self.assertIn("**0** errors, **0** warnings", out)
-            # Deduplicated line 11 -> 3 covered / 4 valid = 75.0%
-            self.assertIn("**75.0%** (3 / 4 executable lines across 3 production files", out)
+            # Overall: 3 covered / 6 valid = 50.0% across 4 files; Non-Interactive (excl. MainConfig.m): 3/4 = 75.0%
+            self.assertIn("**50.0%** (3 / 6 executable lines across 4 production files", out)
+            self.assertIn("Non-Interactive Code Coverage", out)
+            self.assertIn("**75.0%** (3 / 4 executable lines across 3 files; excludes 1 interactive CLI menu file)", out)
             self.assertIn("`+HERA (core)`", out)
             self.assertIn("`+HERA/+stats`", out)
             self.assertIn("`+HERA/+run/empty_helper.m` | 0 / 0 | N/A |", out)

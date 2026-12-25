@@ -21,6 +21,19 @@ from pathlib import Path
 from typing import Any
 
 
+# Interactive CLI menu/prompt files excluded from the Non-Interactive Code Coverage sub-metric.
+INTERACTIVE_CLI_FILES = frozenset(
+    {
+        "+HERA/start_ranking.m",
+        "+HERA/+start/DataSelection.m",
+        "+HERA/+start/MainConfig.m",
+        "+HERA/+start/Statistics.m",
+        "+HERA/+start/Summary.m",
+        "+HERA/+start/UserInterface.m",
+    }
+)
+
+
 def normalize_rel_path(filename: str, source_in_hera: bool = False) -> str:
     """Normalize a Cobertura filename attribute to a POSIX path rooted at +HERA/."""
     posix = filename.replace("\\", "/").lstrip("./")
@@ -153,6 +166,11 @@ def parse_cobertura(xml_path: Path) -> dict[str, Any] | None:
     branches_valid = safe_nonneg_int(root.get("branches-valid"))
     branches_covered = safe_nonneg_int(root.get("branches-covered"))
 
+    # Compute non-interactive production coverage (excluding interactive input()-driven CLI files)
+    noninteractive_files = [item for item in files_summary if item["file"] not in INTERACTIVE_CLI_FILES]
+    noninteractive_covered = sum(item["covered"] for item in noninteractive_files)
+    noninteractive_valid = sum(item["valid"] for item in noninteractive_files)
+
     # Sort packages with '+HERA (core)' first, then alphabetically by sub-package.
     ordered_packages = dict(
         sorted(pkg_totals.items(), key=lambda kv: (0 if kv[0] == "+HERA (core)" else 1, kv[0]))
@@ -162,6 +180,9 @@ def parse_cobertura(xml_path: Path) -> dict[str, Any] | None:
         "file_count": len(files_summary),
         "lines_covered": total_covered,
         "lines_valid": total_valid,
+        "noninteractive_file_count": len(noninteractive_files),
+        "noninteractive_lines_covered": noninteractive_covered,
+        "noninteractive_lines_valid": noninteractive_valid,
         "branches_covered": branches_covered,
         "branches_valid": branches_valid,
         "packages": ordered_packages,
@@ -276,6 +297,18 @@ def render_markdown(
             f"across {coverage['file_count']} production files; excludes `+test`, `run_unit_test.m`, `Contents.m`)"
         )
         lines.append(f"| Production Statement Coverage | {icon} | {detail} |")
+        if coverage["noninteractive_file_count"] < coverage["file_count"]:
+            ni_str, ni_val = format_pct(
+                coverage["noninteractive_lines_covered"], coverage["noninteractive_lines_valid"]
+            )
+            ni_excl = coverage["file_count"] - coverage["noninteractive_file_count"]
+            ni_label = "file" if ni_excl == 1 else "files"
+            ni_detail = (
+                f"**{ni_str}** ({coverage['noninteractive_lines_covered']:,} / "
+                f"{coverage['noninteractive_lines_valid']:,} executable lines across "
+                f"{coverage['noninteractive_file_count']} files; excludes {ni_excl} interactive CLI menu {ni_label})"
+            )
+            lines.append(f"| Non-Interactive Code Coverage | {status_icon(ni_val)} | {ni_detail} |")
         if coverage["branches_valid"] > 0:
             br_str, br_val = format_pct(coverage["branches_covered"], coverage["branches_valid"])
             lines.append(
