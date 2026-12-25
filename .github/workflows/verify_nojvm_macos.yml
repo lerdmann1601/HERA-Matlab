@@ -25,15 +25,19 @@
 #        on Example_1 and verifies PDF, PNG, CSV, JSON, and log outputs.
 #
 # Trigger:
-#   - Automatic: GitHub Release published (`release: [published]`)
+#   - Automatic: Invoked by `publish_pypi.yml` on GitHub Release published (`workflow_call`)
 #   - Manual:    GitHub Actions -> "Verify JVM-Free Runtime (macOS Apple Silicon)" -> Run workflow
 # ==============================================================================
 
 name: Verify JVM-Free Runtime (macOS Apple Silicon)
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Published GitHub release tag to verify (e.g., v1.5.0)'
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       release_tag:
@@ -46,17 +50,16 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded manual runs on the same ref to conserve macOS runner minutes
+# Cancel superseded manual runs on the same ref (never cancel release verifications)
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: hera-verify-macos-nojvm-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 defaults:
   run:
     shell: bash
 
 env:
-  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag || 'v1.5.0' }}
   RUNTIME_ROOT: /Applications/MATLAB/MATLAB_Runtime/R2025b
   HERA_APP_DIR: /Applications/HERA_Runtime/application
 
@@ -68,6 +71,8 @@ jobs:
     name: Standalone App & Installer (Zero-Java Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 55
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || 'v1.5.0' }}
 
     steps:
       - name: Checkout repository (Example_1 data & helper scripts)
@@ -354,6 +359,8 @@ jobs:
     name: Python SDK hera-python (Negative Control + Zero-Java Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 55
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || 'v1.5.0' }}
 
     steps:
       - name: Checkout repository (Example_1 data & helper scripts)

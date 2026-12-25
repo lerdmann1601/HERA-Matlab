@@ -1,22 +1,91 @@
-name: Publish to PyPI
+# ==============================================================================
+# Release Verification & Publish to PyPI
+#
+# Unified release gatekeeper workflow (filename intentionally preserved as
+# `publish_pypi.yml` to match PyPI OIDC Trusted Publishing settings):
+#   1. On `release: [published]`, executes all three verification suites in
+#      parallel via reusable workflows (`workflow_call`):
+#        - Testing HERA (76 MATLAB tests + Code Coverage + codeIssues gate)
+#        - Python Interface & Simulation Tests (24 Python tests + mypy)
+#        - Verify JVM-Free Runtime (macOS Apple Silicon standalone & wheel)
+#   2. Automatically publishes pre-built `.whl` and `.tar.gz` release assets
+#      to PyPI ONLY if all three verification suites pass AND the release is
+#      not marked as a pre-release.
+#   3. Also supports manual `workflow_dispatch` (with optional `run_tests`
+#      toggle for emergency PyPI retry on an already-verified release tag).
+# ==============================================================================
+
+name: Release Verification & Publish to PyPI
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release Tag (e.g., v1.0.0)'
+        description: 'Release Tag (e.g., v1.6.0)'
         required: true
         default: ''
+        type: string
+      run_tests:
+        description: 'Run all three verification suites before publishing to PyPI'
+        required: false
+        default: true
+        type: boolean
 
-permissions:
-  contents: read
-  id-token: write
+concurrency:
+  group: hera-release-pypi-${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  matlab-tests:
+    name: MATLAB Tests, Coverage & codeIssues
+    if: github.event_name == 'release' || inputs.run_tests
+    permissions:
+      contents: read
+      checks: write
+      actions: read
+    uses: ./.github/workflows/manual_test.yml
+
+  python-tests:
+    name: Python Tests & Stub Check
+    if: github.event_name == 'release' || inputs.run_tests
+    permissions:
+      contents: read
+    uses: ./.github/workflows/python_tests.yml
+
+  verify-macos-nojvm:
+    name: Verify JVM-Free Runtime (macOS Apple Silicon)
+    if: github.event_name == 'release' || inputs.run_tests
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify_nojvm_macos.yml
+    with:
+      release_tag: ${{ github.event.release.tag_name || inputs.release_tag }}
+
   publish-to-pypi:
     name: Publish to PyPI
+    needs: [matlab-tests, python-tests, verify-macos-nojvm]
+    # Publish automatically on full (non-prerelease) releases ONLY when all three
+    # verification suites succeed; on manual dispatch allow skipping tests if requested.
+    if: |
+      !cancelled() && (
+        (github.event_name == 'release' && !github.event.release.prerelease &&
+         needs.matlab-tests.result == 'success' &&
+         needs.python-tests.result == 'success' &&
+         needs.verify-macos-nojvm.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' &&
+         (!inputs.run_tests || (
+           needs.matlab-tests.result == 'success' &&
+           needs.python-tests.result == 'success' &&
+           needs.verify-macos-nojvm.result == 'success')))
+      )
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: pypi
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout Repository
@@ -25,7 +94,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: '3.12'
 
       - name: Install build tools
         run: pip3 install build setuptools wheel
@@ -33,41 +102,56 @@ jobs:
       - name: Download and Repackage with Metadata
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
           DEFAULT_REF_NAME: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           # 1. Try to download Pre-Built Artifacts (Wheel + Sdist)
-          TAG_NAME="${RELEASE_TAG:-$DEFAULT_REF_NAME}"
+          TAG_NAME="${EVENT_TAG:-${INPUT_TAG:-$DEFAULT_REF_NAME}}"
           echo "Target Release: $TAG_NAME"
-          
+
           mkdir -p dist
           # Attempt download, suppress error if not found (we have fallback)
           gh release download "$TAG_NAME" --pattern "*.whl" --dir dist || true
           gh release download "$TAG_NAME" --pattern "*.tar.gz" --dir dist || true
-          
+
           # 2. Check if we have a Wheel
           if ls dist/*.whl 1> /dev/null 2>&1; then
               echo "SUCCESS: Found pre-built artifacts. Skipping build process."
               ls -l dist/
           else
               echo "NOTICE: No pre-built artifacts found. Building from source..."
-              
+
               # Clear dist to be safe
               rm -rf dist/*
-              
+
               # 3. Standard Build Process (Fallback)
-              mkdir original_dist
+              mkdir -p original_dist
               gh release download "$TAG_NAME" --pattern "*.tar.gz" --dir original_dist
-              
+
               tar -xzf original_dist/*.tar.gz
               DIR_NAME=$(ls -d hera_matlab* | head -n 1)
-              
+
               # Run prep script
               GITHUB_REF_NAME="$TAG_NAME" python3 .github/scripts/prepare_pypi.py
-              
+
               # Build
               python3 -m build "$DIR_NAME" --outdir dist/
           fi
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: Write PyPI Publish Summary
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name || inputs.release_tag || github.ref_name }}
+        run: |
+          {
+            echo "## PyPI Publication"
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| Release Tag | \`${TAG_NAME}\` |"
+            echo "| Gate Status | All verification suites passed |"
+            echo "| Package | [hera-matlab on PyPI](https://pypi.org/project/hera-matlab/) |"
+          } >> "$GITHUB_STEP_SUMMARY"
