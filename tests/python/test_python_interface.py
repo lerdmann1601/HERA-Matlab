@@ -1675,5 +1675,146 @@ class TestInstallRuntime(unittest.TestCase):
             self.assertIn(str(marker), proc.stdout)
 
 
+class TestMatlabCoverageSummary(unittest.TestCase):
+    """Unit tests for .github/scripts/summarize_matlab_coverage.py."""
+
+    def _load_module(self):
+        import importlib.util
+
+        script_path = REPO_ROOT / ".github" / "scripts" / "summarize_matlab_coverage.py"
+        spec = importlib.util.spec_from_file_location("summarize_matlab_coverage", script_path)
+        self.assertIsNotNone(spec)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_cobertura_deduplication_and_markdown_summary(self):
+        import contextlib
+        import io
+        import json
+
+        mod = self._load_module()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cov_xml = tmp / "coverage.xml"
+            junit_xml = tmp / "testResults.xml"
+            issues_json = tmp / "code_issues.json"
+            summary_md = tmp / "summary.md"
+
+            # Cobertura XML mirroring MATLAB's real <source>.../+HERA/</source> layout, 'NaN' branch attrs,
+            # Windows/POSIX paths, duplicate class entries for one file, and a 0-line file
+            cov_xml.write_text(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<coverage lines-covered="3" lines-valid="4" line-rate="0.75" branches-covered="NaN" branches-valid="NaN" branch-rate="NaN">
+  <sources>
+    <source>/work/+HERA/</source>
+  </sources>
+  <packages>
+    <package name="HERA">
+      <classes>
+        <class name="calculate_ranking" filename="calculate_ranking.m">
+          <lines>
+            <line number="10" hits="1"/>
+            <line number="11" hits="0"/>
+          </lines>
+        </class>
+        <class name="calculate_ranking_local" filename="C:\\work\\+HERA\\calculate_ranking.m">
+          <lines>
+            <line number="11" hits="3"/>
+            <line number="12" hits="0"/>
+          </lines>
+        </class>
+        <class name="cliffs_delta" filename="+stats/cliffs_delta.m">
+          <lines>
+            <line number="5" hits="4"/>
+          </lines>
+        </class>
+        <class name="empty_helper" filename="+run/empty_helper.m">
+          <lines/>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
+""",
+                encoding="utf-8",
+            )
+            junit_xml.write_text(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="HERA.test.UnitTests" tests="30" failures="0" errors="0" skipped="0" time="12.5">
+    <testcase classname="HERA.test.UnitTests" name="test_example" time="0.1"/>
+  </testsuite>
+</testsuites>
+""",
+                encoding="utf-8",
+            )
+            issues_json.write_text(
+                json.dumps(
+                    {
+                        "release": "R2025b",
+                        "file_count": 96,
+                        "error_count": 0,
+                        "warning_count": 0,
+                        "info_count": 0,
+                        "passed": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = mod.main(
+                    [
+                        "--coverage-xml",
+                        str(cov_xml),
+                        "--junit-xml",
+                        str(junit_xml),
+                        "--code-issues-json",
+                        str(issues_json),
+                        "--trigger",
+                        "v1.6.0",
+                        "--summary-file",
+                        str(summary_md),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            out = summary_md.read_text(encoding="utf-8")
+            self.assertIn("`v1.6.0`", out)
+            self.assertIn("**30/30** passed", out)
+            self.assertIn("**0** errors, **0** warnings", out)
+            # Deduplicated line 11 -> 3 covered / 4 valid = 75.0%
+            self.assertIn("**75.0%** (3 / 4 executable lines across 3 production files", out)
+            self.assertIn("`+HERA (core)`", out)
+            self.assertIn("`+HERA/+stats`", out)
+            self.assertIn("`+HERA/+run/empty_helper.m` | 0 / 0 | N/A |", out)
+
+    def test_missing_reports_degrade_gracefully(self):
+        import contextlib
+        import io
+
+        mod = self._load_module()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            summary_md = tmp / "missing_summary.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = mod.main(
+                    [
+                        "--coverage-xml",
+                        str(tmp / "nope_cov.xml"),
+                        "--junit-xml",
+                        str(tmp / "nope_junit.xml"),
+                        "--code-issues-json",
+                        str(tmp / "nope_issues.json"),
+                        "--summary-file",
+                        str(summary_md),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            out = summary_md.read_text(encoding="utf-8")
+            self.assertIn("`testResults.xml` not found", out)
+            self.assertIn("`coverage.xml` not found", out)
+
+
 if __name__ == "__main__":
     unittest.main()

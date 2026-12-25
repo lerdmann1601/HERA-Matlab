@@ -1,10 +1,12 @@
-function run_unit_test(log_path_or_mode)
+function run_unit_test(log_path_or_mode, options)
 % RUN_UNIT_TEST - Comprehensive Scientific Validation Suite for the HERA Ranking.
 %
 % Syntax:
-%   HERA.run_unit_test()                            1. Auto-Log Mode (Default)
-%   HERA.run_unit_test('interactive')               2. Interactive Mode (Select Folder)
-%   HERA.run_unit_test('path/to/custom/log/folder') 3. Custom Log Path Mode
+%   HERA.run_unit_test()                                      1. Auto-Log Mode (Default)
+%   HERA.run_unit_test('interactive')                         2. Interactive Mode (Select Folder)
+%   HERA.run_unit_test('path/to/custom/log/folder')           3. Custom Log Path Mode
+%   HERA.run_unit_test('path/to/logs', 'CollectCoverage', true) 4. Custom Log Path + Code Coverage
+%   HERA.run_unit_test(CollectCoverage=true)                  5. Auto-Log Mode + Code Coverage (R2021a+)
 %
 % Description:
 %   This function serves as the master runner for the HERA validation framework.
@@ -27,16 +29,22 @@ function run_unit_test(log_path_or_mode)
 %   1. Environment Validation (Dependencies, Version)
 %   2. Logging Setup (Diary persistence)
 %   3. Parallel Pool Initialization
-%   4. Test Suite Execution (via matlab.unittest)
+%   4. Test Suite Execution (via matlab.unittest, with optional native Code Coverage)
 %   5. Summary Reporting
 %
 % Inputs:
 %   log_path_or_mode - (Optional) "interactive" or path to custom log folder.
+%   CollectCoverage  - (Optional Name-Value, logical, default: false) When true and
+%                      running in non-deployed MATLAB (R2022a+), collects statement
+%                      coverage for production +HERA source files (excluding +test,
+%                      run_unit_test.m, and Contents.m) and writes both Cobertura XML
+%                      (coverage.xml) and an interactive HTML report (coverage_html/).
 %
 % Author: Lukas von Erdmannsdorff
 
 arguments
     log_path_or_mode (1,1) string = ""
+    options.CollectCoverage (1,1) logical = false
 end
 
     import HERA.test.TestHelper
@@ -83,8 +91,9 @@ end
             selected_dir = uigetdir(pwd, 'Select Log Folder');
             if ~isequal(selected_dir, 0), log_folder = selected_dir; end
         else
-            if ~exist(log_path_or_mode, 'dir'), mkdir(log_path_or_mode); end
-            log_folder = log_path_or_mode;
+            custom_dir = char(log_path_or_mode);
+            if ~exist(custom_dir, 'dir'), mkdir(custom_dir); end
+            log_folder = custom_dir;
         end
     end
 
@@ -127,7 +136,41 @@ end
         % Add JUnit XML Plugin for CI integration
         xmlFile = fullfile(log_folder, 'testResults.xml');
         runner.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(xmlFile));
-        
+
+        % Optional Native MATLAB Code Coverage (guarded against deployed standalone runtime)
+        if options.CollectCoverage
+            if isdeployed
+                fprintf('[System] Code coverage skipped in compiled standalone runtime.\n');
+            else
+                % Collect production .m files under +HERA, excluding test suites, runner, and Contents.m
+                hera_pkg_dir = fileparts(mfilename('fullpath'));
+                all_m_files = dir(fullfile(hera_pkg_dir, '**', '*.m'));
+                src_paths = string({all_m_files.folder}) + filesep + string({all_m_files.name});
+                test_segment = string([filesep '+test' filesep]);
+                is_excluded = contains(src_paths, test_segment) | ...
+                    endsWith(src_paths, string([filesep 'run_unit_test.m'])) | ...
+                    endsWith(src_paths, string([filesep 'Contents.m']));
+                source_files = sort(src_paths(~is_excluded));
+
+                if ~isempty(source_files)
+                    coberturaFile = fullfile(log_folder, 'coverage.xml');
+                    htmlDir = fullfile(log_folder, 'coverage_html');
+                    if isfile(coberturaFile), delete(coberturaFile); end
+                    if isfolder(htmlDir), rmdir(htmlDir, 's'); end
+                    mkdir(htmlDir);
+
+                    % Single plugin producing both Cobertura XML (CI) and interactive HTML report (R2022a+)
+                    cov_formats = [ ...
+                        matlab.unittest.plugins.codecoverage.CoberturaFormat(coberturaFile), ...
+                        matlab.unittest.plugins.codecoverage.CoverageReport(htmlDir)];
+                    runner.addPlugin(matlab.unittest.plugins.CodeCoveragePlugin.forFile( ...
+                        source_files, 'Producing', cov_formats));
+                    fprintf('[System] Code coverage enabled for %d production files (Cobertura XML + HTML report).\n', ...
+                        numel(source_files));
+                end
+            end
+        end
+
         result = runner.run(suite);
 
         %% 5. Summary

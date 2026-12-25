@@ -23,6 +23,7 @@ __pycache__
 
 # HERA Output
 Ranking_*/
+tests/logs/
 
 # OS
 .DS_Store
