@@ -28,16 +28,21 @@ resources. It is currently configured *not* to trigger automatically on new tags
 
 The workflow performs the following steps:
 
-1. **Unit Testing**: Runs the full test suite (`HERA.run_unit_test`) to ensure
-   code integrity.
-2. **Compilation**: Builds the standalone application for the target operating
-   system (macOS/Linux/Windows) using the `deploy/build_HERA_matlab.m` script.
-3. **Toolbox Packaging**: Packages the OS-independent MATLAB Toolbox (`.mltbx`) once on `ubuntu-24.04` using
-   `package_HERA_toolbox.m` (avoiding concurrent release-asset upload races across OS matrix runners).
-4. **Python Build**: Compiles the Python interface using `build_hera_python.m`.
-5. **Artifact Upload**: Uploads the compiled installer, toolbox, and Python
-   package as build artifacts, which can be downloaded from the GitHub Actions
-   run page.
+1. **Preflight Gate (`preflight-gate`)**: Fails fast (~3 s) if `secrets.MLM_LICENSE_TOKEN`
+   is missing or if no valid SemVer tag (e.g., `v1.6.0`) is provided, preventing any
+   unnecessary MATLAB downloads, macOS/Windows runner spin-ups, or partial releases.
+2. **Static Analysis & Unit Testing**: Runs the `codeIssues` gate once on Linux and the
+   full validation suite (`tests/run_HERA_tests.m`) across all three platforms (`ubuntu-24.04`,
+   `macos-15`, `windows-latest`).
+3. **Standalone Compilation**: Builds the platform standalone application and web installer
+   (`.zip`) on each OS via `deploy/build_HERA_matlab.m`.
+4. **Toolbox & Python Distribution (once on Linux)**: Packages the OS-independent MATLAB
+   Toolbox (`.mltbx`) via `package_HERA_toolbox.m`, compiles the Python interface via
+   `build_hera_python.m`, injects metadata via `.github/scripts/prepare_pypi.py`, and
+   builds `.whl` and `.tar.gz` distributions via `python3 -m build`.
+5. **Artifact Upload & Atomic Release Attachment**: Stages and uploads all build artifacts
+   per OS; on `refs/tags/v*` runs, a dedicated post-matrix job (`publish-release-assets`)
+   attaches the full suite atomically to the GitHub Release without upload race conditions.
 
 ## Publishing to PyPI
 

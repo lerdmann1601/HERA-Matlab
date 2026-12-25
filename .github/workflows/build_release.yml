@@ -1,24 +1,106 @@
+# ==============================================================================
+# Build HERA Runtime (Commercial License Required)
+#
+# Full-suite multi-platform build workflow for forks/environments with a valid
+# MathWorks Batch Licensing Token (`secrets.MLM_LICENSE_TOKEN`) covering
+# MATLAB_Compiler and MATLAB_Compiler_SDK.
+#
+# Safeguards:
+#   - Disabled on `release` by default (uncomment below only if licensed).
+#   - `preflight-gate` fails fast in ~3 seconds if `MLM_LICENSE_TOKEN` is unset
+#     or if no valid semver tag (e.g. `v1.6.0`) is provided — preventing any
+#     MATLAB download, macOS/Windows runner spin-up, or partial release changes.
+#   - Least-privilege permissions: `build` runs read-only; only the post-matrix
+#     `publish-release-assets` job holds `contents: write` (eliminating
+#     concurrent release-asset upload race conditions across matrix OSes).
+# ==============================================================================
+
 name: Build HERA Runtime
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Version tag for build artifacts (e.g., v1.6.0; required when running from a branch)'
+        required: false
+        default: ''
+        type: string
   # release:
-  #   types: [published] # Disabled due to missing license on runner. Uncomment if you have a license and want auto-builds on release.
+  #   types: [published] # Disabled due to missing compiler license on runner. Uncomment only if MLM_LICENSE_TOKEN is configured.
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: hera-build-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
+  # ----------------------------------------------------------------------------
+  # Gate 0: Fail Fast Without License Secret or Valid SemVer Tag
+  # ----------------------------------------------------------------------------
+  preflight-gate:
+    name: Verify License Secret & Release Tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      release_tag: ${{ steps.validate.outputs.release_tag }}
+
+    steps:
+      - name: Enforce MLM_LICENSE_TOKEN and validate version tag
+        id: validate
+        env:
+          HAS_LICENSE_TOKEN: ${{ secrets.MLM_LICENSE_TOKEN != '' }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          DEFAULT_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          # 1. Hard license guard — abort immediately before spawning MATLAB/macOS/Windows runners
+          if [ "$HAS_LICENSE_TOKEN" != "true" ]; then
+            echo "::error::Build aborted: secrets.MLM_LICENSE_TOKEN is not configured. Automated compilation requires a commercial MathWorks Batch Licensing Token covering MATLAB_Compiler and MATLAB_Compiler_SDK."
+            {
+              echo "## Build HERA Runtime — Aborted (Missing License Secret)"
+              echo "| Check | Status |"
+              echo "| :--- | :--- |"
+              echo "| \`secrets.MLM_LICENSE_TOKEN\` | ❌ Not configured |"
+              echo ""
+              echo "> Automated compilation of standalone apps and Python packages requires a commercial MathWorks Batch Licensing Token covering \`MATLAB_Compiler\` and \`MATLAB_Compiler_SDK\` (excluded from free public-repo CI)."
+              echo "> Build release artifacts locally as documented in \`docs/Automated_Build.md\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # 2. Resolve and validate SemVer tag required by deploy/*.m scripts
+          TAG_NAME="${EVENT_TAG:-${INPUT_TAG:-$DEFAULT_REF_NAME}}"
+          if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid or missing release tag '${TAG_NAME}'. Provide a valid SemVer tag (e.g., v1.6.0) via release_tag input or run from a v* Git tag."
+            exit 1
+          fi
+
+          echo "release_tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Preflight passed: MLM_LICENSE_TOKEN present, target tag=${TAG_NAME}."
+
+  # ----------------------------------------------------------------------------
+  # Stage 1: Cross-Platform Validation & Artifact Compilation
+  # ----------------------------------------------------------------------------
   build:
     name: Build on ${{ matrix.os }}
+    needs: preflight-gate
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest] # Ubuntu pinned to 24.04 LTS for MATLAB R2025b compatibility
+        os: [ubuntu-24.04, macos-15, windows-latest] # Ubuntu 24.04 LTS & macOS 15 Apple Silicon for R2025b compatibility
     env:
       MLM_LICENSE_TOKEN: ${{ secrets.MLM_LICENSE_TOKEN }}
-
+      GITHUB_REF_NAME: ${{ needs.preflight-gate.outputs.release_tag }}
 
     steps:
       - name: Checkout Repository
@@ -34,48 +116,101 @@ jobs:
             MATLAB_Compiler
             MATLAB_Compiler_SDK
 
+      - name: Run Static Code Analysis (codeIssues once on Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        uses: matlab-actions/run-command@v2
+        with:
+          command: run('.github/scripts/check_code_issues.m')
+
       - name: Run Unit Tests
         uses: matlab-actions/run-command@v2
         with:
           command: run('tests/run_HERA_tests.m')
 
-      - name: Build HERA Runtime and Python Package
-        if: env.MLM_LICENSE_TOKEN != ''
+      - name: Build HERA Standalone Runtime
         uses: matlab-actions/run-command@v2
         with:
           command: |
             addpath(pwd);
             addpath('deploy');
             build_HERA_matlab();
-            build_hera_python();
 
-      - name: Package MATLAB Toolbox (.mltbx once on Linux)
-        if: env.MLM_LICENSE_TOKEN != '' && matrix.os == 'ubuntu-24.04'
+      - name: Package MATLAB Toolbox & Python Source (once on Linux)
+        if: matrix.os == 'ubuntu-24.04'
         uses: matlab-actions/run-command@v2
         with:
           command: |
             addpath(pwd);
             addpath('deploy');
             package_HERA_toolbox();
+            build_hera_python();
 
-      - name: Archive Artifacts
-        if: env.MLM_LICENSE_TOKEN != ''
+      - name: Set up Python for PyPI Distribution (once on Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare and Build Python Wheel & Sdist (once on Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade pip build setuptools wheel
+          python3 .github/scripts/prepare_pypi.py deploy/output/python
+          mkdir -p deploy/dist
+          python3 -m build deploy/output/python --outdir deploy/dist
+
+      - name: Stage Built Artifacts for Upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf staged_release
+          mkdir -p staged_release
+          cp deploy/output/matlab/*.zip staged_release/
+          if [ "${{ matrix.os }}" = "ubuntu-24.04" ]; then
+            cp deploy/output/toolbox/*.mltbx staged_release/
+            cp deploy/dist/*.whl staged_release/
+            cp deploy/dist/*.tar.gz staged_release/
+          fi
+          ls -lh staged_release/
+
+      - name: Archive Platform Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: HERA_Installer_${{ matrix.os }}
-          path: |
-            deploy/output/
+          name: HERA_Build_${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 30
+          path: staged_release/
 
-      - name: Release Platform Installers
+  # ----------------------------------------------------------------------------
+  # Stage 2: Atomic Release Asset Upload (Tag Builds Only, Zero Race Conditions)
+  # ----------------------------------------------------------------------------
+  publish-release-assets:
+    name: Upload Release Assets
+    needs: [preflight-gate, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download All Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: HERA_Build_*
+          path: release_assets
+          merge-multiple: true
+
+      - name: List Staged Release Assets
+        run: ls -lh release_assets/
+
+      - name: Attach Full Suite Assets to GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') && env.MLM_LICENSE_TOKEN != ''
         with:
           files: |
-            deploy/output/matlab/*.zip
-
-      - name: Release MATLAB Toolbox (.mltbx once on Linux)
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') && env.MLM_LICENSE_TOKEN != '' && matrix.os == 'ubuntu-24.04'
-        with:
-          files: |
-            deploy/output/toolbox/*.mltbx
+            release_assets/*.mltbx
+            release_assets/*.zip
+            release_assets/*.whl
+            release_assets/*.tar.gz
