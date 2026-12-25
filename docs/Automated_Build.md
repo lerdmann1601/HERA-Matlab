@@ -1,11 +1,11 @@
 # Automated Build (GitHub Actions)
 
 > [!NOTE]
-> The automated MATLAB build workflow requires a valid MATLAB license token to be configured
+> The automated MATLAB **build** workflow (`build_release.yml`) requires a valid MATLAB Compiler license token to be configured
 > as a secret (`MLM_LICENSE_TOKEN`) in the repository settings.
-> I sadly cannot provide a license for this repository.
+> I sadly cannot provide a compiler license for this repository.
 > Student licenses may not support this feature.
-> *(Note: The lightweight Python unit-test and typing workflow `.github/workflows/python_tests.yml` can be run manually via `workflow_dispatch` without requiring any MATLAB license.)*
+> *(Note: All three test and verification workflows—`manual_test.yml` for MATLAB tests + native Code Coverage + `codeIssues` gate, `python_tests.yml` for Python unit tests + `mypy`, and `verify_nojvm_macos.yml` for zero-Java Apple Silicon release verification—run automatically without any commercial license whenever a GitHub Release is published, and can also be triggered manually via `workflow_dispatch`.)*
 
 To enable GitHub Actions for building and testing MATLAB artifacts, you need to provide a valid
 MATLAB license token:

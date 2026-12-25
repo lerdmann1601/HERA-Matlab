@@ -296,10 +296,11 @@ comprising **68 test cases** organized into four suites:
     data handling, fixed/mixed user-defined thresholds, quiet report/output
     integrity, and subject-ID alignment validation are working correctly.
 
-In addition, the repository includes **22 Python unit tests**
+In addition, the repository includes **24 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
 diary log capture, the cross-platform `hera-python` launcher & Jupyter kernel
-installer, runtime health checking, PyPI packaging, and simulation utilities.
+installer, runtime health checking, PyPI packaging, CI coverage reporting, and
+simulation utilities.
 
 ### Running Tests
 
@@ -327,20 +328,38 @@ You can run the MATLAB test suite in three ways:
     HERA.run_unit_test('/path/to/my/logs')
     ```
 
+To additionally generate native MATLAB statement coverage reports (Cobertura XML
+`coverage.xml` and interactive HTML `coverage_html/index.html` for all
+production `+HERA` files, excluding `+test`, `run_unit_test.m`, and `Contents.m`):
+
+```matlab
+HERA.run_unit_test('/path/to/my/logs', 'CollectCoverage', true)
+% or via the CI entry script:
+run_HERA_tests(true)
+```
+
 To run the Python interface and simulation unit tests (requires `numpy` and `pandas`):
 
 ```bash
 python3 -m unittest discover -s tests/python -v
 ```
 
-### GitHub Actions (Cloud Testing)
+### GitHub Actions (Cloud Testing & Release Verification)
 
-For reviewers or users without a local MATLAB license, you can run the test
-suite directly on GitHub:
+All three CI test suites (**Testing HERA** with native MATLAB Code Coverage &
+`codeIssues` static analysis gate, **Python Interface & Simulation Tests** with
+`mypy`, and **Verify JVM-Free Runtime (macOS Apple Silicon)**) run automatically
+whenever a new GitHub Release is published (`release: [published]`) and can also
+be triggered manually at any time:
 
 1. Go to the **Actions** tab in this repository.
-2. Select **Testing HERA** from the left sidebar.
+2. Select **Testing HERA** (or **Python Interface & Simulation Tests**) from the left sidebar.
 3. Click **Run workflow**.
+
+Each **Testing HERA** run publishes a JUnit test check, a Markdown coverage
+dashboard grouped by sub-package in the workflow Job Summary, and downloadable
+`test-logs-and-coverage` artifacts (including `coverage.xml` and the interactive
+MATLAB HTML report in `coverage_html/index.html`).
 
 ---
 

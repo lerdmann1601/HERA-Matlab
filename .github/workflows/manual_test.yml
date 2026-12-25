@@ -1,6 +1,8 @@
 name: Testing HERA
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -8,16 +10,21 @@ permissions:
   checks: write
   actions: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   run-tests:
-    name: Testing HERA
+    name: Testing HERA (MATLAB + Coverage)
     runs-on: ubuntu-24.04 # Pinned to Ubuntu 24.04 LTS for MATLAB R2025b compatibility
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Set up MATLAB
+        id: setup-matlab
         uses: matlab-actions/setup-matlab@v2
         with:
           release: 'R2025b' # Adjust to your target MATLAB version but keep incompatibility issues in mind!
@@ -25,24 +32,45 @@ jobs:
             Statistics_and_Machine_Learning_Toolbox
             Parallel_Computing_Toolbox
 
-      - name: Run Tests
+      - name: Run Tests with Code Coverage
         uses: matlab-actions/run-command@v2
         with:
           command: run('tests/run_HERA_tests.m')
 
+      - name: Run Static Code Analysis (codeIssues)
+        if: (success() || failure()) && steps.setup-matlab.outcome == 'success'
+        uses: matlab-actions/run-command@v2
+        with:
+          command: run('.github/scripts/check_code_issues.m')
+
+      - name: Publish MATLAB Coverage & Test Summary
+        if: (success() || failure()) && steps.setup-matlab.outcome == 'success'
+        env:
+          TRIGGER_LABEL: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          python3 .github/scripts/summarize_matlab_coverage.py \
+            --coverage-xml tests/logs/coverage.xml \
+            --junit-xml tests/logs/testResults.xml \
+            --code-issues-json tests/logs/code_issues.json \
+            --trigger "$TRIGGER_LABEL"
+
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
-        if: success() || failure()    # run this step even if previous step failed
+        if: (success() || failure()) && hashFiles('tests/logs/testResults.xml') != ''
         with:
           name: MATLAB Test Results
           path: tests/logs/testResults.xml
           reporter: java-junit
 
-      - name: Upload Test Artifacts
+      - name: Upload Test & Coverage Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-logs-and-results
+          name: test-logs-and-coverage
+          if-no-files-found: warn
+          retention-days: 90
           path: |
             tests/logs/*.txt
             tests/logs/*.xml
+            tests/logs/code_issues.json
+            tests/logs/coverage_html/

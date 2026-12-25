@@ -1,9 +1,10 @@
 # ==============================================================================
 # Verify JVM-Free Runtime (macOS Apple Silicon)
 #
-# Manually triggered end-to-end verification of published HERA-Matlab releases
-# on clean, Java-free GitHub-hosted Apple Silicon (macos-15 / maca64) runners.
-# Requires NO commercial MATLAB license (uses only the free MATLAB Runtime).
+# Automatically triggered on published GitHub Releases (and manually via
+# workflow_dispatch) for end-to-end verification of published HERA-Matlab
+# releases on clean, Java-free GitHub-hosted Apple Silicon (macos-15 / maca64)
+# runners. Requires NO commercial MATLAB license (uses only the free MATLAB Runtime).
 #
 # Architecture (2 parallel jobs):
 #   1. verify-standalone-nojvm:
@@ -12,7 +13,7 @@
 #      - Re-verifies zero Java after runtime installation.
 #      - Runs the documented CLI command (`run_HERA_Runtime.sh ... configFile ...`)
 #        on Example_1 and verifies PDF, PNG, CSV, JSON, and log outputs.
-#      - Runs the full 61-test validation suite via `HERA_Launcher.command runtest true`.
+#      - Runs the full validation suite via `HERA_Launcher.command runtest true`.
 #
 #   2. verify-python-nojvm:
 #      - Purges all preinstalled JDKs/JREs via .github/scripts/purge_java_macos.sh.
@@ -24,12 +25,15 @@
 #        on Example_1 and verifies PDF, PNG, CSV, JSON, and log outputs.
 #
 # Trigger:
-#   GitHub Actions -> "Verify JVM-Free Runtime (macOS Apple Silicon)" -> Run workflow
+#   - Automatic: GitHub Release published (`release: [published]`)
+#   - Manual:    GitHub Actions -> "Verify JVM-Free Runtime (macOS Apple Silicon)" -> Run workflow
 # ==============================================================================
 
 name: Verify JVM-Free Runtime (macOS Apple Silicon)
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -52,13 +56,13 @@ defaults:
     shell: bash
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || 'v1.5.0' }}
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag || 'v1.5.0' }}
   RUNTIME_ROOT: /Applications/MATLAB/MATLAB_Runtime/R2025b
   HERA_APP_DIR: /Applications/HERA_Runtime/application
 
 jobs:
   # ----------------------------------------------------------------------------
-  # Job 1: Standalone Application, Installer, CLI & 61-Test Validation Suite
+  # Job 1: Standalone Application, Installer, CLI & Validation Suite
   # ----------------------------------------------------------------------------
   verify-standalone-nojvm:
     name: Standalone App & Installer (Zero-Java Apple Silicon)
@@ -307,7 +311,7 @@ jobs:
             echo "| Example_1 CLI (\`run_HERA_Runtime.sh\`) | Pass (${PDF_COUNT} PDF, ${PNG_COUNT} PNG, ${CSV_COUNT} CSV) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Run 61-test Validation Suite via HERA_Launcher.command (Zero Java)
+      - name: Run Validation Suite via HERA_Launcher.command (Zero Java)
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
@@ -324,8 +328,8 @@ jobs:
             echo "--- Tail of $f ---"
             tail -n 60 "$f"
           done
-          echo "::notice::Standalone 61-test Validation Suite via HERA_Launcher.command passed with ZERO Java."
-          echo "| 61-test validation suite (\`HERA_Launcher.command\`) | Pass (exit code 0) |" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Standalone Validation Suite via HERA_Launcher.command passed with ZERO Java."
+          echo "| Validation suite (\`HERA_Launcher.command\`) | Pass (exit code 0) |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Standalone Verification Artifacts
         if: always()
