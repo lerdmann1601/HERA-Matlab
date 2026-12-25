@@ -44,22 +44,23 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     %% 1. General Settings
     N = 6; % Number of datasets/candidates (Default)
     if isfield(customConfig, 'N')
-        if ~isnumeric(customConfig.N)
-            error('HERA:Analysis:InvalidConfig', 'Parameter "N" must be numeric.');
+        if ~isnumeric(customConfig.N) || ~isscalar(customConfig.N) || ~isfinite(customConfig.N)
+            error('HERA:Analysis:InvalidConfig', 'Parameter "N" must be a finite numeric scalar.');
         end
         N = round(customConfig.N);
-        if N < 3 && N >= 1
-            fprintf('Warning: N = %d is below the recommended minimum of 3. Results may be less representative.\n', N);
-        elseif N > 15
-            fprintf('Warning: N = %d exceeds the recommended maximum of 15.\n', N);
-            fprintf('         This will significantly increase computation time and memory usage.\n');
-            fprintf('         Note: The Holm-Bonferroni correction becomes extremely strict at this level.\n');
-            fprintf('         Please adjust your parameters accordingly.\n');
-        end
     end
     % Hard constraint: N must be at least 2 for pairs calculation (nchoosek)
     if N < 2
         error('HERA:Analysis:InvalidConfig', 'N must be at least 2 (minimum one pair required). Provided N = %d.', N);
+    end
+    % Advisory range warnings (only emitted for valid N >= 2)
+    if N < 3
+        fprintf('Warning: N = %d is below the recommended minimum of 3. Results may be less representative.\n', N);
+    elseif N > 15
+        fprintf('Warning: N = %d exceeds the recommended maximum of 15.\n', N);
+        fprintf('         This will significantly increase computation time and memory usage.\n');
+        fprintf('         Note: The Holm-Bonferroni correction becomes extremely strict at this level.\n');
+        fprintf('         Please adjust your parameters accordingly.\n');
     end
     
     full_modes = {'Relaxed', 'Default', 'Strict'};

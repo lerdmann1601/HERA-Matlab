@@ -322,33 +322,39 @@ classdef DataAndOutput
             testCase.verifyEqual(cfg2.num_workers, 2);
             testCase.verifyEqual(size(col2), [2, 3]);
 
-            % 3. Shortcut num_scenarios & top-level target_memory/num_workers fallback
-            cu_short = struct('num_scenarios', 2, 'target_memory', 300, 'num_workers', 0); % num_workers=0 falls back to auto
-            [~, ~, sc3, ~, ~, ~, cfg3] = HERA.test.TestHelper.runQuiet(@() config(2, cu_short));
+            % 3. Shortcut num_scenarios, advisory N=2 warning & top-level target_memory/num_workers fallback
+            cu_short = struct('N', 2, 'num_scenarios', 2, 'target_memory', 300, 'num_workers', 0); % num_workers=0 falls back to auto
+            [out_n2, N3, ~, sc3, ~, ~, ~, cfg3] = HERA.test.TestHelper.captureOutput(@() config(2, cu_short));
+            testCase.verifyEqual(N3, 2);
+            testCase.verifyTrue(contains(out_n2, 'Warning: N = 2'), 'Valid N = 2 must emit advisory recommendation warning');
             testCase.verifyEqual(numel(sc3), 2);
             testCase.verifyEqual(cfg3.system.target_memory, 300);
             testCase.verifyEqual(cfg3.num_workers, 'auto');
 
-            % 4. Fail-fast invalid configuration guards
-            testCase.verifyError(@() config(2, struct('N', 1)), 'HERA:Analysis:InvalidConfig');
-            testCase.verifyError(@() config(2, struct('N', 'bad')), 'HERA:Analysis:InvalidConfig');
-            testCase.verifyError(@() config(2, struct('selected_modes', {{'Unknown'}})), 'HERA:Analysis:InvalidConfig');
-            testCase.verifyError(@() config(2, struct('selected_methods', {{'bad'}})), 'HERA:Analysis:InvalidConfig');
-            testCase.verifyError(@() config(2, struct('selected_scenarios', [0, 99])), 'HERA:Analysis:InvalidConfig');
-            testCase.verifyError(@() config(2, struct('num_scenarios', 99)), 'HERA:Analysis:InvalidConfig');
-            testCase.verifyError(@() config(2, struct('target_memory', -10)), 'HERA:Analysis:InvalidConfig');
+            % 4. Fail-fast invalid configuration guards (wrapped in runQuiet to keep test console clean)
+            %    Also verify N=1 throws directly without printing an advisory warning beforehand.
+            n1_out = evalc('try, config(2, struct(''N'', 1)); catch, end');
+            testCase.verifyFalse(contains(n1_out, 'Warning:'), 'Invalid N = 1 must error immediately without advisory warning');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('N', 1))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('N', NaN))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('N', 'bad'))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_modes', {{'Unknown'}}))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_methods', {{'bad'}}))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_scenarios', [0, 99]))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('num_scenarios', 99))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('target_memory', -10))), 'HERA:Analysis:InvalidConfig');
 
             cu_bad_range = struct();
             cu_bad_range.modes.Relaxed.thr = struct('start', 100, 'end', 100);
-            testCase.verifyError(@() config(2, cu_bad_range), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, cu_bad_range)), 'HERA:Analysis:InvalidConfig');
 
             cu_bad_step = struct();
             cu_bad_step.modes.Relaxed.thr = struct('step', 0);
-            testCase.verifyError(@() config(2, cu_bad_step), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, cu_bad_step)), 'HERA:Analysis:InvalidConfig');
 
             cu_bad_tol = struct();
             cu_bad_tol.modes.Relaxed.thr = struct('tol', -0.01);
-            testCase.verifyError(@() config(2, cu_bad_tol), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, cu_bad_tol)), 'HERA:Analysis:InvalidConfig');
         end
 
     end

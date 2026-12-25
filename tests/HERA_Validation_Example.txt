@@ -6,12 +6,7 @@ Connected to parallel pool with 8 workers.
 Running Test Suites...
 [System] Code coverage enabled for 64 production files (Cobertura XML + HTML report).
 Running HERA.test.UnitTests
-.......... .......... .......... .....Warning: N = 1 is below the recommended minimum of 3. Results may be less representative.
-System RAM: 16.0 GB. Dynamic target_memory: 400 MB.
-System RAM: 16.0 GB. Dynamic target_memory: 400 MB.
-System RAM: 16.0 GB. Dynamic target_memory: 400 MB.
-System RAM: 16.0 GB. Dynamic target_memory: 400 MB.
-.
+.......... .......... .......... ......
 Done HERA.test.UnitTests
 __________
 
