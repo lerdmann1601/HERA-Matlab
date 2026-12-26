@@ -66,7 +66,7 @@ For parameter specifications and templates, see [Configuration & Parameters](Con
 
 ### 3. Verification & Unit Testing
 
-Execute the built-in 68-test validation suite to verify algorithmic integrity:
+Execute the built-in 85-test validation suite to verify algorithmic integrity:
 
 ```matlab
 HERA.start_ranking('runtest', 'true')
@@ -81,6 +81,37 @@ HERA.start_ranking('convergence', 'true')
 ```
 
 For more details, see [Convergence Analysis Documentation](Convergence_Analysis.md).
+
+### 5. Multi-Metric Data Preparation (`M >= 2` -> Stage 1 `'M1'`)
+
+Prepare an arbitrary number of metrics ($M \ge 2$, including $M > 3$) into a single weight-free, ratio-calibrated composite table for Stage 1 `'M1'`:
+
+```matlab
+% Interactive CLI wizard (Standard / Manual thresholds / Load JSON config):
+HERA.prepare_data()
+
+% Non-interactive JSON batch mode (also callable via start_ranking):
+[C, diag, files] = HERA.prepare_data('path/to/prepare_config.json');
+HERA.start_ranking('prepare', 'path/to/prepare_config.json')
+```
+
+Programmatic in-memory preparation (direct handoff to `HERA.run_ranking`):
+
+```matlab
+% Aggregate 5 in-memory metrics (mixed higher/lower polarity) without weights:
+[C, diag] = HERA.prepare_data(struct( ...
+    'custom_data', {data_5_metrics}, ...
+    'metric_names', {{'Acc', 'F1', 'Calib', 'Latency', 'Memory'}}, ...
+    'directions', [1, 1, 1, -1, -1], ...
+    'collinearity_threshold', 0.85));
+
+% Rank the prepared composite directly with HERA Stage 1 ('M1'):
+res = HERA.run_ranking(struct( ...
+    'custom_data', {{C}}, 'metric_names', {{'Composite_5M'}}, ...
+    'ranking_mode', 'M1', 'output_dir', pwd));
+```
+
+See [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank) for all configurable thresholds (defaults centralized in `HERA.default().prepare`).
 
 ---
 

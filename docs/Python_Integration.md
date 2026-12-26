@@ -212,7 +212,39 @@ hera.start_ranking('convergence', 'analysis_config.json', nargout=0)
 hera.terminate()
 ```
 
-## 5. Build & Release Instructions (For Maintainers)
+## 5. Multi-Metric Data Preparation (`prepare_data`)
+
+To aggregate $M \ge 2$ metrics (including $M > 3$) into a single weight-free, ratio-calibrated composite matrix ready for HERA Stage 1 (`'M1'`), call `hera.prepare_data(...)` with either NumPy/Pandas arrays or a JSON configuration file:
+
+```python
+import hera_matlab
+import numpy as np
+
+with hera_matlab.initialize() as hera:
+    # Prepare M = 4 metrics (mixed polarities, customizable diagnostic thresholds)
+    prepared = hera.prepare_data({
+        'custom_data': [acc, f1, latency_ms, memory_mb],
+        'metric_names': ['Accuracy', 'F1', 'Latency', 'Memory'],
+        'dataset_names': ['Model_A', 'Model_B', 'Model_C'],
+        'directions': [1, 1, -1, -1],
+        'nan_policy': 'strict',
+        'collinearity_threshold': 0.85,
+        'output_dir': 'hera_prepared_data',
+    })
+
+    # Pass the prepared composite directly into HERA Stage 1 ('M1')
+    results = hera.run_ranking({
+        'custom_data': [prepared['composite_matrix']],
+        'metric_names': ['Composite_4M'],
+        'dataset_names': ['Model_A', 'Model_B', 'Model_C'],
+        'ranking_mode': 'M1',
+        'output_dir': 'hera_stage1_results',
+    })
+```
+
+You can also run a preparation JSON config headlessly via `hera.start_ranking('prepare', 'prepare_config.json', nargout=0)`.
+
+## 6. Build & Release Instructions (For Maintainers)
 
 > [!IMPORTANT]
 > This section is strictly for **developers and maintainers** who build and publish the Python package. End users do not need to build anything; they can install directly via `pip install hera-matlab`.

@@ -87,6 +87,8 @@ where $w_i^{(k)}$ and $\ell_i^{(k)}$ denote candidate $i$'s statistically signif
 
 > [!NOTE]
 > **Methodological Notes for `M1_POOLED`**: Because `M1_POOLED` is strictly invariant to metric ordering, hierarchy-permutation sensitivity analysis (Borda count) and multi-stage Sankey diagrams are automatically skipped, and a dedicated **Pooled Net-Win Barplot** (`Pooled_Ranking_*.png`) is generated instead. Holm-Bonferroni FWER control remains metric-specific ($m = \binom{N}{2}$ pairs per metric), and—as in all non-hierarchical aggregations—higher-power (lower-noise) metrics naturally contribute more significant and practically relevant wins than noisy metrics, while strongly collinear metrics can double-count shared signal (see [Methodological Guidelines & Limitations](https://lerdmann1601.github.io/HERA-Matlab/Methodological_Guidelines_&_Limitations)).
+>
+> **Complement — Aggregate-then-Rank (`M >= 2`, including `M > 3`)**: Whereas `M1_POOLED` implements *Test-then-Aggregate* (evaluating statistical significance and practical relevance on each metric separately before summing net wins), users working with more than 3 metrics—or wishing to pool subtle consistent effects across metrics prior to hypothesis testing—can run the standalone weight-free preparation tool **`HERA.prepare_data`** (ratio-calibrated geometric ECDF composite $C_{ij} = \exp(g_{ij} - 0.5)$) and feed the resulting composite metric directly into Stage 1 **`M1`** (see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank)).
 
 ### Handling Intransitivity (Cycle Detection & Fallback)
 

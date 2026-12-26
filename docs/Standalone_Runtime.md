@@ -169,7 +169,7 @@ For configuration parameter specifications and templates, see [Configuration & P
 
 #### 2. Run Verification Unit Tests
 
-Execute the comprehensive 81-test validation suite to verify algorithmic integrity on your system:
+Execute the comprehensive 85-test validation suite to verify algorithmic integrity on your system:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true`
   *Or simply:* `/path/to/HERA_Launcher.command runtest true`
@@ -186,6 +186,21 @@ Perform the robust convergence verification study:
 * **Windows**: `HERA_Runtime.exe convergence true`
 
 For further details, refer to the [Convergence Analysis Documentation](Convergence_Analysis.md).
+
+#### 4. Multi-Metric Data Preparation (`M >= 2` -> Stage 1 `'M1'`)
+
+Aggregate an arbitrary number of metric files into a weight-free, ratio-calibrated composite file ready for HERA Stage 1 (`'M1'`):
+
+* **Interactive CLI**:
+  * **macOS**: `/path/to/HERA_Launcher.command prepare true`
+  * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> prepare true`
+  * **Windows**: `HERA_Runtime.exe prepare true`
+* **JSON Batch Mode**:
+  * **macOS**: `/path/to/HERA_Launcher.command prepare "/absolute/path/to/prepare_config.json"`
+  * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> prepare "/absolute/path/to/prepare_config.json"`
+  * **Windows**: `HERA_Runtime.exe prepare "C:\absolute\path\to\prepare_config.json"`
+
+For the JSON schema and all customizable thresholds, see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank).
 
 ---
 

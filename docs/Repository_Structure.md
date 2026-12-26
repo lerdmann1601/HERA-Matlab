@@ -11,7 +11,7 @@ HERA-Matlab/
 │   ├── +plot/                     % Visualization (Sankey, Heatmaps)
 │   ├── +run/                      % Execution Logic
 │   ├── +start/                    % CLI & Configuration Logic
-│   ├── +stats/                    % Statistical Core (Cliff's Delta, Convergence Check)
+│   ├── +stats/                    % Statistical Core (Cliff's Delta, Aggregate Metrics, Convergence)
 │   ├── +test/                     % Unit Test Suite
 │   ├── language/                  % Localization Files
 │   ├── bootstrap_ranking.m        % Cluster Bootstrap Analysis
@@ -28,6 +28,7 @@ HERA-Matlab/
 │   ├── get_version.m              % Version Retrieval
 │   ├── load_data.m                % Data Import & Validation
 │   ├── power_analysis.m           % Power Analysis
+│   ├── prepare_data.m             % Multi-Metric Data Preparation Tool (M >= 2 -> Stage 1 'M1')
 │   ├── run_ranking.m              % Core Function (Developer API)
 │   ├── start_ranking.m            % Main Entry Point (User API)
 │   └── run_unit_test.m            % Test Runner

@@ -149,11 +149,19 @@ maintain methodological robustness, interpretability, and visual legibility:
 
 > [!IMPORTANT]
 > **Recommendation:**
-> If you want to consider more than 3 metrics and use HERA—particularly in
-> `M1_POOLED` mode—you should first perform a check for collinearity (e.g., using
-> a correlation matrix). Strongly correlated metrics can be aggregated into a
-> common factor (e.g., via Principal Component Analysis (PCA)) before running the
-> HERA analysis with up to 3 metrics.
+> If you want to consider more than 3 metrics ($M > 3$) with HERA, use the
+> standalone weight-free preparation utility **`HERA.prepare_data`**
+> (`HERA.stats.aggregate_metrics`) prior to running Stage 1 (`ranking_mode = 'M1'`).
+> It converts all $M$ polarity-aligned metrics via global pooled ECDF mid-ranks,
+> an unweighted geometric mean (soft-veto protection), and exponential ratio
+> calibration ($C_{ij} = \exp(g_{ij} - 0.5)$), while automatically outputting the
+> pairwise Spearman correlation matrix and redundancy warnings so strongly
+> collinear metrics can be identified and removed without introducing subjective
+> weights. Note that the downstream Stage 1 bootstrap operates conditionally on
+> the global sample ECDF estimated across all $n \cdot N$ observations per metric
+> (practically negligible for $n \cdot N \ge 60$, and transparently logged in the
+> preparation report). Alternatively, in `M1_POOLED` mode ($M \le 3$), inspect
+> inter-metric correlations first and drop redundant criteria before pooling.
 
 ---
 

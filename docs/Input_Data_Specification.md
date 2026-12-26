@@ -16,3 +16,49 @@
 * **Metric Polarity**: Higher metric values are assumed to indicate better
     performance. Metrics where lower values represent better performance (e.g.,
     error rates, loss, or latency/runtime) must be inverted prior to input.
+
+---
+
+## Multi-Metric Data Preparation (*M* ≥ 2, Aggregate-then-Rank)
+
+When benchmarking across more than 3 metrics (or when an **Aggregate-then-Rank**
+single-stage `'M1'` evaluation is preferred over HERA's per-metric modes), use
+the standalone preparation utility **`HERA.prepare_data`** (backed by
+`HERA.stats.aggregate_metrics`). It combines an arbitrary number of paired
+metrics ($M \ge 2$) into a single HERA-ready `.csv`/`.xlsx` table or in-memory
+matrix without subjective weights or tuning parameters:
+
+1. **Polarity Alignment**: Lower-is-better metrics (`directions = -1` / `'lower'`) are sign-inverted (`-X`).
+2. **Global Pooled ECDF (Mid-Ranks)**: Each metric $m$ is mapped onto $(0, 1)$ via $u_{ij}^{(m)} = (\operatorname{tiedrank}_{\text{global}}(X_{ij}^{(m)}) - 0.5) / n_{\text{valid}}^{(m)}$ (under `nan_policy = "strict"`, all metrics are ranked on the exact same common-complete cell support).
+3. **Unweighted Geometric Mean (Log-Space)**: $g_{ij} = \exp\!\left(\frac{1}{M}\sum_{m=1}^{M} \ln u_{ij}^{(m)}\right) \in (0, 1)$ provides idempotent, strictly monotone *soft-veto* protection against single-metric collapse without underflow at large $M$.
+4. **Exponential Ratio Calibration**: $C_{ij} = \exp(g_{ij} - 0.5) \in (e^{-0.5}, e^{0.5}) \approx (0.6065, 1.6487)$ yields exact top-vs-bottom `RelDiff` symmetry for both small ($N = 3$) and large ($N \ge 5$) candidate sets while preserving Cliff's Delta and paired Wilcoxon signs.
+
+All diagnostic thresholds are centralized in `HERA.default().prepare` and can be
+customized via JSON (top-level or wrapped under `"prepareConfig"`), MATLAB
+structs, or the interactive Manual CLI (`HERA.prepare_data()`):
+
+```json
+{
+  "prepareConfig": {
+    "folderPath": "/path/to/raw_metrics",
+    "fileType": ".csv",
+    "metric_names": ["Accuracy", "F1_Score", "Calibration", "Latency_ms", "Memory_MB"],
+    "directions": [1, 1, 1, -1, -1],
+    "composite_name": "Composite_5M",
+    "output_dir": "/path/to/prepared_output",
+    "output_file_type": "",
+    "nan_policy": "strict",
+    "min_valid_metrics": [],
+    "collinearity_threshold": 0.85,
+    "min_data_completeness": 0.80,
+    "min_pairwise_subjects": 2,
+    "constant_tol": 1e-12,
+    "save_reports": true
+  }
+}
+```
+
+The exported `<composite_name>.csv`/`.xlsx` preserves all original subject IDs
+and candidate column headers and can be passed directly into HERA Stage 1
+(`ranking_mode = 'M1'`), accompanied by `<composite_name>_preparation_report.json`
+and `.txt` containing the pairwise Spearman collinearity matrix and data-quality diagnostics.
