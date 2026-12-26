@@ -878,5 +878,91 @@ classdef SystemTests < matlab.unittest.TestCase
 
             clear cleanUpDiary;
         end
+
+        function test_PooledModeEndToEnd(testCase)
+            % TEST_POOLEDMODEENDTOEND - Full-pipeline verification of non-hierarchical M1_POOLED.
+            % Validates end-to-end execution across 3 metrics with full reports, dedicated
+            % Pooled_Ranking barplot, auto-disabled sensitivity analysis, skipped Sankey,
+            % Cluster-Bootstrap rank stability, Power Analysis, CSV logs, and JSON export.
+
+            originalLog = get(0, 'DiaryFile');
+            originalState = get(0, 'Diary');
+            cleanUpDiary = onCleanup(@() HERA.test.SystemTests.restoreDiary(originalState, originalLog));
+            cleanUpFigs = onCleanup(@() close('all', 'force'));
+
+            n = 25;
+            m1 = HERA.test.TestHelper.generate_exact_data(n, [50.0, 10.02, 10.01, 10.00], 0.001);
+            m2 = HERA.test.TestHelper.generate_exact_data(n, [ 5.0, 40.02, 40.01, 20.00], 0.001);
+            m3 = HERA.test.TestHelper.generate_exact_data(n, [20.0, 30.00, 10.00,  5.00], 0.5);
+            outDir = fullfile(testCase.tempDir, 'Pooled3M');
+
+            ui = struct();
+            ui.custom_data = {m1, m2, m3};
+            ui.metric_names = {'M1_Acc', 'M2_F1', 'M3_Calib'};
+            ui.dataset_names = {'A', 'B', 'C', 'D'};
+            ui.ranking_mode = 'M1_POOLED';
+            ui.output_dir = outDir;
+            ui.create_reports = true;
+            ui.quiet_mode = true;
+            ui.plot_theme = 'light';
+            ui.run_power_analysis = true;
+            ui.power_simulations = 20;
+            ui.run_sensitivity_analysis = true; % Must be auto-disabled by setup_environment for M1_POOLED
+            ui.num_workers = 1;
+            ui.reproducible = true;
+            ui.seed = 99;
+            ui.check_updates = false;
+            ui.fixed_d_thresh = [0.2, 0.2, 0.2];
+            ui.fixed_rel_thresh = [0.10, 0.10, 0.10];
+            ui.manual_B_ci = 50;
+            ui.manual_B_rank = 30;
+
+            res = HERA.test.TestHelper.runQuiet(@() HERA.run_ranking(ui));
+            clear cleanUpFigs cleanUpDiary;
+
+            % Verify ranking, pooled swap_details, and auto-disabled sensitivity analysis
+            testCase.verifyEqual(res.final_order(1), 2, 'B must achieve Rank 1 via highest pooled Net-Win score');
+            testCase.verifyEqual(res.final_order(end), 4, 'D must achieve last place via lowest pooled Net-Win score');
+            testCase.verifyEqual(res.swap_details.pooled_net_scores, ...
+                res.swap_details.pooled_wins - res.swap_details.pooled_losses);
+            testCase.verifyEqual(size(res.swap_details.wins_per_metric), [4, 3]);
+            testCase.verifyEmpty(res.borda_results, 'Sensitivity Borda analysis must be auto-disabled for M1_POOLED');
+            testCase.verifyEqual(size(res.all_permutation_ranks), [4, 1], 'Only 1 ranking evaluation must execute for M1_POOLED');
+            testCase.verifyEqual(size(res.final_bootstrap_ranks), [4, 30], 'Cluster bootstrap must produce full [N x B] distribution');
+
+            % Verify output files, plots, and PDFs
+            runDirs = dir(fullfile(outDir, 'Ranking_*'));
+            testCase.verifyNotEmpty(runDirs);
+            runDir = fullfile(outDir, runDirs(1).name);
+
+            logFiles = dir(fullfile(runDir, 'Output', 'log_*.csv'));
+            testCase.verifyNotEmpty(logFiles);
+            logTbl = readtable(fullfile(runDir, 'Output', logFiles(1).name), 'VariableNamingRule', 'preserve');
+            testCase.verifyEqual(height(logTbl), 18, 'M1_POOLED log must contain all 6 pairs x 3 metrics = 18 rows');
+            testCase.verifyEqual(sum(strcmp(string(logTbl.Test), "M1_Acc")), 6);
+            testCase.verifyEqual(sum(strcmp(string(logTbl.Test), "M2_F1")), 6);
+            testCase.verifyEqual(sum(strcmp(string(logTbl.Test), "M3_Calib")), 6);
+
+            dataFiles = dir(fullfile(runDir, 'Output', 'data_*.json'));
+            dataJson = jsondecode(fileread(fullfile(runDir, 'Output', dataFiles(1).name)));
+            testCase.verifyEqual(string(dataJson.config.ranking_mode), "M1_POOLED");
+            testCase.verifyFalse(dataJson.config.run_sensitivity_analysis);
+            testCase.verifyTrue(isfield(dataJson.results.swap_details, 'pooled_net_scores'));
+
+            % Verify dedicated Pooled_Ranking barplot & detail plots exist while Sankey & Borda are skipped
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'Graphics', 'Detail_Comparison', 'Pooled_Ranking_*.png')), ...
+                'Dedicated Pooled_Ranking barplot must be saved');
+            testCase.verifyEmpty(dir(fullfile(runDir, 'Graphics', 'Detail_Comparison', 'Ranking_Metric1_*.png')), ...
+                'Single-metric M1 barplot must not be generated in M1_POOLED mode');
+            testCase.verifyEqual(numel(dir(fullfile(runDir, 'Graphics', 'Detail_Comparison', 'Detailplot_*.png'))), 3, ...
+                'Detail comparison plots must be generated for all 3 metrics');
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'Graphics', 'Ranking', 'Win_Loss_Matrix_*.png')));
+            testCase.verifyEmpty(dir(fullfile(runDir, 'Graphics', 'Ranking', 'Sankey_Rank_Shifts_*.png')), ...
+                'Sankey diagram must not be generated for single-stage M1_POOLED');
+            testCase.verifyEmpty(dir(fullfile(runDir, 'Graphics', 'Ranking', 'Borda_Plot_*.png')), ...
+                'Borda plot must not be generated for permutation-invariant M1_POOLED');
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'PDF', 'Ranking_Report_*.pdf')));
+            testCase.verifyNotEmpty(dir(fullfile(runDir, 'Final_Report_*.pdf')));
+        end
     end
 end

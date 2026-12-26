@@ -262,6 +262,25 @@ classdef DataAndOutput
             HERA.test.TestHelper.runQuiet(@() HERA.output.save_log(res1, thr1, cfg1, shared1));
             testCase.verifyTrue(isfile(fullfile(tmp_dir, 'log_ModeM1.csv')));
 
+            % --- Scenario E: M1_POOLED mode (3 metrics, with and without power) ---
+            cfg_pool = base_cfg; cfg_pool.ranking_mode = 'M1_POOLED'; cfg_pool.timestamp = 'ModePooled';
+            [f_ordp, f_rnkp, all_sigp, all_pp, all_ap, swp, interp] = HERA.calculate_ranking( ...
+                all_d3, eff3, thr, cfg_pool, ds_names, pairs, lang);
+            resp = struct('final_order', f_ordp, 'final_rank', f_rnkp, ...
+                'all_sig_matrices', {all_sigp}, 'all_p_value_matrices', {all_pp}, ...
+                'all_alpha_matrices', {all_ap}, 'swap_details', swp, ...
+                'intermediate_orders', interp, ...
+                'ci_d_all', zeros(m, 2, 3), 'ci_r_all', zeros(m, 2, 3), ...
+                'power_results', struct('power_matrices', {{0.9 * ones(m, 1), 0.8 * ones(m, 1), 0.7 * ones(m, 1)}}));
+            sharedp = shared3;
+            sharedp.config = cfg_pool;
+            HERA.test.TestHelper.runQuiet(@() HERA.output.print_logic_steps(resp, thr, cfg_pool, sharedp));
+            HERA.test.TestHelper.runQuiet(@() HERA.output.save_log(resp, thr, cfg_pool, sharedp));
+            logp_path = fullfile(tmp_dir, 'log_ModePooled.csv');
+            testCase.verifyTrue(isfile(logp_path), 'M1_POOLED log CSV must be created');
+            Tp = readtable(logp_path, 'VariableNamingRule', 'preserve');
+            testCase.verifyEqual(height(Tp), 3 * m, 'M1_POOLED log must record all pairs across all 3 metrics');
+
             clear cleanup_dir;
         end
 

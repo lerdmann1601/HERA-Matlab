@@ -176,6 +176,11 @@ classdef UnitTests < matlab.unittest.TestCase
             RankingGuards.test_lexicographic_modes_axioms(testCase, testCase.lang);
         end
 
+        function test_pooled_mode_axioms(testCase)
+            import HERA.test.unit.RankingGuards
+            RankingGuards.test_pooled_mode_axioms(testCase, testCase.lang);
+        end
+
         %% --- Plot Package: Visual Invariants & Edge Cases ---
         function test_detail_comparison_sorting_and_edge_cases(testCase)
             import HERA.test.unit.PlotInvariants
@@ -205,6 +210,11 @@ classdef UnitTests < matlab.unittest.TestCase
         function test_convergence_plots_bca_and_rank(testCase)
             import HERA.test.unit.PlotInvariants
             PlotInvariants.test_convergence_plots_bca_and_rank(testCase, testCase.lang);
+        end
+
+        function test_pooled_barplot_and_sankey_guard(testCase)
+            import HERA.test.unit.PlotInvariants
+            PlotInvariants.test_pooled_barplot_and_sankey_guard(testCase, testCase.lang);
         end
 
         %% --- Data Loading, Output Logging & Convergence Config ---

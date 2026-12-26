@@ -617,6 +617,7 @@ class TestSimulationUtils(unittest.TestCase):
         apply_method_overrides(hera_mode="M1_M3A")
         apply_method_overrides(hera_mode="M1_M3B")
         apply_method_overrides(hera_mode="M1_M3B_M3B")
+        apply_method_overrides(hera_mode="M1_POOLED")
         apply_method_overrides(hera_mode="M1_M2_M3")
 
     def test_run_workflow_includes_ranking_mode(self):

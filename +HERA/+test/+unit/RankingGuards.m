@@ -11,6 +11,7 @@ classdef RankingGuards
     %   - Single-Dataset Borda Score Edge Case
     %   - Fail-Fast Runtime Validation of ranking_mode (char/string parity & metric-count guards)
     %   - Lexicographic Semiorder Axioms (M1_M3B & M1_M3B_M3B: cluster resolution, barriers, Pareto-monotonicity)
+    %   - Non-Hierarchical Pooled Stage 1 Axioms (M1_POOLED: permutation/scale/column invariance, loss sensitivity, noise immunity, NaN/cycle safety)
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -78,7 +79,13 @@ classdef RankingGuards
             [~, r_m3b_s] = HERA.calculate_ranking(all_d, eff, thr, cfg_m3b_s, {'A','B','C'}, pairs, lang);
             testCase.verifyEqual(r_m3b_s, r_m3b_c, 'Scalar string M1_M3B must match char M1_M3B');
 
-            % 3. Metric-count mismatch guards for strict lexicographic modes in calculate_ranking
+            cfg_pool_c = cfg; cfg_pool_c.ranking_mode = 'M1_POOLED';
+            cfg_pool_s = cfg; cfg_pool_s.ranking_mode = "M1_POOLED";
+            [~, r_pool_c] = HERA.calculate_ranking(all_d, eff, thr, cfg_pool_c, {'A','B','C'}, pairs, lang);
+            [~, r_pool_s] = HERA.calculate_ranking(all_d, eff, thr, cfg_pool_s, {'A','B','C'}, pairs, lang);
+            testCase.verifyEqual(r_pool_s, r_pool_c, 'Scalar string M1_POOLED must match char M1_POOLED');
+
+            % 3. Metric-count mismatch guards for strict lexicographic and pooled modes in calculate_ranking
             cfg_m3b3_on_2 = cfg;
             cfg_m3b3_on_2.ranking_mode = 'M1_M3B_M3B';
             testCase.verifyError(@() HERA.calculate_ranking(all_d, eff, thr, cfg_m3b3_on_2, {'A','B','C'}, pairs, lang), ...
@@ -90,6 +97,13 @@ classdef RankingGuards
             cfg3 = cfg; cfg3.alphas = [0.05, 0.05, 0.05]; cfg3.ranking_mode = 'M1_M3B';
             testCase.verifyError(@() HERA.calculate_ranking(all_d3, eff3, thr3, cfg3, {'A','B','C'}, pairs, lang), ...
                 'HERA:CalculateRanking:InvalidRankingMode', 'M1_M3B with 3 metrics must fail fast');
+
+            all_d1 = {d_m1};
+            eff1 = HERA.test.TestHelper.calculate_real_effects(all_d1, 1);
+            thr1 = struct('d_thresh', 0.2, 'rel_thresh', 0.05);
+            cfg1_pool = cfg; cfg1_pool.alphas = 0.05; cfg1_pool.ranking_mode = 'M1_POOLED';
+            testCase.verifyError(@() HERA.calculate_ranking(all_d1, eff1, thr1, cfg1_pool, {'A','B','C'}, pairs, lang), ...
+                'HERA:CalculateRanking:InvalidRankingMode', 'M1_POOLED with 1 metric must fail fast');
 
             % 4. Early fail-fast validation in setup_environment (before pool/bootstrap startup)
             bad_ui = struct('custom_data', {all_d}, 'metric_names', {{'M1', 'M2'}}, ...
@@ -235,6 +249,144 @@ classdef RankingGuards
             [ord_cyc, ~, ~, ~, ~, sd_cyc] = HERA.calculate_ranking({m1_neu, m2_cyc}, eff_cyc, thr2, cfg_3b, {'A','B','C'}, pairs3, lang);
             testCase.verifyEqual(sort(ord_cyc), [1, 2, 3], 'M1_M3B must terminate with a valid permutation under a Condorcet cycle');
             testCase.verifyFalse(sd_cyc.cycle_m3b, 'Adjacent swaps under an asymmetric relation must terminate without hitting max_iterations');
+        end
+
+        function test_pooled_mode_axioms(testCase, lang)
+            % Case: Scientific & Decision-Theoretic Axioms for Non-Hierarchical M1_POOLED
+            % Description: Verifies (1) strict metric-order permutation invariance across all 6
+            %              permutations, (2) scale invariance under arbitrary positive rescaling,
+            %              (3) symmetric loss sensitivity on trade-offs (Net-Wins vs pure win count),
+            %              (4) immunity to pure noise metrics, (5) column-order invariance,
+            %              (6) scale-invariant mean signed RelDiff tie-break (including negative scales),
+            %              (7) NaN pairwise deletion + bootstrap hot-path parity, and (8) cycle-free
+            %              termination under a Condorcet 3-cycle in equal-score mean Cliff's Delta.
+
+            import HERA.test.TestHelper
+
+            n = 25;
+            thr2 = struct('d_thresh', [0.2, 0.2], 'rel_thresh', [0.10, 0.10]);
+            thr3 = struct('d_thresh', [0.2, 0.2, 0.2], 'rel_thresh', [0.10, 0.10, 0.10]);
+            cfg = HERA.default();
+            cfg.quiet_mode = true;
+            cfg.ranking_mode = 'M1_POOLED';
+
+            % --- Axiom 1: Metric-Order Permutation Invariance (all 3! = 6 permutations) ---
+            m1_p = TestHelper.generate_exact_data(n, [40.0, 25.0, 20.0, 10.0], 1.0);
+            m2_p = TestHelper.generate_exact_data(n, [15.0, 35.0, 20.0, 10.0], 1.0);
+            m3_p = TestHelper.generate_exact_data(n, [10.0, 20.0, 45.0, 10.0], 1.0);
+            d_base = {m1_p, m2_p, m3_p};
+            eff_base = TestHelper.calculate_real_effects(d_base, 3);
+            pairs4 = nchoosek(1:4, 2);
+            names4 = {'A', 'B', 'C', 'D'};
+
+            cfg3 = cfg; cfg3.alphas = [0.05, 0.05, 0.05];
+            [ord_ref, rnk_ref, ~, ~, ~, sd_ref, inter_ref] = HERA.calculate_ranking( ...
+                d_base, eff_base, thr3, cfg3, names4, pairs4, lang);
+            testCase.verifyEqual(inter_ref.after_metric1, ord_ref);
+            testCase.verifyEqual(inter_ref.after_metric2, ord_ref);
+            testCase.verifyEqual(inter_ref.after_metric3, ord_ref);
+            testCase.verifyEqual(sd_ref.pooled_net_scores, sd_ref.pooled_wins - sd_ref.pooled_losses);
+
+            all_perms = perms(1:3);
+            for p_idx = 1:size(all_perms, 1)
+                perm = all_perms(p_idx, :);
+                d_perm = d_base(perm);
+                eff_perm = struct('d_vals_all', eff_base.d_vals_all(:, perm), ...
+                                  'rel_vals_all', eff_base.rel_vals_all(:, perm));
+                [ord_p, rnk_p, ~, ~, ~, sd_p] = HERA.calculate_ranking( ...
+                    d_perm, eff_perm, thr3, cfg3, names4, pairs4, lang);
+                testCase.verifyEqual(ord_p, ord_ref, 'M1_POOLED order must be strictly invariant to metric permutations');
+                testCase.verifyEqual(rnk_p, rnk_ref);
+                testCase.verifyEqual(sd_p.pooled_net_scores, sd_ref.pooled_net_scores);
+                testCase.verifyEqual(sd_p.pooled_wins, sd_ref.pooled_wins);
+                testCase.verifyEqual(sd_p.pooled_losses, sd_ref.pooled_losses);
+            end
+
+            % --- Axiom 2: Scale Invariance Under Disparate Metric Units (10^4 and 10^-3) ---
+            d_scaled = {m1_p, m2_p * 1e4, m3_p * 1e-3};
+            eff_scaled = TestHelper.calculate_real_effects(d_scaled, 3);
+            [ord_sc, rnk_sc, ~, ~, ~, sd_sc] = HERA.calculate_ranking( ...
+                d_scaled, eff_scaled, thr3, cfg3, names4, pairs4, lang);
+            testCase.verifyEqual(ord_sc, ord_ref, 'M1_POOLED must be strictly invariant to positive metric rescaling');
+            testCase.verifyEqual(rnk_sc, rnk_ref);
+            testCase.verifyEqual(sd_sc.pooled_net_scores, sd_ref.pooled_net_scores);
+
+            % --- Axiom 3: Symmetric Loss Sensitivity on Trade-Offs (Net-Wins beats Pure Win-Count) ---
+            % 4 candidates, 2 metrics:
+            %   A(1): beats {B,C,D} on M1 (3W,0L) but loses to {B,C,D} on M2 (0W,3L) -> Wins=3, Losses=3, Net=0
+            %   B(2): neutral vs {C,D} on M1, beats A on M2 and beats D on M2 (0W+2W=2W, 1L) -> Net=+1
+            %   Actually build exact clean contrast:
+            %     M1: A(50) > B(10) ~ C(10) ~ D(10) -> A: 3W/0L; B,C,D: 0W/1L
+            %     M2: B(40) ~ C(39) > D(20) > A(5)  -> B: 2W/0L (beats D,A); C: 2W/0L; D: 1W/2L; A: 0W/3L
+            %   Totals:
+            %     A: 3W, 3L -> Net =  0 (highest raw wins = 3!)
+            %     B: 2W, 1L -> Net = +1 (fewer raw wins than A, but strictly higher Net-Win score!)
+            %     C: 2W, 1L -> Net = +1
+            %     D: 1W, 3L -> Net = -2
+            m1_to = TestHelper.generate_exact_data(n, [50.0, 10.02, 10.01, 10.00], 0.001);
+            m2_to = TestHelper.generate_exact_data(n, [ 5.0, 40.02, 40.01, 20.00], 0.001);
+            d_to = {m1_to, m2_to};
+            eff_to = TestHelper.calculate_real_effects(d_to, 2);
+            cfg2 = cfg; cfg2.alphas = [0.05, 0.05];
+            [ord_to, ~, ~, ~, ~, sd_to] = HERA.calculate_ranking(d_to, eff_to, thr2, cfg2, names4, pairs4, lang);
+            testCase.verifyEqual(sd_to.pooled_wins(:)',   [3, 2, 2, 1]);
+            testCase.verifyEqual(sd_to.pooled_losses(:)', [3, 1, 1, 3]);
+            testCase.verifyEqual(sd_to.pooled_net_scores(:)', [0, 1, 1, -2]);
+            testCase.verifyEqual(ord_to(1:2), [2, 3], 'Balanced candidates (Net +1) must outrank trade-off outlier A (3W/3L, Net 0)');
+            testCase.verifyEqual(ord_to(3), 1, 'Trade-off candidate A (Net 0) must still outrank D (Net -2)');
+            testCase.verifyEqual(ord_to(4), 4);
+
+            % --- Axiom 4: Pure Noise-Metric Immunity (Zero-Win Metric Adds Zero Noise) ---
+            % Add a 3rd metric where all candidates are near-identical (0 statistically significant and practically relevant wins/losses);
+            % net scores and final ranking must match the 2-metric signal exactly.
+            m3_noise = TestHelper.generate_exact_data(n, [10.000, 10.001, 10.002, 10.003], 0.0);
+            d_noise = {m1_to, m2_to, m3_noise};
+            eff_noise = TestHelper.calculate_real_effects(d_noise, 3);
+            [ord_noise, ~, ~, ~, ~, sd_noise] = HERA.calculate_ranking(d_noise, eff_noise, thr3, cfg3, names4, pairs4, lang);
+            testCase.verifyEqual(sd_noise.pooled_net_scores, sd_to.pooled_net_scores, ...
+                'A noise metric with zero statistically significant and practically relevant wins must leave pooled net scores unchanged');
+            testCase.verifyEqual(ord_noise(3:4), ord_to(3:4), ...
+                'Adding a noise metric must not invert strictly separated net-score ranks');
+
+            % --- Axiom 5: Column-Order Invariance on M1_POOLED ---
+            perm_cols = [3, 1, 4, 2];
+            d_col_perm = {m1_p(:, perm_cols), m2_p(:, perm_cols), m3_p(:, perm_cols)};
+            eff_col_perm = TestHelper.calculate_real_effects(d_col_perm, 3);
+            [ord_cp, ~] = HERA.calculate_ranking(d_col_perm, eff_col_perm, thr3, cfg3, names4(perm_cols), pairs4, lang);
+            testCase.verifyEqual(names4(perm_cols(ord_cp)), names4(ord_ref), ...
+                'M1_POOLED candidate ranking must be strictly invariant to input column order');
+
+            % --- Axiom 6: Scale-Invariant Tie-Break B (Mean Signed RelDiff on Negative Scale when mean d == 0) ---
+            % Construct 2 datasets with 0 wins (neutral), d_val = [+0.5, -0.5] -> mean_d == 0,
+            % and negative metric means where B is higher (less negative) on Metric 2 with larger RelDiff.
+            m1_tb = TestHelper.generate_exact_data(n, [-10.0, -10.5], 0.0);
+            m2_tb = TestHelper.generate_exact_data(n, [-20.0,  -5.0], 0.0);
+            eff_tb = struct('d_vals_all', [0.5, -0.5], 'rel_vals_all', [0.05, 1.20]);
+            thr_hi = struct('d_thresh', [0.99, 0.99], 'rel_thresh', [5.0, 5.0]); % Force neutral -> Net = [0, 0]
+            [ord_tb, ~] = HERA.calculate_ranking({m1_tb, m2_tb}, eff_tb, thr_hi, cfg2, {'A', 'B'}, [1, 2], lang);
+            testCase.verifyEqual(ord_tb, [2, 1], ...
+                'When net scores and mean Cliff''s d tie, signed RelDiff (higher = better on negative scale) must select B');
+
+            % --- Axiom 7: NaN Robustness & Bootstrap Hot-Path Parity (nargout=2 vs nargout=6) ---
+            m1_nan = m1_p; m2_nan = m2_p; m3_nan = m3_p;
+            m1_nan(1:5, 2) = NaN; m2_nan(6:10, 3) = NaN; m3_nan(:, 4) = NaN; % Full-NaN col in M3 only -> M1 & M2 still valid
+            m3_nan(1:2, 4) = [10; 11]; % Keep >= 2 valid rows for signrank safety
+            d_nan = {m1_nan, m2_nan, m3_nan};
+            eff_nan = TestHelper.calculate_real_effects(d_nan, 3);
+            [ord_full, rnk_full, ~, ~, ~, ~] = HERA.calculate_ranking(d_nan, eff_nan, thr3, cfg3, names4, pairs4, lang);
+            [ord_fast, rnk_fast] = HERA.calculate_ranking(d_nan, eff_nan, thr3, cfg3, names4, pairs4, lang);
+            testCase.verifyEqual(ord_fast, ord_full, 'Bootstrap hot-path (nargout=2) must match full output under NaNs');
+            testCase.verifyEqual(rnk_fast, rnk_full);
+            testCase.verifyEqual(sort(ord_full), 1:4);
+
+            % --- Axiom 8: Guaranteed Cycle-Free Termination on Condorcet 3-Cycle in Mean Cliff's Delta ---
+            m_neu = TestHelper.generate_exact_data(n, [10.0, 10.0, 10.0], 0.0);
+            eff_cyc = struct( ...
+                'd_vals_all',   [-0.6, -0.6; 0.6, 0.6; -0.6, -0.6], ... % 2>1, 1>3, 3>2 cycle
+                'rel_vals_all', [ 0.0,  0.0; 0.0, 0.0;  0.0,  0.0]);
+            [ord_cyc, ~] = HERA.calculate_ranking({m_neu, m_neu}, eff_cyc, thr_hi, cfg2, {'A', 'B', 'C'}, nchoosek(1:3, 2), lang);
+            testCase.verifyEqual(sort(ord_cyc), [1, 2, 3], ...
+                'M1_POOLED must terminate cleanly with a valid permutation under a Condorcet cycle');
         end
 
     end
