@@ -348,6 +348,9 @@ classdef ConfigValidator
             elseif strcmp(clean_input, '3')
                 value = 'M1_M3B';
                 isValid = true;
+            elseif strcmp(clean_input, '4')
+                value = 'M1_POOLED';
+                isValid = true;
             else
                 error_msg = lang.errors.invalid_metric_logic_2;
             end
@@ -373,6 +376,9 @@ classdef ConfigValidator
                 isValid = true;
             elseif strcmp(clean_input, '2')
                 value = 'M1_M3B_M3B';
+                isValid = true;
+            elseif strcmp(clean_input, '3')
+                value = 'M1_POOLED';
                 isValid = true;
             else
                 error_msg = lang.errors.invalid_metric_logic_3;

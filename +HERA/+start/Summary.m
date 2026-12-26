@@ -38,9 +38,15 @@ function Summary(userInput, configLoadedFromFile, lang)
                 logic_mode_str = lang.summary.logic_M1_M2_M3;
             case 'M1_M3B_M3B'
                 logic_mode_str = lang.summary.logic_M1_M3B_M3B;
+            case 'M1_POOLED'
+                logic_mode_str = lang.summary.logic_M1_POOLED;
             otherwise
                 logic_mode_str = 'Unknown';
         end
+    end
+    metric_sep = ' -> ';
+    if isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED')
+        metric_sep = ', ';
     end
     % Determine if the graphics theme is relevant for the summary.
     % All graphic outputs (including convergence plots) are controlled by create_reports.
@@ -61,7 +67,7 @@ function Summary(userInput, configLoadedFromFile, lang)
         fprintf(' -> %s:\n%s\n', lang.summary.bootstrap_config, UserInterface.get_bootstrap_string(userInput.config, lang)); 
         pause(0.5);
         fprintf(' -> %s:\n', sprintf(lang.summary.metric_hierarchy, logic_mode_str)); 
-        fprintf('       %s\n', strjoin(userInput.metric_names, ' -> '));
+        fprintf('       %s\n', strjoin(userInput.metric_names, metric_sep));
         pause(0.5);
         % Display sensitivity analysis details if it's enabled.
         if userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1
@@ -121,7 +127,7 @@ function Summary(userInput, configLoadedFromFile, lang)
         fprintf(' -> %s:\n%s\n', lang.summary.bootstrap_config, UserInterface.get_bootstrap_string(userInput.config, lang)); 
         pause(0.5);
         fprintf(' -> %s:\n', sprintf(lang.summary.metric_hierarchy, logic_mode_str)); 
-        fprintf('       %s\n', strjoin(userInput.metric_names, ' -> '));
+        fprintf('       %s\n', strjoin(userInput.metric_names, metric_sep));
         pause(0.5);
         % Display sensitivity analysis details if enabled.
         if userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1

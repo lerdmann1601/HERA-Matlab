@@ -19,8 +19,12 @@ function [final_order, final_rank, all_sig_matrices, all_alpha_matrices, all_p_v
 % Workflow:
 %   1. Pre-calculation: 
 %      Performs statistical tests (Wilcoxon, Holm-Bonferroni) and effect size checks (Cliff's Delta, RelDiff) for all pairs across all loaded metrics (1, 2, or 3).
-%   2. Initial Ranking (Metric 1): 
-%      Creates an initial sorted order based on the number of significant and relevant "wins" according to Metric 1. This is always performed.
+%   2. Initial Ranking (Metric 1 / Pooled Multi-Metric Stage 1): 
+%      - For hierarchical modes ('M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'):
+%        Creates an initial sorted order based on the number of significant and relevant "wins" according to Metric 1.
+%      - For 'M1_POOLED': Non-hierarchically pools statistically significant and practically relevant wins and losses across all loaded metrics (Copeland net-win
+%        score = Wins - Losses) with scale-invariant tie-breaking (mean Cliff's Delta -> mean signed RelDiff), completing
+%        the ranking in a single stage (Sections 3 and 4 are skipped).
 %   3. Rank Correction (Metric 2 - Optional): 
 %      - If 'M1_M2' or 'M1_M2_M3': Iteratively adjusts the Metric 1 ranking by swapping any pair where a lower-ranked dataset beats a higher-ranked one according to Metric 2 (compensatory).
 %      - If 'M1_M3B_M3B': Iteratively resolves M1-neutral clusters via adjacent swaps using Metric 2 (strict lexicographic semiorder; never breaks M1 wins).
@@ -39,6 +43,7 @@ function [final_order, final_rank, all_sig_matrices, all_alpha_matrices, all_p_v
 %   - 'M1_M3B':     Initial Sorting (Metric 1) -> Iterative Cluster Resolution (Metric 2, using Logic 3B under M1 neutrality).
 %   - 'M1_M2_M3':   Initial Sorting (Metric 1) -> Iterative Correction (Metric 2) -> Full Correction (Metric 3, Logic 3A+3B).
 %   - 'M1_M3B_M3B': Initial Sorting (Metric 1) -> Iterative Cluster Resolution (Metric 2, Logic 3B) -> Iterative Cluster Resolution (Metric 3, Logic 3B).
+%   - 'M1_POOLED':  Non-Hierarchical Pooled Stage 1 across all loaded metrics (Net-Win / Copeland score = Wins - Losses, scale-invariant tie-breaking).
 %
 % Inputs:
 %   all_data             - Cell array of data matrices in hierarchical order (1, 2, or 3 cells).
@@ -83,14 +88,14 @@ num_metrics = numel(all_data);
 m = size(pair_idx_all, 1);
 num_datasets = size(all_data{1}, 2);
 ranking_mode = config.ranking_mode;
-valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'};
+valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B', 'M1_POOLED'};
 if ~(ischar(ranking_mode) || (isstring(ranking_mode) && isscalar(ranking_mode))) ...
         || ~any(strcmp(char(ranking_mode), valid_ranking_modes))
     error('HERA:CalculateRanking:InvalidRankingMode', lang.errors.invalid_ranking_mode, strjoin(valid_ranking_modes, ', '));
 end
 ranking_mode = char(ranking_mode);
 
-% Fail-fast metric-count compatibility check for strict lexicographic modes
+% Fail-fast metric-count compatibility check for strict lexicographic and pooled multi-metric modes
 if strcmp(ranking_mode, 'M1_M3B') && num_metrics ~= 2
     msg_fmt = 'Ranking mode "%s" requires exactly %d metrics, got %d.';
     if isfield(lang, 'errors') && isfield(lang.errors, 'invalid_ranking_mode_metric_count')
@@ -103,7 +108,14 @@ elseif strcmp(ranking_mode, 'M1_M3B_M3B') && num_metrics ~= 3
         msg_fmt = lang.errors.invalid_ranking_mode_metric_count;
     end
     error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 3, num_metrics);
+elseif strcmp(ranking_mode, 'M1_POOLED') && num_metrics < 2
+    msg_fmt = 'Ranking mode "%s" requires at least %d metrics, got %d.';
+    if isfield(lang, 'errors') && isfield(lang.errors, 'invalid_ranking_mode_min_metrics')
+        msg_fmt = lang.errors.invalid_ranking_mode_min_metrics;
+    end
+    error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 2, num_metrics);
 end
+is_pooled_mode = strcmp(ranking_mode, 'M1_POOLED');
 
 % Initialization of cell arrays to store the results for each metric.
 all_temp_results = cell(1, num_metrics);
@@ -112,10 +124,18 @@ all_alpha_matrices = cell(1, num_metrics);
 all_p_value_matrices = cell(1, num_metrics);
 all_pairwise_swaps = cell(1, num_metrics);
 
-% Initialize cycle detection and optional Stage 2/3B swap tracking to ensure fields always exist.
+% Initialize cycle detection and optional Stage 2/3B/Pooled tracking to ensure fields always exist.
 cycle_detected_m2 = false;
 cycle_detected_m3b = false;
 metric2_swaps_b = zeros(0, 2);
+pooled_wins = zeros(0, 1);
+pooled_losses = zeros(0, 1);
+pooled_net_scores = zeros(0, 1);
+wins_per_metric = zeros(0, 0);
+losses_per_metric = zeros(0, 0);
+if is_pooled_mode
+    mean_metrics_all = zeros(num_datasets, num_metrics);
+end
 
 % Loop over each metric to perform the statistical tests.
 for metric_idx = 1:num_metrics
@@ -127,7 +147,14 @@ for metric_idx = 1:num_metrics
         % Optimized mode: gather virtual bootstrap subset once per metric instead of per pair.
         data = all_data{metric_idx}(subset_indices, :);
     end
-    if metric_idx == 1
+    if is_pooled_mode
+        % Compute per-metric means directly from the pre-sliced view to avoid re-indexing in Stage 1.
+        if is_clean
+            mean_metrics_all(:, metric_idx) = mean(data, 1)';
+        else
+            mean_metrics_all(:, metric_idx) = mean(data, 1, 'omitnan')';
+        end
+    elseif metric_idx == 1
         % Retain Metric 1 view to avoid re-indexing subset_indices in Stage 1 mean calculation.
         data_m1 = data;
     end
@@ -259,18 +286,12 @@ for metric_idx = 1:num_metrics
     end
 end
 
-%% 2. Initial Ranking based on Metric 1
+%% 2. Initial Ranking based on Metric 1 (or Non-Hierarchical Pooled Stage 1)
 % Flag controlling whether detailed swap logs are collected (skipped in bootstrap hot-path).
 collect_details = (nargout >= 6);
 
 % Extracts the results for the first (primary) metric.
 sig_metric1_matrix = all_sig_matrices{1};
-
-if is_clean
-    mean_metric1 = mean(data_m1, 1)';
-else
-    mean_metric1 = mean(data_m1, 1, 'omitnan')';
-end
 
 % Build O(1) symmetric pair lookup matrix to avoid linear find() calls inside sorting loops.
 pair_lookup = zeros(num_datasets, num_datasets, 'int32');
@@ -281,65 +302,80 @@ for p_idx = 1:m
     pair_lookup(v_idx, u_idx) = p_idx;
 end
 
-% Counts the number of "wins" (significant comparisons won) for each dataset.
-metric1_wins = sum(sig_metric1_matrix, 2); 
+if is_pooled_mode
+    % Non-hierarchical pooled Stage 1 across all loaded metrics (Copeland Net-Wins = Wins - Losses).
+    [final_order, pooled_wins, pooled_losses, pooled_net_scores, wins_per_metric, losses_per_metric] = ...
+        run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, ...
+                          pair_idx_all, pair_lookup, num_datasets, num_metrics);
+    metric1_wins = wins_per_metric(:, 1); % Preserve legacy swap_details.metric1_wins contract
+    intermediate_orders.after_metric1 = final_order; % Single-stage pooled ranking
+else
+    if is_clean
+        mean_metric1 = mean(data_m1, 1)';
+    else
+        mean_metric1 = mean(data_m1, 1, 'omitnan')';
+    end
 
-% Canonical starting order sorted by (-wins, -mean) so that if tied-win candidates form a
-% Condorcet cycle in pairwise Cliff's Delta (multiple adjacent-consistent fixed points),
-% convergence selects a unique fixed point independent of arbitrary input column order.
-safe_mean_m1 = mean_metric1;
-safe_mean_m1(isnan(safe_mean_m1)) = -Inf;
-[~, final_order] = sortrows([-metric1_wins, -safe_mean_m1], [1, 2]);
+    % Counts the number of "wins" (significant comparisons won) for each dataset.
+    metric1_wins = sum(sig_metric1_matrix, 2);
 
-% Iterative sorting algorithm (Bubble-Sort variant) to refine tied-win ordering via Cliff's Delta.
-% Adjacent swaps under an asymmetric criterion strictly reduce total pairwise inversions (<= N*(N-1)/2 swaps),
-% guaranteeing cycle-free termination; max_stage1_iters serves purely as a defensive loop bound.
-d_vals_m1 = effect_sizes.d_vals_all(:, 1);
-d_epsilon = 1e-9;
-swapped = true;
-stage1_iter = 0;
-max_stage1_iters = num_datasets^2 + 100;
-while swapped && stage1_iter < max_stage1_iters
-    swapped = false;
-    stage1_iter = stage1_iter + 1;
-    % Iterates through the current ranking and compares adjacent datasets.
-    for k = 1:(num_datasets - 1)
-        i = final_order(k);     % Higher-ranked dataset.
-        j = final_order(k + 1); % Lower-ranked dataset.
-        should_swap = false;
-        
-        % Primary criterion: Swap if the lower-ranked dataset has more wins.
-        if metric1_wins(i) < metric1_wins(j)
-            should_swap = true;
-        % Secondary criterion: If the number of wins is equal.
-        elseif metric1_wins(i) == metric1_wins(j)
-            % Check stochastic dominance (Cliff's Delta) via O(1) lookup.
-            row_idx = pair_lookup(i, j);
-            if row_idx > 0
-                d_val = d_vals_m1(row_idx);
-                if isnan(d_val)
-                    % Fallback to Metric 1 mean when pairwise Cliff's Delta is unavailable (all-NaN pair).
-                    if safe_mean_m1(j) > safe_mean_m1(i)
+    % Canonical starting order sorted by (-wins, -mean) so that if tied-win candidates form a
+    % Condorcet cycle in pairwise Cliff's Delta (multiple adjacent-consistent fixed points),
+    % convergence selects a unique fixed point independent of arbitrary input column order.
+    safe_mean_m1 = mean_metric1;
+    safe_mean_m1(isnan(safe_mean_m1)) = -Inf;
+    [~, final_order] = sortrows([-metric1_wins, -safe_mean_m1], [1, 2]);
+
+    % Iterative sorting algorithm (Bubble-Sort variant) to refine tied-win ordering via Cliff's Delta.
+    % Adjacent swaps under an asymmetric criterion strictly reduce total pairwise inversions (<= N*(N-1)/2 swaps),
+    % guaranteeing cycle-free termination; max_stage1_iters serves purely as a defensive loop bound.
+    d_vals_m1 = effect_sizes.d_vals_all(:, 1);
+    d_epsilon = 1e-9;
+    swapped = true;
+    stage1_iter = 0;
+    max_stage1_iters = num_datasets^2 + 100;
+    while swapped && stage1_iter < max_stage1_iters
+        swapped = false;
+        stage1_iter = stage1_iter + 1;
+        % Iterates through the current ranking and compares adjacent datasets.
+        for k = 1:(num_datasets - 1)
+            i = final_order(k);     % Higher-ranked dataset.
+            j = final_order(k + 1); % Lower-ranked dataset.
+            should_swap = false;
+
+            % Primary criterion: Swap if the lower-ranked dataset has more wins.
+            if metric1_wins(i) < metric1_wins(j)
+                should_swap = true;
+            % Secondary criterion: If the number of wins is equal.
+            elseif metric1_wins(i) == metric1_wins(j)
+                % Check stochastic dominance (Cliff's Delta) via O(1) lookup.
+                row_idx = pair_lookup(i, j);
+                if row_idx > 0
+                    d_val = d_vals_m1(row_idx);
+                    if isnan(d_val)
+                        % Fallback to Metric 1 mean when pairwise Cliff's Delta is unavailable (all-NaN pair).
+                        if safe_mean_m1(j) > safe_mean_m1(i)
+                            should_swap = true;
+                        end
+                    % Swap if j stochastically dominates i (beyond epsilon).
+                    elseif (i == pair_idx_all(row_idx, 1) && d_val < -d_epsilon) || (j == pair_idx_all(row_idx, 1) && d_val > d_epsilon)
+                        should_swap = true;
+                    % Swap if Cliff's d is practically identical (within epsilon) but j has a higher mean.
+                    elseif abs(d_val) <= d_epsilon && safe_mean_m1(j) > safe_mean_m1(i)
                         should_swap = true;
                     end
-                % Swap if j stochastically dominates i (beyond epsilon).
-                elseif (i == pair_idx_all(row_idx, 1) && d_val < -d_epsilon) || (j == pair_idx_all(row_idx, 1) && d_val > d_epsilon)
-                    should_swap = true;
-                % Swap if Cliff's d is practically identical (within epsilon) but j has a higher mean.
-                elseif abs(d_val) <= d_epsilon && safe_mean_m1(j) > safe_mean_m1(i)
-                    should_swap = true;
                 end
             end
-        end
-        
-        if should_swap
-            final_order([k, k + 1]) = final_order([k + 1, k]); % Perform swap.
-            swapped = true; % Mark that another iteration of the while loop is needed.
+
+            if should_swap
+                final_order([k, k + 1]) = final_order([k + 1, k]); % Perform swap.
+                swapped = true; % Mark that another iteration of the while loop is needed.
+            end
         end
     end
+    final_order = final_order'; % Convert to a row vector.
+    intermediate_orders.after_metric1 = final_order; % Stores the ranking after stage 1.
 end
-final_order = final_order'; % Convert to a row vector.
-intermediate_orders.after_metric1 = final_order; % Stores the ranking after stage 1.
 
 %% 3. Rank Swapping based on Metric 2 
 % Extracts the significance matrix for the second metric.
@@ -541,6 +577,11 @@ final_rank(final_order) = 1:num_datasets;
 if nargout >= 6
     swap_details = struct();
     swap_details.metric1_wins = metric1_wins;
+    swap_details.pooled_wins = pooled_wins;
+    swap_details.pooled_losses = pooled_losses;
+    swap_details.pooled_net_scores = pooled_net_scores;
+    swap_details.wins_per_metric = wins_per_metric;
+    swap_details.losses_per_metric = losses_per_metric;
     swap_details.pairwise_swaps_metric1 = all_pairwise_swaps{1};
     swap_details.results_metric1 = all_temp_results{1};
     
@@ -650,4 +691,161 @@ function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order,
         [r_sw, c_sw] = find(swapped_mask);
         swaps_b = sortrows([r_sw(:), c_sw(:)]);
     end
+end
+
+function [final_order, total_wins, total_losses, net_scores, wins_per_metric, losses_per_metric] = ...
+    run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, pair_idx_all, pair_lookup, num_datasets, num_metrics)
+% RUN_STAGE1_POOLED - Non-hierarchical multi-metric Stage 1 ranking via pooled effect-size-gated Copeland scores.
+%
+% Syntax:
+%   [final_order, total_wins, total_losses, net_scores, wins_per_metric, losses_per_metric] = ...
+%       run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, pair_idx_all, pair_lookup, num_datasets, num_metrics)
+%
+% Description:
+%   Pools statistically significant and practically relevant pairwise wins and losses equally
+%   across all loaded metrics (loop-based over 1:num_metrics for future extensibility) into a
+%   symmetric net-win (Copeland) score:
+%       net_score(i) = sum_k (wins_k(i) - losses_k(i)).
+%   Candidates are canonically initialized in descending order of net score and scale-invariant
+%   field averages (mean Cliff's Delta, mean signed RelDiff) so convergence selects a unique
+%   fixed point independent of input column order even under Condorcet cycles. Equal net-score
+%   ties are refined via adjacent swaps using a strictly asymmetric, scale-invariant hierarchy:
+%     1. Mean pairwise Cliff's Delta across valid metrics (|d_bar| > 1e-9).
+%     2. Mean pairwise signed Relative Mean Difference across valid metrics (|r_bar| > 1e-9).
+%     3. Field-level scale-invariant averages (handles all-NaN pairs or exact zero ties).
+%   Because swaps are strictly adjacent under an asymmetric criterion, each swap strictly reduces
+%   total pairwise inversions (<= N*(N-1)/2 swaps), guaranteeing cycle-free termination.
+%
+% Inputs:
+%   all_sig_matrices - {1 x M} Cell array of [N x N] logical asymmetric win matrices.
+%   effect_sizes     - (struct) Contains d_vals_all [m x M] and rel_vals_all [m x M].
+%   mean_metrics_all - [N x M] Per-dataset metric means (NaN-omitted on robust path).
+%   pair_idx_all     - [m x 2] Pairwise dataset index table.
+%   pair_lookup      - [N x N] int32 O(1) symmetric lookup table into pair_idx_all.
+%   num_datasets     - (double) Number of datasets N.
+%   num_metrics      - (double) Number of loaded metrics M (>= 2).
+%
+% Outputs:
+%   final_order       - [1 x N] Ranked dataset indices (Rank 1 .. Rank N).
+%   total_wins        - [N x 1] Total statistically significant and practically relevant wins summed across all metrics.
+%   total_losses      - [N x 1] Total statistically significant and practically relevant losses summed across all metrics.
+%   net_scores        - [N x 1] Pooled Copeland net-win score (total_wins - total_losses).
+%   wins_per_metric   - [N x M] Statistically significant and practically relevant win counts per dataset and metric.
+%   losses_per_metric - [N x M] Statistically significant and practically relevant loss counts per dataset and metric.
+
+    m = size(pair_idx_all, 1);
+
+    % 1. Aggregate directional wins and losses across all loaded metrics (loop-based over 1:M).
+    wins_per_metric   = zeros(num_datasets, num_metrics);
+    losses_per_metric = zeros(num_datasets, num_metrics);
+    for metric_idx = 1:num_metrics
+        sig_mat = all_sig_matrices{metric_idx};
+        wins_per_metric(:, metric_idx)   = sum(sig_mat, 2);
+        losses_per_metric(:, metric_idx) = sum(sig_mat, 1)';
+    end
+    total_wins   = sum(wins_per_metric, 2);
+    total_losses = sum(losses_per_metric, 2);
+    net_scores   = total_wins - total_losses;
+
+    % 2. Compute scale-invariant pairwise tie-break aggregates across valid metrics (NaN-safe).
+    % Positive values favor pair_idx_all(k, 1) over pair_idx_all(k, 2).
+    mean_d_pairs = mean(effect_sizes.d_vals_all, 2, 'omitnan');
+    diff_means   = mean_metrics_all(pair_idx_all(:, 1), :) - mean_metrics_all(pair_idx_all(:, 2), :);
+    diff_means(abs(diff_means) <= 1e-12) = 0; % Guard floating-point noise around zero mean difference
+    signed_rel   = sign(diff_means) .* effect_sizes.rel_vals_all;
+    mean_r_pairs = mean(signed_rel, 2, 'omitnan');
+
+    % 3. Build field-level scale-invariant averages for canonical, column-order-invariant initialization.
+    d_sum_field = zeros(num_datasets, 1);
+    d_cnt_field = zeros(num_datasets, 1);
+    r_sum_field = zeros(num_datasets, 1);
+    r_cnt_field = zeros(num_datasets, 1);
+    for k = 1:m
+        u = pair_idx_all(k, 1);
+        v = pair_idx_all(k, 2);
+        dk = mean_d_pairs(k);
+        if ~isnan(dk)
+            d_sum_field(u) = d_sum_field(u) + dk;
+            d_sum_field(v) = d_sum_field(v) - dk;
+            d_cnt_field(u) = d_cnt_field(u) + 1;
+            d_cnt_field(v) = d_cnt_field(v) + 1;
+        end
+        rk = mean_r_pairs(k);
+        if ~isnan(rk)
+            r_sum_field(u) = r_sum_field(u) + rk;
+            r_sum_field(v) = r_sum_field(v) - rk;
+            r_cnt_field(u) = r_cnt_field(u) + 1;
+            r_cnt_field(v) = r_cnt_field(v) + 1;
+        end
+    end
+
+    safe_d_field = -Inf(num_datasets, 1);
+    valid_d = d_cnt_field > 0;
+    safe_d_field(valid_d) = d_sum_field(valid_d) ./ d_cnt_field(valid_d);
+
+    safe_r_field = -Inf(num_datasets, 1);
+    valid_r = r_cnt_field > 0;
+    safe_r_field(valid_r) = r_sum_field(valid_r) ./ r_cnt_field(valid_r);
+
+    % Round finite field averages to 12 digits in the canonical sort key so 1e-16 IEEE-754
+    % summation-order drift across permuted columns cannot break column-order invariance.
+    d_sort_key = safe_d_field;
+    d_sort_key(valid_d) = round(d_sort_key(valid_d), 12);
+    r_sort_key = safe_r_field;
+    r_sort_key(valid_r) = round(r_sort_key(valid_r), 12);
+    [~, final_order] = sortrows([-net_scores, -d_sort_key, -r_sort_key], [1, 2, 3]);
+
+    % 4. Iterative adjacent-swap refinement for equal net-score ties (strictly asymmetric -> cycle-free).
+    eps_tol = 1e-9;
+    swapped = true;
+    iter_count = 0;
+    max_iters = num_datasets^2 + 100; % Defensive bound (<= N*(N-1)/2 total inversions)
+    while swapped && iter_count < max_iters
+        swapped = false;
+        iter_count = iter_count + 1;
+        for k = 1:(num_datasets - 1)
+            i = final_order(k);     % Higher-ranked dataset
+            j = final_order(k + 1); % Lower-ranked dataset
+            should_swap = false;
+
+            if net_scores(i) < net_scores(j)
+                should_swap = true;
+            elseif net_scores(i) == net_scores(j)
+                row_idx = pair_lookup(i, j);
+                if row_idx > 0
+                    % Orient pairwise aggregates so positive values indicate j outperforms i.
+                    if i == pair_idx_all(row_idx, 1)
+                        d_ji = -mean_d_pairs(row_idx);
+                        r_ji = -mean_r_pairs(row_idx);
+                    else
+                        d_ji =  mean_d_pairs(row_idx);
+                        r_ji =  mean_r_pairs(row_idx);
+                    end
+
+                    if ~isnan(d_ji) && abs(d_ji) > eps_tol
+                        % Tie-Break A: Stochastic dominance (mean Cliff's Delta across valid metrics).
+                        should_swap = (d_ji > eps_tol);
+                    elseif ~isnan(r_ji) && abs(r_ji) > eps_tol
+                        % Tie-Break B: Practical magnitude (mean signed RelDiff across valid metrics).
+                        should_swap = (r_ji > eps_tol);
+                    else
+                        % Tie-Break C: Deterministic field-level fallback (all-NaN pair or exact tie).
+                        if safe_d_field(j) > safe_d_field(i) + eps_tol
+                            should_swap = true;
+                        elseif abs(safe_d_field(j) - safe_d_field(i)) <= eps_tol && ...
+                               safe_r_field(j) > safe_r_field(i) + eps_tol
+                            should_swap = true;
+                        end
+                    end
+                end
+            end
+
+            if should_swap
+                final_order([k, k + 1]) = final_order([k + 1, k]);
+                swapped = true;
+            end
+        end
+    end
+
+    final_order = final_order'; % Convert to a [1 x N] row vector matching Stage 1 contract
 end

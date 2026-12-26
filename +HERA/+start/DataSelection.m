@@ -136,6 +136,7 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
             fprintf('  %s\n', lang.start_ranking.metric_logic_2_opt1);
             fprintf('  %s\n', lang.start_ranking.metric_logic_2_opt2);
             fprintf('  %s\n', lang.start_ranking.metric_logic_2_opt3);
+            fprintf('  %s\n', lang.start_ranking.metric_logic_2_opt4);
             while true
                 user_input = input(sprintf('%s [1]: ', lang.start_ranking.metric_logic_2_prompt), 's');
                 HERA.start.UserInterface.check_exit_command(user_input, lang);
@@ -149,10 +150,11 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
                 end
             end
         else % num_metrics == 3
-            % Allow selecting between compensatory (default) and strict lexicographic 3-metric hierarchy
+            % Allow selecting between compensatory (default), strict lexicographic, and pooled 3-metric logic
             fprintf('%s\n', lang.start_ranking.metric_logic_3);
             fprintf('  %s\n', lang.start_ranking.metric_logic_3_opt1);
             fprintf('  %s\n', lang.start_ranking.metric_logic_3_opt2);
+            fprintf('  %s\n', lang.start_ranking.metric_logic_3_opt3);
             while true
                 user_input = input(sprintf('%s [1]: ', lang.start_ranking.metric_logic_3_prompt), 's');
                 HERA.start.UserInterface.check_exit_command(user_input, lang);
@@ -168,8 +170,12 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
         end
         
         %% Configuration of Sensitivity Analysis
-        % If in manual mode, ask whether to run sensitivity analysis (only if num_metrics > 1).
-        if num_metrics > 1
+        % If in manual mode, ask whether to run sensitivity analysis (only if num_metrics > 1 and hierarchical).
+        if strcmp(userInput.ranking_mode, 'M1_POOLED')
+            % Pooled mode is strictly permutation-invariant across metrics; skip hierarchy sensitivity.
+            userInput.run_sensitivity_analysis = false;
+            fprintf('%s\n', lang.start_ranking.pooled_sensitivity_skipped);
+        elseif num_metrics > 1
             if strcmpi(main_choice, lang.general.manual_char)
                 userInput.run_sensitivity_analysis = UserInterface.get_yes_no_input(lang.prompts.run_sensitivity, defaults.run_sensitivity_analysis, lang);
             end

@@ -5,7 +5,8 @@ function print_logic_steps(results, thresholds, config, shared_info)
 %   HERA.output.print_logic_steps(results, thresholds, config, shared_info)
 %
 % Description:
-%   Displays the hierarchical ranking process including:
+%   Displays the hierarchical or non-hierarchical pooled ranking process including:
+%   - Pooled Logic (M1_POOLED): Per-metric statistically significant and practically relevant comparisons and aggregated Net-Win (Copeland) ranking across all metrics.
 %   - Metric 1 Logic: Comparisons, tie-breaking (Cliff's Delta/Mean), and table of swaps.
 %   - Metric 2 Logic (if used): Compensatory corrections (M1_M2, M1_M2_M3) or lexicographic Stage 3B cluster resolution (M1_M3B_M3B).
 %   - Metric 3 / Logic 3A/3B (if used): Bounded tie-breaking (M1_M3A) and cluster refinement (M1_M3B, M1_M2_M3, M1_M3B_M3B).
@@ -53,6 +54,103 @@ function print_logic_steps(results, thresholds, config, shared_info)
     
     % Dynamically calculate dataset column width for intermediate ranking lists
     width_dataset = max(22, max(cellfun(@strlength, dataset_names)) + 2);
+
+    %% 2b. Console Output: Non-Hierarchical Pooled Mode (M1_POOLED)
+    % Loop-based over 1:num_metrics so all loaded metrics are reported symmetrically.
+    if strcmp(ranking_mode, 'M1_POOLED')
+        fprintf(['\n' lang.output.pooled.header '\n'], strjoin(metric_names, ', '));
+        fprintf(['\n' lang.output.pooled.logic1 '\n'], num_metrics);
+        fprintf([lang.output.pooled.logic2 '\n']);
+
+        header_parts_pooled = {lang.output.log.headers_no_power{1}, lang.output.tables.vs, ...
+            lang.output.log.headers_no_power{2}, lang.output.log.headers_no_power{4}, ...
+            lang.output.tables.delta_short, lang.output.log.headers_no_power{7}, ...
+            lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
+
+        for m_idx = 1:num_metrics
+            fprintf(['\n' lang.output.pooled.metric_section '\n'], m_idx, num_metrics, metric_names{m_idx});
+            fprintf([lang.output.pooled.criteria '\n'], metric_names{m_idx}, d_thresh(m_idx), rel_thresh(m_idx));
+            fprintf([lang.output.pooled.swaps_header '\n\n'], metric_names{m_idx});
+
+            sw_field = sprintf('pairwise_swaps_metric%d', m_idx);
+            if isfield(swap_details, sw_field)
+                pairwise_swaps_m = swap_details.(sw_field);
+            else
+                pairwise_swaps_m = zeros(0, 5);
+            end
+
+            if isempty(pairwise_swaps_m)
+                fprintf([lang.output.log.none_found '\n']);
+            else
+                table_data = cell(size(pairwise_swaps_m, 1), numel(header_parts_pooled));
+                for k = 1:size(pairwise_swaps_m, 1)
+                    i1 = pairwise_swaps_m(k, 1);
+                    i2 = pairwise_swaps_m(k, 2);
+                    pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | ...
+                        (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1), 1);
+
+                    table_data{k, 1} = dataset_names{i1};
+                    table_data{k, 2} = lang.output.tables.vs;
+                    table_data{k, 3} = dataset_names{i2};
+                    table_data{k, 4} = sprintf('%.4f', pairwise_swaps_m(k, 3));
+                    table_data{k, 5} = sprintf('%+.3f', pairwise_swaps_m(k, 4));
+                    table_data{k, 6} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, m_idx), ci_d_all(pair_row_idx, 2, m_idx));
+                    table_data{k, 7} = sprintf('%.3f', pairwise_swaps_m(k, 5));
+                    table_data{k, 8} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, m_idx), ci_r_all(pair_row_idx, 2, m_idx));
+                end
+
+                col_widths = cellfun(@strlength, header_parts_pooled);
+                for r = 1:size(table_data, 1)
+                    for c = 1:size(table_data, 2)
+                        col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
+                    end
+                end
+                col_widths = col_widths + 2;
+
+                num_cols = numel(header_parts_pooled);
+                data_alignments = repmat({'c'}, 1, num_cols);
+                data_alignments{1} = 'r';
+                data_alignments{3} = 'l';
+
+                header_line = strjoin(arrayfun(@(c) format_text(header_parts_pooled{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
+                fprintf('%s\n', header_line);
+                fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+                for r = 1:size(table_data, 1)
+                    row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
+                    fprintf('%s\n', row_line);
+                end
+                fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+            end
+        end
+
+        % Resolve pooled win/loss summaries (with defensive recomputation if called directly without swap_details fields)
+        if isfield(swap_details, 'pooled_net_scores') && numel(swap_details.pooled_net_scores) == num_datasets ...
+                && isfield(swap_details, 'wins_per_metric') && size(swap_details.wins_per_metric, 1) == num_datasets
+            p_wins = swap_details.pooled_wins;
+            p_losses = swap_details.pooled_losses;
+            p_net = swap_details.pooled_net_scores;
+            w_per_m = swap_details.wins_per_metric;
+        else
+            w_per_m = zeros(num_datasets, num_metrics);
+            l_per_m = zeros(num_datasets, num_metrics);
+            for m_idx = 1:num_metrics
+                w_per_m(:, m_idx) = sum(results.all_sig_matrices{m_idx}, 2);
+                l_per_m(:, m_idx) = sum(results.all_sig_matrices{m_idx}, 1)';
+            end
+            p_wins = sum(w_per_m, 2);
+            p_losses = sum(l_per_m, 2);
+            p_net = p_wins - p_losses;
+        end
+
+        fprintf(['\n' lang.output.pooled.final_ranking '\n\n'], num_metrics);
+        for r = 1:num_datasets
+            dset_idx = final_order(r);
+            per_metric_str = strjoin(arrayfun(@(v) sprintf('%d', v), w_per_m(dset_idx, :), 'UniformOutput', false), ', ');
+            fprintf([lang.output.pooled.table_format '\n'], r, format_text(dataset_names{dset_idx}, width_dataset, 'l'), ...
+                p_net(dset_idx), p_wins(dset_idx), p_losses(dset_idx), per_metric_str);
+        end
+        return;
+    end
 
     %% 3. Console Output Metric 1
     % Detailed info of the comparisons

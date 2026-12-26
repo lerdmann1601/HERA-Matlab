@@ -295,8 +295,18 @@ def print_study_header(
     logger.info("  Tertiary Metric (M3):  Tie-breaking criterion (Baseline: 80.0%; C4 holds +Delta margin over C5)")
     logger.info("  Asymmetric Profile (C_N): Trade-off model (M1: 75.0%, Deficit M2: 60.0%, Elevated M3: 99.0%)")
     logger.info(div_light)
+    mode_labels = {
+        "M1": "Single-Metric Stage 1",
+        "M1_M2": "Hierarchical-Compensatory / Veto",
+        "M1_M3A": "Bounded Lexicographic Tie-Break",
+        "M1_M3B": "Strict Lexicographic Semiorder",
+        "M1_M2_M3": "Sequential Hierarchical-Compensatory",
+        "M1_M3B_M3B": "Strict Lexicographic Semiorder",
+        "M1_POOLED": "Non-Hierarchical Pooled Net-Wins (Copeland)",
+    }
+    mode_desc = mode_labels.get(active_hera_cfg['ranking_mode'], "Hierarchical Ranking")
     logger.info(" Statistical & Algorithmic Configurations:")
-    logger.info(f"  HERA Ranking Mode:     {active_hera_cfg['ranking_mode']} (Sequential Non-Compensatory Hierarchical)")
+    logger.info(f"  HERA Ranking Mode:     {active_hera_cfg['ranking_mode']} ({mode_desc})")
     logger.info(f"  HERA Threshold Bootstr: Percentile Null Bootstrap (B_thr = {active_hera_cfg['manual_B_thr']})")
     logger.info("  HERA Decision Logic:   Holm-Bonferroni FWER Control (alpha = 0.05), Cliff's d Dominance")
     logger.info(f"  MCDM Baseline Methods: TOPSIS (Weights: {w_disp}), Borda Count,")

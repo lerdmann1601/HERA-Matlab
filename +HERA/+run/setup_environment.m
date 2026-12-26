@@ -73,18 +73,27 @@ function [userInput, setupData] = setup_environment(userInput)
     end
 
     % Validate ranking_mode fail-fast before initializing parallel pools or running bootstraps
-    valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'};
+    valid_ranking_modes = {'M1', 'M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B', 'M1_POOLED'};
     if ~(ischar(userInput.ranking_mode) || (isstring(userInput.ranking_mode) && isscalar(userInput.ranking_mode))) ...
             || ~any(strcmp(char(userInput.ranking_mode), valid_ranking_modes))
         error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode, strjoin(valid_ranking_modes, ', '));
     end
     userInput.ranking_mode = char(userInput.ranking_mode);
 
-    % Fail-fast metric-count compatibility check for strict lexicographic modes
+    % Fail-fast metric-count compatibility check for strict lexicographic and pooled modes
     if strcmp(userInput.ranking_mode, 'M1_M3B') && num_metrics ~= 2
         error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_metric_count, userInput.ranking_mode, 2, num_metrics);
     elseif strcmp(userInput.ranking_mode, 'M1_M3B_M3B') && num_metrics ~= 3
         error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_metric_count, userInput.ranking_mode, 3, num_metrics);
+    elseif strcmp(userInput.ranking_mode, 'M1_POOLED') && num_metrics < 2
+        error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_min_metrics, userInput.ranking_mode, 2, num_metrics);
+    end
+
+    % Non-hierarchical pooled mode is strictly permutation-invariant across metrics;
+    % disable redundant hierarchy-permutation sensitivity analysis.
+    if strcmp(userInput.ranking_mode, 'M1_POOLED')
+        userInput.run_sensitivity_analysis = false;
+        userInput.selected_permutations = 1:num_metrics;
     end
 
     % Automatic Target Memory Calculation

@@ -48,7 +48,11 @@ def save_method_configuration(
     active_hera_cfg = _sim_config.HERA_CONFIG
     b_thr = int(active_hera_cfg.get("manual_B_thr", 2000))
     raw_mode = str(active_hera_cfg.get("ranking_mode", "M1_M2_M3"))
-    mode_arrow = raw_mode.replace("_", " -> ")
+    if raw_mode == "M1_POOLED":
+        hera_spec = "Non-Hierarchical Pooled Net-Wins (M1_POOLED)"
+    else:
+        mode_arrow = raw_mode.replace("_", " -> ")
+        hera_spec = f"Sequential Hierarchical ({mode_arrow})"
     alpha_hera = float(active_hera_cfg.get("alpha", 0.05))
     w_str = ", ".join(f"{float(w):.2f}" for w in _sim_config.TOPSIS_WEIGHTS)
 
@@ -56,7 +60,7 @@ def save_method_configuration(
         {
             "Framework": "HERA",
             "Core Parameters": f"Threshold Bootstrap\n(B = {b_thr})",
-            "Specification / Baseline Setup": f"Sequential Hierarchical ({mode_arrow});\nHolm-Bonferroni FWER control (alpha = {alpha_hera:g})"
+            "Specification / Baseline Setup": f"{hera_spec};\nHolm-Bonferroni FWER control (alpha = {alpha_hera:g})"
         },
         {
             "Framework": "TOPSIS",

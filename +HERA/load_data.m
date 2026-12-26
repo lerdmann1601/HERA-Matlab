@@ -245,7 +245,11 @@ end
         fprintf(['\n' lang.load_data.summary_datasets_analyzed '\n']);
         for i = 1:numel(dataset_names), fprintf('  -> %s\n', dataset_names{i}); if use_pause, pause(0.5); end; end
         fprintf(['\n' lang.load_data.summary_primary_metrics '\n']);
-        fprintf('%s\n', strjoin(userInput.metric_names, ' -> '));
+        if isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED')
+            fprintf('%s\n', strjoin(userInput.metric_names, ', '));
+        else
+            fprintf('%s\n', strjoin(userInput.metric_names, ' -> '));
+        end
         if use_pause, pause(0.5); end
     end
 

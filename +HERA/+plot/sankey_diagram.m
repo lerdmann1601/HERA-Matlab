@@ -30,19 +30,11 @@ ts = shared_info.config.timestamp;
 ranking_mode = shared_info.config.ranking_mode;
 num_metrics = numel(metric_names);
 
-% Only plot if there is more than one stage to show.
-if num_metrics > 1
-    
-    h_fig_sankey = figure('Name', lang.plots.figure_names.rank_shifts, 'Color', styles.colors.background, 'Visible', 'off');
-    
-    % Set deterministic DPI-independent physical figure size before measuring text extents.
-    HERA.plot.set_figure_size(h_fig_sankey);
-    tcl_sankey = tiledlayout(1, 1, 'Padding', 'compact');
-    ax = nexttile;
-    hold(ax, 'on');
-    set(ax, 'Color', styles.colors.background);
-
-    % Dynamically build ranks and stages based on logic
+% Dynamically build stages first so single-stage modes (e.g., M1 or M1_POOLED) are skipped cleanly.
+stages = {};
+x_coords = [];
+x_labels = {};
+if num_metrics > 1 && ~strcmp(ranking_mode, 'M1') && ~strcmp(ranking_mode, 'M1_POOLED')
     stages = {results.intermediate_orders.after_metric1};
     x_coords = 1;
     x_labels = {sprintf(lang.plots.xlabels.sankey_m1, metric_names{1})};
@@ -74,6 +66,19 @@ if num_metrics > 1
         x_coords(end+1) = 3;
         x_labels{end+1} = sprintf(lang.plots.xlabels.sankey_m3_cluster, metric_names{3});
     end
+end
+
+% Only plot if there is more than one ranking stage to visualize.
+if numel(stages) > 1
+    
+    h_fig_sankey = figure('Name', lang.plots.figure_names.rank_shifts, 'Color', styles.colors.background, 'Visible', 'off');
+    
+    % Set deterministic DPI-independent physical figure size before measuring text extents.
+    HERA.plot.set_figure_size(h_fig_sankey);
+    tcl_sankey = tiledlayout(1, 1, 'Padding', 'compact');
+    ax = nexttile;
+    hold(ax, 'on');
+    set(ax, 'Color', styles.colors.background);
 
     num_stages = numel(stages);
     all_ranks = zeros(num_datasets, num_stages);

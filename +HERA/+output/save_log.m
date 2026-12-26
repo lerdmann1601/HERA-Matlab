@@ -89,6 +89,70 @@ function save_log(results, thresholds, config, shared_info)
         log_data = cell(m * num_metrics, num_log_cols);
         log_idx = 0; % Initialize a counter for the rows in the log_data cell array.
 
+        if strcmp(ranking_mode, 'M1_POOLED')
+            % Non-hierarchical pooled mode: log all pairwise comparisons across all metrics (loop-based 1:M).
+            num_datasets_log = size(all_sig_matrices{1}, 1);
+            if isfield(swap_details, 'pooled_net_scores') && numel(swap_details.pooled_net_scores) == num_datasets_log
+                p_wins = swap_details.pooled_wins;
+                p_losses = swap_details.pooled_losses;
+                p_net = swap_details.pooled_net_scores;
+            else
+                w_mat = zeros(num_datasets_log, num_metrics);
+                l_mat = zeros(num_datasets_log, num_metrics);
+                for m_idx = 1:num_metrics
+                    w_mat(:, m_idx) = sum(all_sig_matrices{m_idx}, 2);
+                    l_mat(:, m_idx) = sum(all_sig_matrices{m_idx}, 1)';
+                end
+                p_wins = sum(w_mat, 2);
+                p_losses = sum(l_mat, 2);
+                p_net = p_wins - p_losses;
+            end
+
+            % Compute mean pairwise Cliff's Delta across metrics to identify tie-break stage accurately.
+            d_all_log = NaN(m, num_metrics);
+            for m_idx = 1:num_metrics
+                res_m = swap_details.(sprintf('results_metric%d', m_idx));
+                d_all_log(:, m_idx) = cell2mat(res_m(:, 4));
+            end
+            mean_d_pairs_log = mean(d_all_log, 2, 'omitnan');
+
+            for m_idx = 1:num_metrics
+                res_m = swap_details.(sprintf('results_metric%d', m_idx));
+                for k = 1:m
+                    log_idx = log_idx + 1;
+                    res = res_m(k, :);
+                    name_i = res{1}; name_j = res{2}; p_obs = res{3}; d_obs = res{4}; rel_obs = res{5}; i_idx = res{6}; j_idx = res{7};
+                    alpha_k = all_alpha_matrices{m_idx}(i_idx, j_idx);
+                    is_sig = all_sig_matrices{m_idx}(i_idx, j_idx) || all_sig_matrices{m_idx}(j_idx, i_idx);
+
+                    pair_row_idx = find((pair_idx_all(:, 1) == i_idx & pair_idx_all(:, 2) == j_idx) | ...
+                        (pair_idx_all(:, 1) == j_idx & pair_idx_all(:, 2) == i_idx), 1);
+                    if isempty(pair_row_idx), warning('HERA:Output:PairIndexNotFound', lang.warnings.pair_index_not_found, name_i, name_j); pair_row_idx = 1; end
+
+                    ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, m_idx), ci_d_all(pair_row_idx, 2, m_idx));
+                    ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, m_idx), ci_r_all(pair_row_idx, 2, m_idx));
+
+                    net_i = p_net(i_idx); net_j = p_net(j_idx);
+                    if net_i ~= net_j
+                        reason = sprintf(lang.output.log.reason_pooled_net, net_i, net_j, p_wins(i_idx), p_wins(j_idx), p_losses(i_idx), p_losses(j_idx));
+                        sort_key = 1;
+                    elseif ~isnan(mean_d_pairs_log(k)) && abs(mean_d_pairs_log(k)) > 1e-9
+                        reason = sprintf(lang.output.log.reason_pooled_tiebreak_d, net_i, net_j);
+                        sort_key = 2;
+                    else
+                        reason = sprintf(lang.output.log.reason_pooled_tiebreak_rel, net_i, net_j);
+                        sort_key = 3;
+                    end
+
+                    if power_analysis_done
+                        power_str = sprintf('%.1f', results.power_results.power_matrices{m_idx}(k) * 100);
+                        log_data(log_idx, :) = {name_i, name_j, metric_names{m_idx}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(m_idx), rel_obs, ci_r_str, rel_thresh(m_idx), sprintf('%d', is_sig), power_str, ' ', reason, sort_key};
+                    else
+                        log_data(log_idx, :) = {name_i, name_j, metric_names{m_idx}, p_obs, alpha_k, d_obs, ci_d_str, d_thresh(m_idx), rel_obs, ci_r_str, rel_thresh(m_idx), sprintf('%d', is_sig), ' ', reason, sort_key};
+                    end
+                end
+            end
+        else
         % Iterate through all pairwise comparisons to collect log data for Metric 1.
         for k = 1:m
             log_idx = log_idx + 1; % Increment row index for each new entry.
@@ -550,21 +614,22 @@ function save_log(results, thresholds, config, shared_info)
                 end
             end
         end % End of conditional M3 log
+        end % End of pooled vs. hierarchical log collection
         
         % Trim the pre-allocated cell array to remove any unused rows.
         log_data = log_data(1:log_idx, :);
         
         % After collecting all data, sort it for a structured and readable output.
         if ~isempty(log_data)
-            % Create a primary sort key based on the metric (1, 2, or 3).
-            test_types = zeros(size(log_data, 1), 1);
+            % Create a primary sort key based on the metric index (loop-based over 1:num_metrics).
+            test_types = repmat(99, size(log_data, 1), 1);
             for i = 1:size(log_data, 1)
                 testname = log_data{i, 3}; % Get metric name from the third column.
-                % Dynamic assignment of sort key
-                if strcmp(testname, metric_names{1}), test_types(i) = 1;
-                elseif num_metrics >= 2 && strcmp(testname, metric_names{2}), test_types(i) = 2;
-                elseif num_metrics == 3 && strcmp(testname, metric_names{3}), test_types(i) = 3;
-                else, test_types(i) = 99; % Should not happen
+                for m_idx = 1:num_metrics
+                    if strcmp(testname, metric_names{m_idx})
+                        test_types(i) = m_idx;
+                        break;
+                    end
                 end
             end
             
