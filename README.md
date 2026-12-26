@@ -53,10 +53,11 @@ For more information please refer to the Project
 
 ## Key Features
 
-* **Hierarchical-Compensatory & Lexicographic Logic**: Define primary, secondary, and tertiary metrics
-  for the sequential comparison. Choose between compensatory/veto rank correction (`M1_M2`, `M1_M2_M3`)
-  and strictly non-compensatory lexicographic semiorder modes (`M1_M3A`, `M1_M3B`, `M1_M3B_M3B`)
-  that resolve neutral clusters while keeping higher-priority wins intact.
+* **Hierarchical-Compensatory, Lexicographic & Pooled Logic**: Define up to three metrics
+  and choose between compensatory/veto rank correction (`M1_M2`, `M1_M2_M3`),
+  strictly non-compensatory lexicographic semiorder modes (`M1_M3A`, `M1_M3B`, `M1_M3B_M3B`)
+  that resolve neutral clusters while keeping higher-priority wins intact, or
+  non-hierarchical equal-weight pooled net-wins (`M1_POOLED`, effect-size-gated Copeland).
 * **Data-Driven (or Fixed) Thresholds**: Automatically calculates adaptive effect size
   thresholds via Percentile Bootstrapping with a dynamic SEM guardrail to
   maintain practical relevance relative to measurement noise—while optionally
@@ -278,15 +279,17 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
-comprising **76 test cases** organized into four suites:
+comprising **81 test cases** organized into four suites:
 
-1. **Unit Tests** (36 cases): Checks individual components, helper functions,
+1. **Unit Tests** (39 cases): Checks individual components, helper functions,
     execution logic (Run/Start packages), RAM-aware batch sizing, fixed/mixed
     threshold resolution, configuration validation/defaults (including fail-fast
-    `ranking_mode` and convergence config validation), `.xlsx`/CSV data loading
+    `ranking_mode` and convergence config validation), lexicographic semiorder
+    and non-hierarchical pooled (`M1_POOLED`) axioms, `.xlsx`/CSV data loading
     and error guards, log/console output across all modes, theme palettes,
-    visual plot invariants (including BCa and rank convergence plots), and Borda
-    edge cases to ensure specific parts of the code work correctly.
+    visual plot invariants (including pooled barplot, Sankey single-stage guard,
+    BCa, and rank convergence plots), and Borda edge cases to ensure specific
+    parts of the code work correctly.
 2. **Statistical Tests** (13 cases): Verifies the core mathematical functions
     (e.g., Jackknife, Cliff's Delta, Relative Difference, BCa intervals, elbow
     detection, convergence checks), chunked RNG hardware-invariance, column-order
@@ -295,11 +298,13 @@ comprising **76 test cases** organized into four suites:
 3. **Scientific Tests** (19 cases): Comprehensive validation of ranking logic,
     statistical accuracy, and robustness against edge cases (e.g., zero
     variance, outliers, missing data).
-4. **System Tests** (8 cases): Runs the entire HERA pipeline from start to
+4. **System Tests** (10 cases): Runs the entire HERA pipeline from start to
     finish to ensure that the JSON configuration (batch), Developer API, `NaN`
-    data handling, fixed/mixed user-defined thresholds, quiet report/output
-    integrity, subject-ID alignment validation, automatic bootstrap convergence
-    reports, and the Monte Carlo convergence analysis study are working correctly.
+    data handling, fixed/mixed user-defined thresholds, lexicographic
+    (`M1_M3B`/`M1_M3B_M3B`) and non-hierarchical pooled (`M1_POOLED`) modes,
+    quiet report/output integrity, subject-ID alignment validation, automatic
+    bootstrap convergence reports, and the Monte Carlo convergence analysis
+    study are working correctly.
 
 In addition, the repository includes **26 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
@@ -353,7 +358,7 @@ python3 -m unittest discover -s tests/python -v
 
 Whenever a new GitHub Release is published (`release: [published]`), the unified
 **Release Verification & Publish to PyPI** pipeline (`publish_pypi.yml`) runs
-all three verification suites in parallel—**Testing HERA** (76 MATLAB tests +
+all three verification suites in parallel—**Testing HERA** (81 MATLAB tests +
 native Code Coverage + `codeIssues` static analysis gate), **Python Interface &
 Simulation Tests** (26 Python tests + `mypy`), and **Verify JVM-Free Runtime
 (macOS Apple Silicon)**—and automatically publishes the pre-built release wheels

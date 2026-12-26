@@ -114,31 +114,46 @@ HERA is robust against missing data (`NaN`) but handling it comes with trade-off
 
 ## Number of Metrics (*M* ≤ 3)
 
-HERA is designed for a maximum of 3 hierarchical metrics to maintain methodological
-robustness. This limit is inherent to the hierarchical-compensatory design and is
-based on the following methodological considerations:
+HERA is designed for a maximum of 3 metrics across both its hierarchical modes
+(`M1_M2_M3`, `M1_M3B_M3B`) and its non-hierarchical pooled mode (`M1_POOLED`) to
+maintain methodological robustness, interpretability, and visual legibility:
 
-* **Loss of Interpretability**: With every additional hierarchical level, the causal
-    chain of the ranking decision becomes opaque and increasingly difficult to trace.
+* **Loss of Interpretability**: In hierarchical modes, every additional level makes
+    the causal chain of the ranking decision more opaque and difficult to trace.
     Limiting the depth to 3 levels ensures that the ranking logic remains transparent
     and empirically justifiable.
-* **Increased Risk of Collinearity**: Adding more metrics increases the probability
-    of introducing redundant criteria (e.g., two metrics measuring valid features
-    of the same underlying property). In a sequential logic, these correlates
-    would be falsely treated as independent evidence, distorting the ranking.
+* **Increased Risk of Collinearity (Double-Counting)**: Adding more metrics increases
+    the probability of introducing redundant criteria (e.g., two metrics measuring
+    closely related aspects of the same underlying property). In sequential modes,
+    these correlates can distort downstream stages; in the non-hierarchical
+    `M1_POOLED` mode, strongly correlated metrics directly double-count the same
+    underlying advantage in the pooled net-win score.
 * **Functional Saturation**: The hierarchical-compensatory logic is fully saturated
     by three levels (Sorting, Correction, Finalization). Adding a fourth metric
     yields diminishing margins of utility, as the probability of meaningful rank
     adjustments approaches zero, while the complexity of the decision model
     increases disproportionately.
+* **Non-Hierarchical Considerations (`M1_POOLED`)**: When all metrics ($M \in \{2, 3\}$)
+    are pooled equally without an a priori hierarchy, two additional statistical
+    properties should be kept in mind:
+    1. **Implicit Power Weighting**: Because only statistically significant and
+       practically relevant wins and losses contribute to the Copeland net-win score
+       ($\sum_k (w_i^{(k)} - \ell_i^{(k)})$), pure noise metrics add zero noise,
+       whereas lower-noise (higher-power) metrics naturally generate more decisive
+       duels and therefore carry greater effective influence than noisier metrics.
+    2. **Metric-Specific FWER Control**: Holm-Bonferroni correction controls the
+       Family-Wise Error Rate per metric ($m = \binom{N}{2}$ comparisons per metric),
+       not jointly across all $M \cdot m$ comparisons. Keeping $M \le 3$ bounds
+       cross-metric Type I error inflation (especially in conjunction with the
+       effect-size thresholds $\theta_d$ and $\theta_{\text{RelDiff}}$).
 
 > [!IMPORTANT]
 > **Recommendation:**
-> If you want to consider more than 3 metrics and use HERA you could first
-> perform a check for collinearity (e.g., using a correlation matrix).
-> Strongly correlated metrics could be aggregated into a common factor
-> (e.g., via Principal Component Analysis (PCA)) before running the HERA
-> analysis with up to 3 metrics.
+> If you want to consider more than 3 metrics and use HERA—particularly in
+> `M1_POOLED` mode—you should first perform a check for collinearity (e.g., using
+> a correlation matrix). Strongly correlated metrics can be aggregated into a
+> common factor (e.g., via Principal Component Analysis (PCA)) before running the
+> HERA analysis with up to 3 metrics.
 
 ---
 

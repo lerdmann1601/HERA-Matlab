@@ -22,7 +22,8 @@ The final ranking is achieved through a multi-stage sequential process:
 3. **Local Adjustment and Refinement (Metric 3)**: Metric 3 (using Sublogic 1 / Logic 3A and Sublogic 2 / Logic 3B) specifically resolves local indifferences where the preceding hierarchy remained neutral:
     * **Sublogic 1 (Logic 3A - Constrained Local Correction)**: One-time swap of adjacent datasets if Metric 2 was neutral (in `M1_M2_M3` mode, or Metric 1 in `M1_M3A` mode) and the active tie-breaker shows a statistically significant and practically relevant win.
     * **Sublogic 2 (Logic 3B - Indifference / Cluster Resolution)**: Iterative swaps of adjacent datasets within neutral clusters where all higher-priority metrics were neutral (`M1` in `M1_M3B` and Stage 2 of `M1_M3B_M3B`; `M1` AND `M2` in `M1_M2_M3` and Stage 3 of `M1_M3B_M3B`), preserving all higher-priority wins as strict invariants.
-4. **Intransitivity Safeguard**: Iterative stages (Stage 2 and Stage 3B) enforce a deterministic iteration limit ($I_{\max} = N^2$, with a safety margin); if cyclic rank shifts prevent convergence, the loop is aborted (`cycle_m2` / `cycle_m3b` set to `true`) and the ranking reverts to the validated ordering of the preceding stage.
+4. **Non-Hierarchical Pooled Stage 1 (`M1_POOLED`)**: Pools significant and practically relevant wins and losses equally across all loaded metrics into a symmetric Copeland net-win score (`Wins - Losses`), resolving equal-score ties via scale-invariant mean pairwise Cliff's Delta and mean pairwise signed RelDiff without imposing a metric hierarchy.
+5. **Intransitivity Safeguard**: Iterative stages (Stage 2 and Stage 3B) enforce a deterministic iteration limit ($I_{\max} = N^2$, with a safety margin); if cyclic rank shifts prevent convergence, the loop is aborted (`cycle_m2` / `cycle_m3b` set to `true`) and the ranking reverts to the validated ordering of the preceding stage.
 
 For more details on the possible ranking logics, see [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained).
 
@@ -64,6 +65,11 @@ When running `results = HERA.run_ranking(...)`, the returned structure contains 
 | `all_sig_matrices` | `{1 x M}` | Logical matrices indicating significant wins. |
 | **Diagnostics** | | |
 | `swap_details.metric1_wins` | `[N x 1]` | Counts of how many significant wins each dataset had on metric 1. (Initial sorting basis). |
+| `swap_details.pooled_wins` | `[N x 1]` | Total statistically significant and practically relevant wins summed across all metrics in `M1_POOLED` mode (empty otherwise). |
+| `swap_details.pooled_losses` | `[N x 1]` | Total statistically significant and practically relevant losses summed across all metrics in `M1_POOLED` mode (empty otherwise). |
+| `swap_details.pooled_net_scores` | `[N x 1]` | Pooled Copeland net-win scores (`pooled_wins - pooled_losses`) in `M1_POOLED` mode (empty otherwise). |
+| `swap_details.wins_per_metric` | `[N x M]` | Matrix of significant and practically relevant win counts per dataset and metric in `M1_POOLED` mode (empty otherwise). |
+| `swap_details.losses_per_metric` | `[N x M]` | Matrix of significant and practically relevant loss counts per dataset and metric in `M1_POOLED` mode (empty otherwise). |
 | `swap_details.pairwise_swaps_metric1` | `[Pairs x 5]` | Significant wins for Metric 1: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
 | `swap_details.pairwise_swaps_metric2` | `[Pairs x 5]` | Significant wins for Metric 2: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
 | `swap_details.pairwise_swaps_metric3` | `[Pairs x 5]` | Significant wins for Metric 3: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
