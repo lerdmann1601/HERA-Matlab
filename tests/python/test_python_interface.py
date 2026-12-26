@@ -134,6 +134,55 @@ class TestRuntimeWrapper(unittest.TestCase):
         with self.assertRaises(TypeError):
             hera.run_ranking({"custom_data": [np.array([[1 + 2j, 3 + 4j]])]})
 
+    def test_prepare_data_marshaling_and_return_conversion(self):
+        """Verifies HeraSmartWrapper.prepare_data marshals NumPy/Pandas/Path/None inputs and converts outputs back to NumPy."""
+        captured = {}
+
+        class _PrepDummy:
+            def prepare_data(self, cfg, **kwargs):
+                captured["cfg"] = cfg
+                captured["kwargs"] = kwargs
+                return {
+                    "composite_matrix": _FakeMatlabDouble([[1.2, 0.9, 0.7], [1.1, 0.95, 0.75]]),
+                    "diagnostics": {
+                        "spearman_corr": _FakeMatlabDouble([[1.0, 0.5], [0.5, 1.0]]),
+                        "collinearity_threshold": 0.90,
+                    },
+                    "output_files": {"data_file": "/tmp/out/Composite.csv"},
+                }
+
+        hera = self.rw.HeraSmartWrapper(_PrepDummy())
+
+        # 1. Dict input with NumPy, Pandas, Path, None sentinel, subject_ids, and custom thresholds
+        m1 = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype=np.float64)
+        m2 = pd.DataFrame([[6.0, 5.0, 4.0], [3.0, 2.0, 1.0]])
+        res = hera.prepare_data(
+            {
+                "custom_data": [m1, m2],
+                "metric_names": ["Acc", "Latency"],
+                "subject_ids": ["S1", "S2"],
+                "directions": [1, -1],
+                "min_valid_metrics": None,
+                "collinearity_threshold": 0.90,
+                "output_dir": Path("/tmp/hera_prep_out"),
+            }
+        )
+        sent = captured["cfg"]
+        self.assertIsInstance(sent["custom_data"], list)
+        self.assertIsInstance(sent["custom_data"][0], _FakeMatlabDouble)
+        self.assertIsInstance(sent["custom_data"][1], _FakeMatlabDouble)
+        self.assertEqual(sent["subject_ids"], ["S1", "S2"])
+        self.assertIsInstance(sent["directions"], _FakeMatlabDouble)
+        self.assertIsInstance(sent["min_valid_metrics"], _FakeMatlabDouble)
+        self.assertEqual(np.array(sent["min_valid_metrics"]).size, 0)
+        self.assertEqual(sent["output_dir"], "/tmp/hera_prep_out")
+        self.assertIsInstance(res["composite_matrix"], np.ndarray)
+        self.assertIsInstance(res["diagnostics"]["spearman_corr"], np.ndarray)
+
+        # 2. Path input to JSON config file is normalized to str
+        hera.prepare_data(Path("/tmp/prepare_config.json"))
+        self.assertEqual(captured["cfg"], "/tmp/prepare_config.json")
+
     def test_diary_log_backfill_and_stdout_opt_out(self):
         """
         Verifies Python-SDK diary backfill in HeraSmartWrapper:

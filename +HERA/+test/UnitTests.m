@@ -233,5 +233,21 @@ classdef UnitTests < matlab.unittest.TestCase
             DataAndOutput.test_convergence_config_validation(testCase);
         end
 
+        %% --- Multi-Metric Data Preparation (Aggregate-then-Rank) ---
+        function test_aggregate_metrics_axioms(testCase)
+            import HERA.test.unit.DataPreparation
+            DataPreparation.test_aggregate_metrics_axioms(testCase);
+        end
+
+        function test_aggregate_metrics_edge_cases_and_guards(testCase)
+            import HERA.test.unit.DataPreparation
+            DataPreparation.test_aggregate_metrics_edge_cases_and_guards(testCase);
+        end
+
+        function test_prepare_data_files_json_and_validators(testCase)
+            import HERA.test.unit.DataPreparation
+            DataPreparation.test_prepare_data_files_json_and_validators(testCase, testCase.lang);
+        end
+
     end
 end
