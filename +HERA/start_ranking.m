@@ -12,6 +12,8 @@ function start_ranking(varargin)
 %   HERA.start_ranking('convergence', 'true', 'logPath', 'path/to/log')     8. Convergence Analysis (Custom Log Path)
 %   HERA.start_ranking('convergence', 'true', 'sims', 50)                   9. Convergence Analysis (Custom Sims)
 %   HERA.start_ranking('convergence', 'path/to/config.json')                10. Convergence Analysis (JSON Config Mode)
+%   HERA.start_ranking('prepare', 'true')                                   11. Multi-Metric Data Preparation (Interactive CLI)
+%   HERA.start_ranking('prepare', 'path/to/prepare_config.json')            12. Multi-Metric Data Preparation (JSON Batch Mode)
 
 % Description:
 %   This function serves as the primary interface for configuring and starting the ranking process.
@@ -342,7 +344,41 @@ else
             return;
         end
     end
-     % Safety catch: If we are here, neither struct, configFile, runtest, nor convergence was valid.
+
+    %% Multi-Metric Data Preparation Mode
+    % Check if the 'prepare' flag is set (standalone CLI or JSON batch preparation for Stage 1 'M1')
+    if args.prepare ~= ""
+        fprintf('========================================================================\n');
+        fprintf('%s\n', lang.prepare_data.header);
+        fprintf('========================================================================\n');
+
+        last_error = [];
+        try
+            if endsWith(args.prepare, ".json", "IgnoreCase", true)
+                HERA.prepare_data(char(args.prepare));
+            else
+                HERA.prepare_data();
+            end
+            fprintf(['\n' lang.prepare_data.prepare_complete '\n']);
+            exit_code = 0;
+        catch ME
+            fprintf(['\n' lang.prepare_data.prepare_error '\n'], ME.message);
+            if ~isempty(ME.stack)
+                fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            end
+            last_error = ME;
+            exit_code = 1;
+        end
+
+        if args.exitOnComplete
+            quit(exit_code);
+        elseif ~isempty(last_error)
+            rethrow(last_error);
+        else
+            return;
+        end
+    end
+     % Safety catch: If we are here, neither struct, configFile, runtest, convergence, nor prepare was valid.
     if nargin > 0
         error('HERA:StartRanking:InvalidArguments', '%s', lang.errors.invalid_start_arguments);
     end
@@ -432,6 +468,9 @@ while true
                         end
                         if isfield(userInputToSave, 'config')
                              userInputToSave = rmfield(userInputToSave, 'config');
+                        end
+                        if isfield(userInputToSave, 'prepare')
+                             userInputToSave = rmfield(userInputToSave, 'prepare');
                         end
                         data_to_save = struct('userInput', userInputToSave);
                         % Encode the MATLAB struct into a nicely formatted JSON string.
@@ -524,6 +563,7 @@ function args = parse_args(lang, options)
         options.runtest (1,1) string = ""
         options.logPath (1,1) string = ""
         options.convergence (1,1) string = ""
+        options.prepare (1,1) string = ""
         options.sims = 15
         options.exitOnComplete (1,1) logical = isdeployed
     end

@@ -27,6 +27,7 @@ INTERACTIVE_CLI_FILES = frozenset(
         "+HERA/start_ranking.m",
         "+HERA/+start/DataSelection.m",
         "+HERA/+start/MainConfig.m",
+        "+HERA/+start/PrepareWizard.m",
         "+HERA/+start/Statistics.m",
         "+HERA/+start/Summary.m",
         "+HERA/+start/UserInterface.m",

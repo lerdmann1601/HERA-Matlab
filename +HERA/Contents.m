@@ -17,6 +17,7 @@
 %   get_version          - Returns the current version of the toolbox.
 %   load_data            - Loads and preprocesses data for analysis.
 %   power_analysis       - Conducts power analysis for the ranking results.
+%   prepare_data         - Weight-free multi-metric data preparation tool for Stage 1 ('M1').
 %   run_ranking          - Wrapper to execute the full ranking pipeline.
 %   run_unit_test        - Runs unit tests for the toolbox.
 %   start_ranking        - Main entry point for the HERA ranking CLI.

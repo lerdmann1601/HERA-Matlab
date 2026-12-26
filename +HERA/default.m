@@ -117,6 +117,27 @@ cfg_rank.smoothing_window = 3;
 cfg_rank.convergence_streak_needed = 3;
 defaults.bootstrap_ranks = cfg_rank;
 
+%% Data Preparation / Multi-Metric Aggregation Defaults (HERA.prepare_data)
+% Single Source of Truth for interactive CLI, JSON batch configs, and programmatic
+% multi-metric preparation prior to Stage 1 ('M1') ranking.
+cfg_prep = struct();
+cfg_prep.nan_policy = 'strict';                         % 'strict' (common complete support) or 'omitnan'
+cfg_prep.min_valid_metrics = [];                        % Empty = auto max(2, ceil(M/2)) when nan_policy == 'omitnan'
+cfg_prep.collinearity_threshold = 0.85;                 % Spearman |rho| threshold for redundancy warning (0 < thr <= 1)
+cfg_prep.min_data_completeness = defaults.min_data_completeness; % Min valid pair fraction warning (0.80)
+cfg_prep.min_pairwise_subjects = 2;                     % Min valid paired subjects per candidate pair warning (>= 1)
+cfg_prep.constant_tol = 1e-12;                          % Spread tolerance for detecting constant / zero-variance metrics
+cfg_prep.directions = [];                               % Empty = all +1 ('higher'); or [1 x M] of +1/-1 or 'higher'/'lower'
+cfg_prep.composite_name = 'Composite_Metric';           % Output composite metric name / file stem
+cfg_prep.output_file_type = '';                         % Empty = inherit fileType ('.csv' in-memory), or '.csv'/'.xlsx'
+cfg_prep.save_reports = true;                           % Save <composite_name>_preparation_report.json & .txt
+cfg_prep.quiet = false;                                 % Suppress non-fatal console diagnostics
+cfg_prep.folderPath = '';                               % Input folder for file-based preparation
+cfg_prep.fileType = '.csv';                             % Input file extension ('.csv' or '.xlsx')
+cfg_prep.metric_names = {};                             % Input metric filenames (M >= 2)
+cfg_prep.output_dir = '';                               % Output folder for prepared composite file & reports
+defaults.prepare = cfg_prep;
+
 %% Placeholders for Input Data
 % These fields are initialized empty and must be filled by the user/loader
 defaults.folderPath = '';

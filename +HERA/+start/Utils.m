@@ -60,7 +60,8 @@ classdef Utils
                      % Includes paths/selections, optional manual/fixed overrides, and Simple-mode sentinels.
                      is_dynamic_path = any(strcmpi(fieldName, {'output_dir', 'folderPath', 'metric_names', 'fileType', ...
                          'selected_permutations', 'ranking_mode', 'manual_B_thr', 'manual_B_ci', 'manual_B_rank', ...
-                         'fixed_d_thresh', 'fixed_rel_thresh', 'smoothing_window', 'convergence_streak_needed'}));
+                         'fixed_d_thresh', 'fixed_rel_thresh', 'smoothing_window', 'convergence_streak_needed', ...
+                         'min_valid_metrics', 'directions', 'output_file_type'}));
                      
                      % Only fill with default if it is NOT a dynamic path field.
                      if ~is_dynamic_path
@@ -158,7 +159,8 @@ classdef Utils
             % Identifier, path, and label fields must never be coerced to numeric types
             text_fields = {'folderPath', 'output_dir', 'fileType', 'language', ...
                            'plot_theme', 'ranking_mode', 'metric_names', ...
-                           'available_metrics', 'dataset_names', 'timestamp'};
+                           'available_metrics', 'dataset_names', 'timestamp', ...
+                           'nan_policy', 'composite_name', 'output_file_type'};
 
             fields = fieldnames(s);
             for i = 1:numel(fields)

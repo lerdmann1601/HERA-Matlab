@@ -26,7 +26,7 @@ except ImportError:
     HAS_PANDAS = False
 
 # Config keys whose top-level sequence must remain a MATLAB cell array (not collapsed into a numeric matrix).
-_CELL_LIST_KEYS = frozenset({"custom_data", "metric_names", "dataset_names", "available_metrics"})
+_CELL_LIST_KEYS = frozenset({"custom_data", "metric_names", "dataset_names", "available_metrics", "subject_ids"})
 
 # Patterns matching HERA's console log paths in run_ranking, run_unit_test, and convergence_analysis
 _LOG_FILE_LINE_RE = re.compile(r"^\s*Log File:\s+(.+?\.txt)(?:\s+\(.*\))?\s*$", re.MULTILINE)
@@ -71,9 +71,13 @@ def _extract_output_dir_from_config_file(config_path: str) -> Optional[Path]:
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             return None
-        # Batch configs nest settings under "userInput"; convergence configs allow top-level keys
-        user_input = payload.get("userInput")
-        section = user_input if isinstance(user_input, dict) else payload
+        # Batch configs nest settings under "userInput" or "prepareConfig"/"prepare"; convergence allows top-level keys
+        section = payload
+        for wrapper_key in ("userInput", "prepareConfig", "prepare"):
+            nested = payload.get(wrapper_key)
+            if isinstance(nested, dict):
+                section = nested
+                break
         out_dir = section.get("output_dir")
         if isinstance(out_dir, str) and out_dir.strip():
             return Path(out_dir).expanduser()
@@ -98,6 +102,10 @@ def _collect_base_dirs_from_start_args(args: Sequence[Any]) -> List[Path]:
                 if cfg_out is not None:
                     dirs.append(cfg_out)
             elif key == "convergence" and isinstance(val, (str, Path)) and str(val).lower().endswith(".json"):
+                cfg_out = _extract_output_dir_from_config_file(str(val))
+                if cfg_out is not None:
+                    dirs.append(cfg_out)
+            elif key == "prepare" and isinstance(val, (str, Path)) and str(val).lower().endswith(".json"):
                 cfg_out = _extract_output_dir_from_config_file(str(val))
                 if cfg_out is not None:
                     dirs.append(cfg_out)
@@ -370,6 +378,36 @@ class HeraSmartWrapper:
                     base_dirs=base_dirs,
                     result=result,
                 )
+
+    def prepare_data(self, inputConfig: Union[Dict[str, Any], str, Path], **kwargs: Any) -> Any:
+        """
+        Executes HERA's weight-free multi-metric data preparation tool (Aggregate-then-Rank
+        for Stage 1 'M1') directly from Python.
+
+        Accepts either a configuration dictionary (File Mode with ``folderPath``/``metric_names``
+        or In-Memory Mode with ``custom_data`` containing NumPy/Pandas/numeric arrays) or a path
+        to a preparation JSON config file. Converts MATLAB outputs back to NumPy arrays.
+
+        Args:
+            inputConfig: Preparation configuration dictionary or path to a JSON config file.
+            **kwargs: Additional keyword arguments passed to the MATLAB Runtime call.
+
+        Returns:
+            Dictionary with keys ``composite_matrix`` (NumPy 2D float64 array),
+            ``diagnostics`` (dict with Spearman matrix, flags, thresholds), and
+            ``output_files`` (dict of exported CSV/XLSX and report paths).
+        """
+        if isinstance(inputConfig, Path):
+            converted_input: Any = str(inputConfig)
+        elif isinstance(inputConfig, dict):
+            converted_input = self._convert_numpy_to_matlab(inputConfig)
+        else:
+            converted_input = inputConfig
+
+        result = self._hera.prepare_data(converted_input, **kwargs)
+        if HAS_NUMPY and HAS_MATLAB:
+            result = self._convert_matlab_to_python(result)
+        return result
 
     def _convert_matlab_to_python(self, data: Any) -> Any:
         """

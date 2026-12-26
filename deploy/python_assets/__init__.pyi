@@ -38,6 +38,7 @@ class HeraRuntimeHandle:
             ``hera.start_ranking('configFile', 'path/to/config.json', nargout=0)``
             ``hera.start_ranking('runtest', 'true', nargout=0)``
             ``hera.start_ranking('convergence', 'true', 'sims', 50, nargout=0)``
+            ``hera.start_ranking('prepare', 'path/to/prepare_config.json', nargout=0)``
         """
         ...
 
@@ -53,6 +54,19 @@ class HeraRuntimeHandle:
 
         NumPy arrays, Pandas DataFrames/Series, numeric lists/tuples, Path objects,
         and None sentinels are automatically marshaled for MATLAB Runtime.
+        """
+        ...
+
+    def prepare_data(
+        self,
+        inputConfig: Union[Dict[str, Any], str, Path],
+        *,
+        nargout: int = ...,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """
+        Prepares M >= 2 metrics into a single weight-free, ratio-calibrated composite
+        matrix ready for HERA Stage 1 ('M1') ranking (File Mode, JSON Config, or In-Memory Mode).
         """
         ...
 

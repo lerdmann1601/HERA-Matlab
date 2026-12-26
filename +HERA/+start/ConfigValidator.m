@@ -526,6 +526,104 @@ classdef ConfigValidator
                 error_msg = sprintf(lang.errors.invalid_input_theme, lang.general.light_char, lang.general.dark_char, lang.general.cb_light_char, lang.general.cb_dark_char);
             end
         end
+
+        %% Multi-Metric Data Preparation Validators
+
+        function [isValid, error_msg, value] = validate_nan_policy(user_input, default_policy, lang)
+            % validate_nan_policy - Validates NaN policy ('strict' or 'omitnan') for HERA.prepare_data.
+
+            isValid = false;
+            error_msg = '';
+            value = '';
+
+            clean_str = lower(strtrim(char(user_input)));
+            if isempty(clean_str)
+                value = lower(strtrim(char(default_policy)));
+                isValid = true;
+                return;
+            end
+
+            if any(strcmp(clean_str, {'strict', 's'}))
+                value = 'strict';
+                isValid = true;
+            elseif any(strcmp(clean_str, {'omitnan', 'o', 'partial'}))
+                value = 'omitnan';
+                isValid = true;
+            else
+                error_msg = lang.prepare_data.error_invalid_nan_policy;
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_polarity(user_input, lang)
+            % validate_polarity - Validates metric polarity (+1 = higher is better, -1 = lower is better).
+
+            isValid = false;
+            error_msg = '';
+            value = 1;
+
+            clean_str = lower(strtrim(char(user_input)));
+            if isempty(clean_str) || any(strcmp(clean_str, {'h', 'higher', 'high', 'max', '+', '+1', '1', 'up'}))
+                value = 1;
+                isValid = true;
+            elseif any(strcmp(clean_str, {'l', 'lower', 'low', 'min', '-', '-1', 'down', 'invert'}))
+                value = -1;
+                isValid = true;
+            else
+                error_msg = lang.prepare_data.error_invalid_polarity;
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_metric_selection_multi(user_input, max_idx, lang)
+            % validate_metric_selection_multi - Validates selection of >= 2 unique metrics (or 'all').
+
+            isValid = false;
+            error_msg = '';
+            value = [];
+
+            clean_str = lower(strtrim(char(user_input)));
+            if isempty(clean_str) || strcmp(clean_str, lower(lang.general.all)) || strcmp(clean_str, 'all')
+                if max_idx >= 2
+                    value = 1:max_idx;
+                    isValid = true;
+                else
+                    error_msg = sprintf(lang.prepare_data.error_invalid_metric_selection, max_idx);
+                end
+                return;
+            end
+
+            tokens = regexp(clean_str, '[\s,;]+', 'split');
+            tokens = tokens(~cellfun(@isempty, tokens));
+            indices = str2double(tokens);
+
+            if numel(indices) >= 2 && all(isfinite(indices)) && all(indices == floor(indices)) ...
+                    && all(indices >= 1) && all(indices <= max_idx) ...
+                    && numel(unique(indices)) == numel(indices)
+                value = indices;
+                isValid = true;
+            else
+                error_msg = sprintf(lang.prepare_data.error_invalid_metric_selection, max_idx);
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_composite_name(user_input, default_name, lang)
+            % validate_composite_name - Validates a safe output composite metric filename stem.
+
+            isValid = false;
+            error_msg = '';
+            value = '';
+
+            clean_str = strtrim(char(user_input));
+            if isempty(clean_str)
+                clean_str = strtrim(char(default_name));
+            end
+
+            if isempty(clean_str) || contains(clean_str, '/') || contains(clean_str, '\') || contains(clean_str, '..')
+                error_msg = lang.prepare_data.error_invalid_composite_name;
+            else
+                value = clean_str;
+                isValid = true;
+            end
+        end
         
     end
 end
