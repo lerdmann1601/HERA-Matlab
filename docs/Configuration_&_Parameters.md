@@ -160,3 +160,32 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 | | `bootstrap_ranks` | struct | (See Below) | Config for Rank Stability convergence. |
 
 👉 [Bootstrap Configuration (Auto-Convergence)](https://lerdmann1601.github.io/HERA-Matlab/Bootstrap_Configuration)
+
+---
+
+## Multi-Metric Data Preparation Configuration (`HERA.prepare_data`)
+
+When aggregating $M \ge 2$ metrics (including $M > 3$) prior to Stage 1 (`'M1'`) via `HERA.prepare_data` or `HERA.start_ranking('prepare', 'prepare_config.json')`, all thresholds and I/O defaults are centrally defined in `HERA.default().prepare` and customizable via JSON (top-level keys or wrapped under `"prepareConfig"` / `"prepare"`), MATLAB structs, or the interactive Manual CLI:
+
+| Parameter | Type | Default | Valid Range / Values | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `folderPath` | string | `""` | Existing path | Folder containing input `.csv`/`.xlsx` metric files (File Mode). |
+| `fileType` | string | `".csv"` | `".csv"`, `".xlsx"` | Input table extension (File Mode). |
+| `metric_names` | array | `[]` | $M \ge 2$ stems | Metric filenames (without extension) to aggregate. |
+| `custom_data` | cell / list | - | $M \ge 2$ matrices | **(In-Memory Mode)** Cell array / Python list of `[n x N]` matrices bypassing file loading. |
+| `dataset_names` | array | `[]` | Length $N$ | **(In-Memory Mode)** Optional candidate headers (auto-generates `D1..DN`). |
+| `subject_ids` | array | `[]` | Length $n$ | **(In-Memory Mode)** Optional subject IDs for column 1 (auto-generates `S1..Sn`). |
+| `directions` | array / `[]` | `[]` | `+1`/`-1` or `"higher"`/`"lower"` | Per-metric polarity (`[]` = all higher-is-better; `-1`/`"lower"` inverts metric before ECDF). |
+| `composite_name` | string | `"Composite_Metric"` | Safe filename stem | Output metric name / filename stem (path separators rejected). |
+| `output_dir` | string | `""` | Writable path | Destination folder for HERA-ready table and reports (required for `start_ranking('prepare', json)` batch mode). |
+| `output_file_type` | string | `""` | `""`, `".csv"`, `".xlsx"` | Output format (`""` inherits `fileType`, or `".csv"` in-memory). |
+| `nan_policy` | string | `"strict"` | `"strict"`, `"omitnan"` | `"strict"` ranks all metrics on the common-complete cell support; `"omitnan"` allows partial aggregation. |
+| `min_valid_metrics` | int / `[]` | `[]` | `[]` (auto) or `1..M` | Minimum finite metrics per cell under `"omitnan"` (`[]` = `max(2, ceil(M/2))`). |
+| `collinearity_threshold` | double | `0.85` | `(0, 1]` | Pairwise Spearman $|\rho|$ threshold triggering a redundancy warning. |
+| `min_data_completeness` | double | `0.80` | `[0, 1]` | Minimum valid pairwise subject fraction before emitting a low-completeness warning. |
+| `min_pairwise_subjects` | int | `2` | Integer $\ge 1$ | Minimum valid paired subjects per candidate pair before emitting a low-sample warning (`0` always aborts). |
+| `constant_tol` | double | `1e-12` | $\ge 0$ | Spread tolerance (`max - min <= constant_tol`) mapping near-constant metrics to neutral $u = 0.5$. |
+| `save_reports` | bool | `true` | `true` / `false` | Export `<composite_name>_preparation_report.json` and `.txt` alongside the composite table. |
+| `quiet` | bool | `false` | `true` / `false` | Suppress non-fatal console output and advisory warnings. |
+
+👉 [Input Data Specification & Preparation JSON Example](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank)

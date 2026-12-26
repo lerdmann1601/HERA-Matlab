@@ -794,7 +794,12 @@
         "error_invalid_metric_selection": "Invalid selection. Enter 'all' or at least 2 unique indices between 1 and %d.",
         "error_invalid_composite_name": "Invalid composite name. Must be non-empty and must not contain path separators ('/', '\\', '..').",
         "error_min_files": "At least 2 metric files (%s) are required in the selected folder for multi-metric preparation.",
-        "error_invalid_config_file": "Invalid preparation JSON configuration file: %s"
+        "error_invalid_config_file": "Invalid preparation JSON configuration file: %s",
+        "error_incomplete_config": "Incomplete preparation JSON: 'folderPath', 'metric_names' (>= 2), and 'output_dir' are required.",
+        "error_missing_output_dir_batch": "Batch data preparation via start_ranking('prepare', json) requires a non-empty 'output_dir' in the JSON config.",
+        "warn_min_valid_exceeds_m": "Configured min_valid_metrics (%d) exceeds selected metric count (%d). Please re-enter a value in [1, %d] or press Enter for auto.",
+        "enabled": "Enabled",
+        "disabled": "Disabled"
     },
     "update_check": {
         "notice": "NOTICE: A newer version of HERA is available!",

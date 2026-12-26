@@ -149,27 +149,41 @@ maintain methodological robustness, interpretability, and visual legibility:
 
 > [!IMPORTANT]
 > **Recommendation:**
-> If you want to consider more than 3 metrics ($M > 3$) with HERA, use the
-> standalone weight-free preparation utility **`HERA.prepare_data`**
-> (`HERA.stats.aggregate_metrics`) prior to running Stage 1 (`ranking_mode = 'M1'`).
-> It converts all $M$ polarity-aligned metrics via global pooled ECDF mid-ranks,
-> an unweighted geometric mean (soft-veto protection), and exponential ratio
-> calibration ($C_{ij} = \exp(g_{ij} - 0.5)$), while automatically outputting the
-> pairwise Spearman correlation matrix and redundancy warnings so strongly
-> collinear metrics can be identified and removed without introducing subjective
-> weights. Note that the downstream Stage 1 bootstrap operates conditionally on
-> the global sample ECDF estimated across all $n \cdot N$ observations per metric
-> (practically negligible for $n \cdot N \ge 60$, and transparently logged in the
-> preparation report). Alternatively, in `M1_POOLED` mode ($M \le 3$), inspect
-> inter-metric correlations first and drop redundant criteria before pooling.
+> If you want to consider more than 3 metrics ($M > 3$) with HERA, there are
+> two complementary preprocessing options before running HERA:
+>
+> 1. **Weight-Free Composite Preparation (`HERA.prepare_data` $\rightarrow$ Stage 1 `'M1'`)**:
+>    The standalone utility `HERA.prepare_data` (`HERA.stats.aggregate_metrics`)
+>    aggregates an arbitrary number of polarity-aligned metrics via global pooled
+>    ECDF mid-ranks, an unweighted geometric mean (soft-veto protection), and
+>    exponential ratio calibration ($C_{ij} = \exp(g_{ij} - 0.5)$), while
+>    automatically reporting the pairwise Spearman correlation matrix and
+>    redundancy warnings so strongly collinear criteria can be removed without
+>    introducing subjective weights. Keep its methodological boundaries in mind:
+>    (i) it performs *subject-level* compensation with soft-veto (so adding pure
+>    noise metrics dilutes signal-to-noise, unlike `M1_POOLED`), (ii) it is
+>    strictly weight-free, and (iii) the downstream Stage 1 bootstrap operates
+>    conditionally on the global sample ECDF across all $n \cdot N$ observations
+>    per metric (practically negligible for $n \cdot N \ge 60$, and logged in the
+>    preparation report).
+> 2. **Collinearity Screening / Latent Factor Reduction ($M \le 3$)**:
+>    Inspect inter-metric correlations first (e.g., via a Spearman correlation
+>    matrix) and either drop redundant criteria or aggregate strongly correlated
+>    metrics into a common latent factor (e.g., via Principal Component Analysis
+>    (PCA)) before running HERA with up to 3 metrics (`M1_M2_M3`, `M1_M3B_M3B`,
+>    or `M1_POOLED`).
 
 ---
 
 > [!WARNING]
-> If your study design requires the **simultaneous integration** of a large number
-> of metrics ($M \gg 3$) HERA is not feasible and modern compensatory or outranking MCDA
-> methods are methodologically more appropriate. In this case, approaches like
-> **TOPSIS** or **PROMETHEE** might be a better choice. Also, for highly complex
-> decision-making scenarios where underlying data generating processes must be
-> explicitly modeled, advanced **Bayesian hierarchical frameworks** might be a
+> **Fundamental Scope Boundaries & Alternative Methods:**
+> Even with `HERA.prepare_data`, HERA remains intentionally **weight-free** and
+> focused on paired, non-parametric effect-size benchmarking. If your study
+> design requires the **simultaneous integration** of a large number of metrics
+> ($M \gg 3$) with **explicit domain weights**, stakeholder preference functions,
+> or full compensatory trade-off modeling, modern MCDA methods such as
+> **TOPSIS**, **PROMETHEE**, or **AHP / MAUT** are methodologically more
+> appropriate. Likewise, for complex experimental designs where hierarchical
+> random effects, latent variables, or underlying data-generating processes must
+> be modeled explicitly, advanced **Bayesian hierarchical frameworks** remain a
 > better choice than HERA.

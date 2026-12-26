@@ -355,7 +355,10 @@ else
         last_error = [];
         try
             if endsWith(args.prepare, ".json", "IgnoreCase", true)
-                HERA.prepare_data(char(args.prepare));
+                [~, ~, prep_files] = HERA.prepare_data(char(args.prepare));
+                if ~isstruct(prep_files) || ~isfield(prep_files, 'data_file') || isempty(prep_files.data_file)
+                    error('HERA:StartRanking:MissingOutputDir', '%s', lang.prepare_data.error_missing_output_dir_batch);
+                end
             else
                 HERA.prepare_data();
             end

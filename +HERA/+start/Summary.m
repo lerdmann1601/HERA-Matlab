@@ -69,8 +69,9 @@ function Summary(userInput, configLoadedFromFile, lang)
         fprintf(' -> %s:\n', sprintf(lang.summary.metric_hierarchy, logic_mode_str)); 
         fprintf('       %s\n', strjoin(userInput.metric_names, metric_sep));
         pause(0.5);
-        % Display sensitivity analysis details if it's enabled.
-        if userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1
+        % Display sensitivity analysis details if it's enabled (skipped for permutation-invariant M1_POOLED).
+        is_pooled_mode = isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED');
+        if ~is_pooled_mode && userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1
             fprintf([' -> ' lang.summary.sensitivity_analysis '\n'], size(userInput.selected_permutations, 1));
             primary_hierarchy_indices = userInput.selected_permutations(1, :);
             % Loop through all selected permutations and display them.
@@ -129,8 +130,9 @@ function Summary(userInput, configLoadedFromFile, lang)
         fprintf(' -> %s:\n', sprintf(lang.summary.metric_hierarchy, logic_mode_str)); 
         fprintf('       %s\n', strjoin(userInput.metric_names, metric_sep));
         pause(0.5);
-        % Display sensitivity analysis details if enabled.
-        if userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1
+        % Display sensitivity analysis details if enabled (skipped for permutation-invariant M1_POOLED).
+        is_pooled_mode = isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED');
+        if ~is_pooled_mode && userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1
             fprintf([' -> ' lang.summary.sensitivity_analysis '\n'], size(userInput.selected_permutations, 1));
             % Re-read metric names from the folder to verify files and display permutations consistently.
             try

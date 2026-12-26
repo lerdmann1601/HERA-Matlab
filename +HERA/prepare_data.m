@@ -98,7 +98,10 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     % Merge with centralized Single Source of Truth defaults and sanitize types.
     cfg = Utils.fill_defaults(cfg, prep_defaults);
     cfg = Utils.clean_struct(cfg);
-    quiet = logical(cfg.quiet);
+    quiet = parse_logical_flag(cfg.quiet, 'quiet');
+    save_reports = parse_logical_flag(cfg.save_reports, 'save_reports');
+    cfg.quiet = quiet;
+    cfg.save_reports = save_reports;
 
     if ~isempty(loaded_config_path) && ~quiet
         fprintf([lang.prepare_data.loading_config '\n'], loaded_config_path);
@@ -247,7 +250,7 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
             fprintf([lang.prepare_data.saved_data '\n'], data_file);
         end
 
-        if logical(cfg.save_reports)
+        if save_reports
             report_json = fullfile(out_dir, [composite_name, '_preparation_report.json']);
             report_txt  = fullfile(out_dir, [composite_name, '_preparation_report.txt']);
 
@@ -271,6 +274,29 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
             fprintf([lang.prepare_data.next_step_hint '\n'], data_file);
         end
     end
+end
+
+%% Local Helper: Strict Boolean Flag Parser (Guards Against MATLAB logical('false') == true)
+function flag = parse_logical_flag(val, field_name)
+% PARSE_LOGICAL_FLAG - Converts scalar logical, 0/1 numeric, or 'true'/'false' text safely.
+    if islogical(val) && isscalar(val)
+        flag = val;
+        return;
+    elseif isnumeric(val) && isscalar(val) && isfinite(val) && ismember(val, [0, 1])
+        flag = (val ~= 0);
+        return;
+    elseif ischar(val) || (isstring(val) && isscalar(val))
+        s = lower(strtrim(char(val)));
+        if any(strcmp(s, {'true', '1', 'yes'}))
+            flag = true;
+            return;
+        elseif any(strcmp(s, {'false', '0', 'no'}))
+            flag = false;
+            return;
+        end
+    end
+    error('HERA:PrepareData:InvalidBooleanFlag', ...
+        'Parameter "%s" must be a boolean scalar (true/false or 1/0).', field_name);
 end
 
 %% Local Helper: Unwrap Optional Top-Level JSON/Struct Containers

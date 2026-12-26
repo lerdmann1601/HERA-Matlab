@@ -48,8 +48,8 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
         fprintf([' - ' lang.prepare_data.default_completeness '\n'], ...
             prep_defaults.min_data_completeness * 100, prep_defaults.min_pairwise_subjects);
         fprintf([' - ' lang.prepare_data.default_constant_tol '\n'], prep_defaults.constant_tol);
-        rep_str = lang.general.no;
-        if prep_defaults.save_reports, rep_str = lang.general.yes; end
+        rep_str = lang.prepare_data.disabled;
+        if prep_defaults.save_reports, rep_str = lang.prepare_data.enabled; end
         fprintf([' - ' lang.prepare_data.default_reports '\n'], rep_str);
 
         % Select mode: Standard / Manual / Load Config
@@ -85,23 +85,9 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                         [ok, msg, val] = ConfigValidator.validate_nan_policy(raw_np, prep_defaults.nan_policy, lang);
                         if ok, prepConfig.nan_policy = val; break; else, fprintf('%s\n', msg); end
                     end
-                    % 2. Optional MinValidMetrics if 'omitnan'
+                    % 2. Optional MinValidMetrics if 'omitnan' (re-validated against M after metric selection)
                     if strcmp(prepConfig.nan_policy, 'omitnan')
-                        while true
-                            raw_mvm = strtrim(input(lang.prepare_data.prompt_min_valid_metrics, 's'));
-                            UserInterface.check_exit_command(raw_mvm, lang);
-                            if isempty(raw_mvm)
-                                prepConfig.min_valid_metrics = [];
-                                break;
-                            end
-                            num_mvm = str2double(raw_mvm);
-                            if isfinite(num_mvm) && num_mvm >= 1 && num_mvm == floor(num_mvm)
-                                prepConfig.min_valid_metrics = num_mvm;
-                                break;
-                            else
-                                fprintf('%s\n', lang.errors.invalid_input);
-                            end
-                        end
+                        prepConfig.min_valid_metrics = prompt_min_valid_metrics(Inf, lang);
                     else
                         prepConfig.min_valid_metrics = [];
                     end
@@ -171,7 +157,9 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                     [file, path] = uigetfile('*.json', lang.prepare_data.prompt_load_config_title);
                     if ischar(file)
                         try
-                            json_text = fileread(fullfile(path, file));
+                            full_cfg_path = fullfile(path, file);
+                            fprintf(['\n' lang.prompts.loading_config '\n'], full_cfg_path);
+                            json_text = fileread(full_cfg_path);
                             raw_cfg = jsondecode(json_text);
                             if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig)
                                 loaded = raw_cfg.prepareConfig;
@@ -182,37 +170,48 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                             else
                                 loaded = raw_cfg;
                             end
-                            prepConfig = Utils.fill_defaults(loaded, prep_defaults);
-                            prepConfig = Utils.clean_struct(prepConfig);
+                            candidate_cfg = Utils.fill_defaults(loaded, prep_defaults);
+                            candidate_cfg = Utils.clean_struct(candidate_cfg);
+
+                            % Verify required file-mode fields are complete before skipping interactive selection
+                            if isempty(candidate_cfg.folderPath) || isempty(candidate_cfg.metric_names) || ...
+                                    numel(candidate_cfg.metric_names) < 2 || isempty(candidate_cfg.output_dir)
+                                fprintf('%s\n', lang.prepare_data.error_incomplete_config);
+                                continue;
+                            end
+                            prepConfig = candidate_cfg;
                             configLoaded = true;
-                            fprintf([lang.start_ranking.load_success '\n'], fullfile(path, file));
+                            fprintf('%s\n', lang.prompts.load_success);
                             break;
                         catch ME
                             fprintf([lang.errors.load_error '\n'], ME.message);
                         end
                     else
-                        fprintf('%s\n', lang.start_ranking.load_cancelled);
+                        fprintf('%s\n', lang.errors.selection_cancelled);
                     end
             end
         end
 
         % Data & Polarity selection if not loaded from file
         if ~configLoaded
-            fprintf('\n--- %s ---\n', lang.start_ranking.data_selection_header);
-            % File type
+            fprintf('\n%s\n', lang.prompts.select_data);
+            % File type (uses the exact same [c]/[e] format as DataSelection & ConfigValidator.validate_file_type)
             while true
-                prompt_ft = sprintf('%s (1: .csv, 2: .xlsx) [1]: ', lang.prompts.file_type);
+                prompt_ft = sprintf(lang.prompts.file_type_formatted, ...
+                    lang.prompts.file_type, lang.general.csv_char, lang.general.excel_char, ...
+                    lang.general.csv_char, lang.general.excel_char, lang.general.csv_char);
                 raw_ft = input(prompt_ft, 's');
                 UserInterface.check_exit_command(raw_ft, lang);
                 [ok, msg, val] = ConfigValidator.validate_file_type(raw_ft, lang);
                 if ok, prepConfig.fileType = val; break; else, fprintf('%s\n', msg); end
             end
 
-            % Folder selection with >= 2 metric files
+            % Folder selection with >= 2 metric files (via uigetdir, matching DataSelection.m)
             while true
-                folderPath = UserInterface.get_folder_path(lang.prompts.select_data_folder, lang);
-                if isempty(folderPath)
-                    fprintf('%s\n', lang.prepare_data.aborted);
+                folder_prompt = sprintf(lang.prompts.select_folder, prepConfig.fileType);
+                folderPath = uigetdir(pwd, folder_prompt);
+                if isequal(folderPath, 0)
+                    fprintf('%s\n', lang.errors.selection_cancelled);
                     return;
                 end
                 files = dir(fullfile(folderPath, ['*', prepConfig.fileType]));
@@ -226,7 +225,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
             end
 
             % Display available metrics & select >= 2
-            fprintf('\n%s\n', lang.prompts.available_metrics);
+            fprintf('\n%s\n', lang.prompts.found_metrics);
             for idx = 1:numel(available_metrics)
                 fprintf('  [%d] %s\n', idx, available_metrics{idx});
             end
@@ -242,8 +241,16 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                 end
             end
 
-            % Per-metric polarity confirmation (higher vs lower is better)
+            % Guard manual min_valid_metrics against actual selected metric count M
             num_m = numel(prepConfig.metric_names);
+            if strcmp(prepConfig.nan_policy, 'omitnan') && ~isempty(prepConfig.min_valid_metrics) ...
+                    && prepConfig.min_valid_metrics > num_m
+                fprintf([lang.prepare_data.warn_min_valid_exceeds_m '\n'], ...
+                    prepConfig.min_valid_metrics, num_m, num_m);
+                prepConfig.min_valid_metrics = prompt_min_valid_metrics(num_m, lang);
+            end
+
+            % Per-metric polarity confirmation (higher vs lower is better)
             directions = ones(1, num_m);
             for m = 1:num_m
                 while true
@@ -265,13 +272,29 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                 if ok, prepConfig.composite_name = cname; break; else, fprintf('%s\n', msg); end
             end
 
-            % Output folder
-            output_dir = UserInterface.get_folder_path(lang.prompts.select_output_folder, lang);
-            if isempty(output_dir)
-                fprintf('%s\n', lang.prepare_data.aborted);
-                return;
+            % Output folder with write-permission verification (matching Statistics.m)
+            fprintf('%s\n', lang.prompts.select_output_folder);
+            while true
+                output_dir = uigetdir(pwd, lang.prompts.output_folder_title);
+                if isequal(output_dir, 0)
+                    fprintf('%s\n', lang.errors.selection_cancelled);
+                    return;
+                end
+                test_filename = fullfile(output_dir, 'permission_test.tmp');
+                try
+                    fid = fopen(test_filename, 'w');
+                    if fid == -1
+                        error('HERA:PrepareWizard:NoWritePermission', '%s', lang.errors.no_write_permission);
+                    end
+                    fclose(fid);
+                    delete(test_filename);
+                    fprintf([lang.prompts.output_folder_success '\n'], output_dir);
+                    prepConfig.output_dir = output_dir;
+                    break;
+                catch
+                    fprintf(['\n' lang.errors.write_permission_denied '\n'], output_dir);
+                end
             end
-            prepConfig.output_dir = output_dir;
 
             % Optional save preparation config as JSON
             save_cfg = UserInterface.get_yes_no_input(lang.prepare_data.prompt_save_config, false, lang);
@@ -292,20 +315,35 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
             end
         end
 
-        % Display configuration summary
+        % Display configuration summary (handles numeric, string, and JSON cell directions cleanly)
         fprintf('\n--- %s ---\n', lang.prepare_data.summary_header);
         fprintf('  Input Folder:           %s (%s)\n', char(prepConfig.folderPath), char(prepConfig.fileType));
-        fprintf('  Selected Metrics (%d):   %s\n', numel(prepConfig.metric_names), strjoin(cellstr(prepConfig.metric_names), ', '));
+        fprintf('  Selected Metrics (%d):   %s\n', numel(prepConfig.metric_names), strjoin(cellstr(string(prepConfig.metric_names(:)')), ', '));
         if ~isempty(prepConfig.directions)
-            dir_labels = arrayfun(@(d) tern_polarity(d), prepConfig.directions, 'UniformOutput', false);
+            dir_labels = format_polarity_list(prepConfig.directions);
             fprintf('  Polarities:             %s\n', strjoin(dir_labels, ', '));
         end
         fprintf('  Composite Name:         %s\n', char(prepConfig.composite_name));
+        out_fmt_str = char(prepConfig.output_file_type);
+        if isempty(out_fmt_str), out_fmt_str = sprintf('inherit (%s)', char(prepConfig.fileType)); end
+        fprintf('  Output Format:          %s\n', out_fmt_str);
         fprintf('  Output Folder:          %s\n', char(prepConfig.output_dir));
-        fprintf('  NaN Policy:             %s\n', char(prepConfig.nan_policy));
+        if strcmp(prepConfig.nan_policy, 'omitnan')
+            if isempty(prepConfig.min_valid_metrics)
+                mvm_str = lang.general.auto;
+            else
+                mvm_str = sprintf('%d', prepConfig.min_valid_metrics);
+            end
+            fprintf('  NaN Policy:             %s (min_valid_metrics: %s)\n', char(prepConfig.nan_policy), mvm_str);
+        else
+            fprintf('  NaN Policy:             %s\n', char(prepConfig.nan_policy));
+        end
         fprintf('  Collinearity Threshold: |rho| >= %.2f\n', prepConfig.collinearity_threshold);
         fprintf('  Min Completeness / n:   %.0f%% / %d\n', prepConfig.min_data_completeness * 100, prepConfig.min_pairwise_subjects);
         fprintf('  Constant Tolerance:     %.1e\n', prepConfig.constant_tol);
+        rep_sum_str = lang.prepare_data.disabled;
+        if prepConfig.save_reports, rep_sum_str = lang.prepare_data.enabled; end
+        fprintf('  Diagnostic Reports:     %s\n', rep_sum_str);
 
         % Final action: Start / New / Abort
         start_text = sprintf('[%s]%s', lang.general.start_char, lang.prompts.action_start(2:end));
@@ -334,11 +372,43 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
     end
 end
 
+function val = prompt_min_valid_metrics(max_m, lang)
+% PROMPT_MIN_VALID_METRICS - Prompts for an optional integer min_valid_metrics in [1, max_m] (empty = auto).
+    while true
+        raw_mvm = strtrim(input(lang.prepare_data.prompt_min_valid_metrics, 's'));
+        HERA.start.UserInterface.check_exit_command(raw_mvm, lang);
+        if isempty(raw_mvm)
+            val = [];
+            return;
+        end
+        num_mvm = str2double(raw_mvm);
+        if isfinite(num_mvm) && num_mvm >= 1 && num_mvm == floor(num_mvm) && num_mvm <= max_m
+            val = num_mvm;
+            return;
+        end
+        fprintf('%s\n', lang.errors.invalid_input);
+    end
+end
+
+function labels = format_polarity_list(raw_dirs)
+% FORMAT_POLARITY_LIST - Formats numeric, string, or JSON cell polarity arrays cleanly for display.
+    n_d = numel(raw_dirs);
+    labels = cell(1, n_d);
+    for k = 1:n_d
+        if iscell(raw_dirs)
+            item = raw_dirs{k};
+        else
+            item = raw_dirs(k);
+        end
+        labels{k} = tern_polarity(item);
+    end
+end
+
 function lbl = tern_polarity(d)
 % TERN_POLARITY - Formats a polarity indicator (+1/-1 or string) as a concise summary label.
-    if isnumeric(d) && d < 0
+    if isnumeric(d) && isscalar(d) && d < 0
         lbl = 'lower(-1)';
-    elseif (ischar(d) || isstring(d)) && startsWith(lower(strtrim(char(d))), {'l', '-'})
+    elseif (ischar(d) || (isstring(d) && isscalar(d))) && startsWith(lower(strtrim(char(d))), {'l', '-'})
         lbl = 'lower(-1)';
     else
         lbl = 'higher(+1)';

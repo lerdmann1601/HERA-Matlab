@@ -392,6 +392,56 @@ classdef DataPreparation
             miss_cfg = struct('folderPath', badDir, 'fileType', '.csv', 'metric_names', {{'M1', 'Missing'}}, 'quiet', true);
             testCase.verifyError(@() HERA.prepare_data(miss_cfg), 'HERA:PrepareData:FileNotFound');
 
+            % 5. Config-handoff edge cases: string polarity array from JSON, strict boolean parsing,
+            %    batch missing output_dir guard, and static lang-key integrity on PrepareWizard.m
+            cfg_str_dir = cfg_obj;
+            cfg_str_dir.directions = {'higher', 'higher', 'higher', 'lower', 'lower'};
+            cfg_str_dir.quiet = 'true';
+            cfg_str_dir.save_reports = 'false';
+            cfg_str_dir.output_dir = fullfile(tmpDir, 'str_dir_out');
+            str_dir_json = fullfile(tmpDir, 'prep_str_dir.json');
+            writelines(string(jsonencode(cfg_str_dir, 'PrettyPrint', true)), str_dir_json);
+            [C_str_dir, ~, files_str_dir] = HERA.prepare_data(str_dir_json);
+            testCase.verifyEqual(C_str_dir, C_csv, 'AbsTol', 1e-12, ...
+                'JSON string polarities and string boolean flags must match numeric config exactly');
+            testCase.verifyTrue(isfile(files_str_dir.data_file));
+            testCase.verifyEmpty(files_str_dir.report_json, ...
+                'save_reports = "false" must NOT evaluate true via MATLAB logical("false")');
+
+            bad_bool_cfg = cfg_mem;
+            bad_bool_cfg.quiet = 'not_a_bool';
+            testCase.verifyError(@() HERA.prepare_data(bad_bool_cfg), 'HERA:PrepareData:InvalidBooleanFlag');
+
+            no_out_cfg = cfg_obj;
+            no_out_cfg.output_dir = '';
+            no_out_json = fullfile(tmpDir, 'prep_no_out.json');
+            writelines(string(jsonencode(no_out_cfg, 'PrettyPrint', true)), no_out_json);
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet( ...
+                @() HERA.start_ranking('prepare', no_out_json, 'exitOnComplete', false)), ...
+                'HERA:StartRanking:MissingOutputDir');
+
+            % Verify every lang.* key referenced in PrepareWizard.m and prepare_data.m exists in en.json
+            % (Skipped when isdeployed, since compiled CTF archives do not expose plaintext .m files.)
+            if ~isdeployed
+                hera_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+                wizard_files = { ...
+                    fullfile(hera_root, '+start', 'PrepareWizard.m'), ...
+                    fullfile(hera_root, 'prepare_data.m')};
+                for wf = 1:numel(wizard_files)
+                    src = fileread(wizard_files{wf});
+                    refs = unique(regexp(src, 'lang(?:\.[A-Za-z0-9_]+)+', 'match'));
+                    for r = 1:numel(refs)
+                        parts = strsplit(refs{r}, '.');
+                        cur = lang;
+                        for p_idx = 2:numel(parts)
+                            testCase.verifyTrue(isstruct(cur) && isfield(cur, parts{p_idx}), ...
+                                sprintf('Missing en.json key "%s" referenced in %s', refs{r}, wizard_files{wf}));
+                            cur = cur.(parts{p_idx});
+                        end
+                    end
+                end
+            end
+
             clear cleanTmp;
         end
 
