@@ -60,7 +60,7 @@ For more information please refer to the Project
   non-hierarchical equal-weight pooled net-wins (`M1_POOLED`, effect-size-gated Copeland).
 * **Weight-Free Multi-Metric Data Preparation (`M >= 2`)**: Standalone
   `HERA.prepare_data` utility (MATLAB, Standalone Runtime, and Python) that
-  aggregates arbitrary metric counts ($M > 3$) via global ECDF mid-ranks,
+  aggregates arbitrary metric counts (`M > 3`) via global ECDF mid-ranks,
   unweighted geometric mean (soft-veto), and exponential ratio calibration into a
   Stage 1 (`'M1'`) composite with automatic Spearman collinearity diagnostics and
   fully JSON-configurable thresholds.
@@ -76,7 +76,7 @@ For more information please refer to the Project
   (e.g., Win-Loss matrices, Sankey diagrams) and machine-readable JSON/CSV
   exports including the complete analysis and statistics.
 * **Reproducibility**: Features automated convergence control to determine
-  optimal bootstrap iterations ($B$) without guesswork, alongside
+  optimal bootstrap iterations (*B*) without guesswork, alongside
   fixed-seed execution and configuration-based workflows.
 
 ---
