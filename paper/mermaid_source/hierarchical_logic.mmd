@@ -1,15 +1,16 @@
-graph TD
-    %% Styling
-    classDef default fill:#ffffff,stroke:#333,stroke-width:2px,color:#000;
-    classDef highlight fill:#e6f3ff,stroke:#0066cc,stroke-width:3px,color:#000;
-    classDef start fill:#f9f9f9,stroke:#666,stroke-width:2px,color:#000;
+%%{init: {'theme': 'default', 'themeVariables': {'fontFamily': '"Trebuchet MS", Verdana, Arial, sans-serif', 'fontSize': '15px'}, 'flowchart': {'nodeSpacing': 24, 'rankSpacing': 42, 'padding': 14}}}%%
+flowchart TD
+    %% Styling (unified HERA diagram palette matching features.mmd)
+    classDef default fill:#ffffff,stroke:#333333,stroke-width:2px,color:#000000;
+    classDef highlight fill:#e6f3ff,stroke:#0066cc,stroke-width:3px,color:#000000,font-weight:bold;
+    classDef start fill:#f9f9f9,stroke:#666666,stroke-width:2px,color:#000000,font-weight:bold;
 
-    A[Input Data]:::start --> B[Stage 1: Initial Ranking]
-    B --> C[Stage 2: Compensatory Correction]
-    C --> D{Rank Stable?}
-    D -- No --> C
-    D -- Yes --> E["Stage 3a: M3 Tie-Break<br/>(One-time)"]
-    E --> F["Stage 3b: M3 Correction<br/>(Iterative)"]
-    F --> G{Rank Stable?}
-    G -- No --> F
-    G -- Yes --> H[Final Ranking]:::highlight
+    A["Input Data"]:::start --> B["<b>Stage 1: Initial Ranking</b><br/>(Metric 1)"]
+    B --> C["<b>Stage 2: Compensatory Correction</b><br/>(Metric 2)"]
+    C --> D{"Rank Stable?"}
+    D -- "No" --> C
+    D -- "Yes" --> E["<b>Stage 3a: Local Adjustment</b><br/>(Metric 3, One-time)"]
+    E --> F["<b>Stage 3b: Cluster Resolution</b><br/>(Metric 3, Iterative)"]
+    F --> G{"Rank Stable?"}
+    G -- "No" --> F
+    G -- "Yes" --> H["Final Ranking"]:::highlight
