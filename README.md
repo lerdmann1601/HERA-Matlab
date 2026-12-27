@@ -34,9 +34,12 @@
 **HERA (Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm)**
 is a MATLAB-based framework for scientific benchmarking with paired data,
 designed to automate the objective comparison of algorithms, experimental
-conditions, or other methods with repeated measurements across up to three quality metrics.
+conditions, or other methods with repeated measurements across one or multiple
+quality metrics (up to three metrics natively in hierarchical, lexicographic, or
+pooled modes, and arbitrary metric counts via weight-free data preparation).
 Unlike traditional ranking methods that rely solely on mean values or
-p-values, HERA employs a **hierarchical-compensatory logic** that integrates:
+p-values, HERA employs **hierarchical-compensatory, lexicographic, and pooled
+ranking logic** that integrates:
 
 * **Significance Testing**: Wilcoxon signed-rank tests for paired data.
 * **Effect Sizes**: Cliff's Delta and Relative Mean Difference for practical relevance.
