@@ -79,12 +79,11 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
             error('HERA:PrepareData:InvalidConfigFile', '%s (%s)', ...
                 sprintf(lang.prepare_data.error_invalid_config_file, config_path), ME.message);
         end
-        cfg = unwrap_prepare_struct(raw_cfg);
+        cfg = unwrap_prepare_struct(raw_cfg, lang);
     elseif isstruct(inputConfig) && isscalar(inputConfig)
-        cfg = unwrap_prepare_struct(inputConfig);
+        cfg = unwrap_prepare_struct(inputConfig, lang);
     else
-        error('HERA:PrepareData:InvalidInput', ...
-            'Input must be omitted (interactive), a JSON config file path, or a scalar configuration struct.');
+        error('HERA:PrepareData:InvalidInput', '%s', lang.prepare_data.err_invalid_input);
     end
 
     % Preserve custom_data before recursive struct cleaning so cell-of-matrices stays intact.
@@ -98,8 +97,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     % Merge with centralized Single Source of Truth defaults and sanitize types.
     cfg = Utils.fill_defaults(cfg, prep_defaults);
     cfg = Utils.clean_struct(cfg);
-    quiet = parse_logical_flag(cfg.quiet, 'quiet');
-    save_reports = parse_logical_flag(cfg.save_reports, 'save_reports');
+    quiet = parse_logical_flag(cfg.quiet, 'quiet', lang);
+    save_reports = parse_logical_flag(cfg.save_reports, 'save_reports', lang);
     cfg.quiet = quiet;
     cfg.save_reports = save_reports;
 
@@ -120,8 +119,7 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         source_mode = 'in_memory';
         all_data = custom_data_raw;
         if ~iscell(all_data) || numel(all_data) < 2
-            error('HERA:PrepareData:MinMetrics', ...
-                'custom_data must be a cell array containing at least 2 numeric matrices (M >= 2).');
+            error('HERA:PrepareData:MinMetrics', '%s', lang.prepare_data.err_custom_data_min_metrics);
         end
         num_metrics = numel(all_data);
         [num_subjects, num_datasets] = size(all_data{1});
@@ -132,8 +130,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         else
             metric_names = cellstr(string(cfg.metric_names(:)'));
             if numel(metric_names) ~= num_metrics
-                error('HERA:PrepareData:MetricNamesMismatch', ...
-                    'metric_names length (%d) must match custom_data length (%d).', numel(metric_names), num_metrics);
+                error('HERA:PrepareData:MetricNamesMismatch', lang.prepare_data.err_metric_names_mismatch, ...
+                    numel(metric_names), num_metrics);
             end
         end
 
@@ -141,8 +139,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         if isfield(cfg, 'dataset_names') && ~isempty(cfg.dataset_names)
             dataset_names = cellstr(string(cfg.dataset_names(:)'));
             if numel(dataset_names) ~= num_datasets
-                error('HERA:PrepareData:DatasetNamesMismatch', ...
-                    'dataset_names length (%d) must match column count (%d).', numel(dataset_names), num_datasets);
+                error('HERA:PrepareData:DatasetNamesMismatch', lang.prepare_data.err_dataset_names_mismatch, ...
+                    numel(dataset_names), num_datasets);
             end
         else
             dataset_names = arrayfun(@(k) sprintf('D%d', k), 1:num_datasets, 'UniformOutput', false);
@@ -153,8 +151,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         if isfield(cfg, 'subject_ids') && ~isempty(cfg.subject_ids)
             subject_ids = string(cfg.subject_ids(:));
             if numel(subject_ids) ~= num_subjects
-                error('HERA:PrepareData:SubjectIDsMismatch', ...
-                    'subject_ids length (%d) must match row count (%d).', numel(subject_ids), num_subjects);
+                error('HERA:PrepareData:SubjectIDsMismatch', lang.prepare_data.err_subject_ids_mismatch, ...
+                    numel(subject_ids), num_subjects);
             end
         else
             subject_ids = string(arrayfun(@(k) sprintf('S%d', k), 1:num_subjects, 'UniformOutput', false)');
@@ -162,18 +160,15 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     else
         source_mode = 'file';
         if isempty(cfg.folderPath) || isempty(cfg.metric_names)
-            error('HERA:PrepareData:IncompleteConfig', ...
-                'File-based preparation requires non-empty "folderPath" and "metric_names" (at least 2 metrics).');
+            error('HERA:PrepareData:IncompleteConfig', '%s', lang.prepare_data.err_incomplete_file_config);
         end
         metric_names = cellstr(string(cfg.metric_names(:)'));
         if numel(metric_names) < 2
-            error('HERA:PrepareData:MinMetrics', ...
-                'Multi-metric data preparation requires at least 2 metrics in metric_names. Provided: %d.', numel(metric_names));
+            error('HERA:PrepareData:MinMetrics', lang.prepare_data.err_min_metrics, numel(metric_names));
         end
         file_ext = char(cfg.fileType);
         if ~any(strcmpi(file_ext, {'.csv', '.xlsx'}))
-            error('HERA:PrepareData:InvalidFileType', ...
-                'Unsupported fileType "%s". Supported formats are ".csv" and ".xlsx".', file_ext);
+            error('HERA:PrepareData:InvalidFileType', lang.prepare_data.err_invalid_file_type, file_ext);
         end
 
         [all_data, dataset_names, subject_ids, subject_col_name] = load_metric_files( ...
@@ -190,7 +185,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         'MinPairwiseSubjects', cfg.min_pairwise_subjects, ...
         'ConstantTol', cfg.constant_tol, ...
         'MetricNames', string(metric_names), ...
-        'Quiet', quiet);
+        'Quiet', quiet, ...
+        'Lang', lang);
 
     % Enrich diagnostics with provenance metadata
     diagnostics.composite_name = composite_name;
@@ -231,8 +227,7 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
             end
         end
         if ~any(strcmpi(out_ext, {'.csv', '.xlsx'}))
-            error('HERA:PrepareData:InvalidOutputFileType', ...
-                'Unsupported output_file_type "%s". Supported formats are ".csv" and ".xlsx".', out_ext);
+            error('HERA:PrepareData:InvalidOutputFileType', lang.prepare_data.err_invalid_output_file_type, out_ext);
         end
 
         % Assemble HERA-compatible table (Column 1 = Subject IDs, Columns 2..end = Candidates)
@@ -277,7 +272,7 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
 end
 
 %% Local Helper: Strict Boolean Flag Parser (Guards Against MATLAB logical('false') == true)
-function flag = parse_logical_flag(val, field_name)
+function flag = parse_logical_flag(val, field_name, lang)
 % PARSE_LOGICAL_FLAG - Converts scalar logical, 0/1 numeric, or 'true'/'false' text safely.
     if islogical(val) && isscalar(val)
         flag = val;
@@ -295,15 +290,14 @@ function flag = parse_logical_flag(val, field_name)
             return;
         end
     end
-    error('HERA:PrepareData:InvalidBooleanFlag', ...
-        'Parameter "%s" must be a boolean scalar (true/false or 1/0).', field_name);
+    error('HERA:PrepareData:InvalidBooleanFlag', lang.prepare_data.err_invalid_boolean_flag, field_name);
 end
 
 %% Local Helper: Unwrap Optional Top-Level JSON/Struct Containers
-function cfg = unwrap_prepare_struct(raw_cfg)
+function cfg = unwrap_prepare_struct(raw_cfg, lang)
 % UNWRAP_PREPARE_STRUCT - Extracts preparation config from wrapped or flat JSON/struct payloads.
     if ~isstruct(raw_cfg) || ~isscalar(raw_cfg)
-        error('HERA:PrepareData:InvalidConfig', 'Configuration payload must decode to a scalar JSON object / struct.');
+        error('HERA:PrepareData:InvalidConfig', '%s', lang.prepare_data.err_invalid_config_payload);
     end
     if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig)
         cfg = raw_cfg.prepareConfig;
@@ -330,7 +324,7 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name] = load_m
         m_name = char(metric_names{m});
         filepath = fullfile(folderPath, [m_name, file_ext]);
         if ~exist(filepath, 'file')
-            error('HERA:PrepareData:FileNotFound', 'Metric file not found: %s', filepath);
+            error('HERA:PrepareData:FileNotFound', lang.prepare_data.err_metric_file_not_found, filepath);
         end
         if ~quiet
             fprintf([' -> ' lang.prepare_data.reading_metric '\n'], m, num_metrics, filepath);

@@ -426,10 +426,16 @@ classdef DataPreparation
                 hera_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
                 wizard_files = { ...
                     fullfile(hera_root, '+start', 'PrepareWizard.m'), ...
-                    fullfile(hera_root, 'prepare_data.m')};
+                    fullfile(hera_root, 'prepare_data.m'), ...
+                    fullfile(hera_root, '+stats', 'aggregate_metrics.m')};
                 for wf = 1:numel(wizard_files)
                     src = fileread(wizard_files{wf});
                     refs = unique(regexp(src, 'lang(?:\.[A-Za-z0-9_]+)+', 'match'));
+                    prep_refs = unique(regexp(src, 'lang_prep\.[A-Za-z0-9_]+', 'match'));
+                    for pr = 1:numel(prep_refs)
+                        refs{end + 1} = strrep(prep_refs{pr}, 'lang_prep.', 'lang.prepare_data.'); %#ok<AGROW>
+                    end
+                    refs = unique(refs);
                     for r = 1:numel(refs)
                         parts = strsplit(refs{r}, '.');
                         cur = lang;

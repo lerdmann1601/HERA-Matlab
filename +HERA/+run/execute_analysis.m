@@ -106,7 +106,9 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
         perm_config.alphas = config.alphas(local_indices);
         perm_config.ranking_mode = userInput.ranking_mode; 
         
-        fprintf([' -> ' lang.run_ranking.permutation_progress '\n'], p, num_permutations, strjoin(perm_metric_names, ' -> '));
+        perm_sep = ' -> ';
+        if strcmp(userInput.ranking_mode, 'M1_POOLED'), perm_sep = ', '; end
+        fprintf([' -> ' lang.run_ranking.permutation_progress '\n'], p, num_permutations, strjoin(perm_metric_names, perm_sep));
         
         % Prepare the reordered data structs for the ranking function.
         perm_effect_sizes = struct('d_vals_all', perm_d_vals, 'rel_vals_all', perm_rel_vals);

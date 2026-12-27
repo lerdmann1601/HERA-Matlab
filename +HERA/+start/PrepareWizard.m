@@ -317,33 +317,33 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
 
         % Display configuration summary (handles numeric, string, and JSON cell directions cleanly)
         fprintf('\n--- %s ---\n', lang.prepare_data.summary_header);
-        fprintf('  Input Folder:           %s (%s)\n', char(prepConfig.folderPath), char(prepConfig.fileType));
-        fprintf('  Selected Metrics (%d):   %s\n', numel(prepConfig.metric_names), strjoin(cellstr(string(prepConfig.metric_names(:)')), ', '));
+        fprintf([lang.prepare_data.summary_input_folder '\n'], char(prepConfig.folderPath), char(prepConfig.fileType));
+        fprintf([lang.prepare_data.summary_selected_metrics '\n'], numel(prepConfig.metric_names), strjoin(cellstr(string(prepConfig.metric_names(:)')), ', '));
         if ~isempty(prepConfig.directions)
             dir_labels = format_polarity_list(prepConfig.directions);
-            fprintf('  Polarities:             %s\n', strjoin(dir_labels, ', '));
+            fprintf([lang.prepare_data.summary_polarities '\n'], strjoin(dir_labels, ', '));
         end
-        fprintf('  Composite Name:         %s\n', char(prepConfig.composite_name));
+        fprintf([lang.prepare_data.summary_composite_name '\n'], char(prepConfig.composite_name));
         out_fmt_str = char(prepConfig.output_file_type);
-        if isempty(out_fmt_str), out_fmt_str = sprintf('inherit (%s)', char(prepConfig.fileType)); end
-        fprintf('  Output Format:          %s\n', out_fmt_str);
-        fprintf('  Output Folder:          %s\n', char(prepConfig.output_dir));
+        if isempty(out_fmt_str), out_fmt_str = sprintf(lang.prepare_data.summary_output_format_inherit, char(prepConfig.fileType)); end
+        fprintf([lang.prepare_data.summary_output_format '\n'], out_fmt_str);
+        fprintf([lang.prepare_data.summary_output_folder '\n'], char(prepConfig.output_dir));
         if strcmp(prepConfig.nan_policy, 'omitnan')
             if isempty(prepConfig.min_valid_metrics)
                 mvm_str = lang.general.auto;
             else
                 mvm_str = sprintf('%d', prepConfig.min_valid_metrics);
             end
-            fprintf('  NaN Policy:             %s (min_valid_metrics: %s)\n', char(prepConfig.nan_policy), mvm_str);
+            fprintf([lang.prepare_data.summary_nan_policy_omit '\n'], char(prepConfig.nan_policy), mvm_str);
         else
-            fprintf('  NaN Policy:             %s\n', char(prepConfig.nan_policy));
+            fprintf([lang.prepare_data.summary_nan_policy '\n'], char(prepConfig.nan_policy));
         end
-        fprintf('  Collinearity Threshold: |rho| >= %.2f\n', prepConfig.collinearity_threshold);
-        fprintf('  Min Completeness / n:   %.0f%% / %d\n', prepConfig.min_data_completeness * 100, prepConfig.min_pairwise_subjects);
-        fprintf('  Constant Tolerance:     %.1e\n', prepConfig.constant_tol);
+        fprintf([lang.prepare_data.summary_collinearity '\n'], prepConfig.collinearity_threshold);
+        fprintf([lang.prepare_data.summary_completeness '\n'], prepConfig.min_data_completeness * 100, prepConfig.min_pairwise_subjects);
+        fprintf([lang.prepare_data.summary_constant_tol '\n'], prepConfig.constant_tol);
         rep_sum_str = lang.prepare_data.disabled;
         if prepConfig.save_reports, rep_sum_str = lang.prepare_data.enabled; end
-        fprintf('  Diagnostic Reports:     %s\n', rep_sum_str);
+        fprintf([lang.prepare_data.summary_reports '\n'], rep_sum_str);
 
         % Final action: Start / New / Abort
         start_text = sprintf('[%s]%s', lang.general.start_char, lang.prompts.action_start(2:end));

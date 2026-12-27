@@ -48,6 +48,7 @@ function [composite_matrix, diagnostics] = aggregate_metrics(all_data, options)
 %   ConstantTol           - Spread tolerance (max - min) for constant-metric detection (default: 1e-12).
 %   MetricNames           - Optional {1 x M} cellstr or string array for diagnostic labeling.
 %   Quiet                 - Logical flag to suppress non-fatal console warnings (default: false).
+%   Lang                  - Optional pre-loaded language pack struct (auto-loaded via HERA.get_language if empty).
 %
 % Outputs:
 %   composite_matrix - [n x N] double matrix in (exp(-0.5), exp(0.5)) (NaN where incomplete).
@@ -67,10 +68,16 @@ arguments
     options.ConstantTol (1,1) double = NaN
     options.MetricNames = string.empty(1, 0)
     options.Quiet (1,1) logical = false
+    options.Lang (1,1) struct = struct()
 end
 
-    %% 1. Resolve Centralized Defaults (Single Source of Truth)
+    %% 1. Resolve Centralized Defaults (Single Source of Truth) & Localization
     prep_defaults = HERA.default().prepare;
+    if isfield(options.Lang, 'prepare_data')
+        lang_prep = options.Lang.prepare_data;
+    else
+        lang_prep = HERA.get_language().prepare_data;
+    end
 
     if options.NaNPolicy == ""
         nan_policy = string(prep_defaults.nan_policy);
@@ -78,8 +85,7 @@ end
         nan_policy = lower(strtrim(options.NaNPolicy));
     end
     if ~ismember(nan_policy, ["strict", "omitnan"])
-        error('HERA:Stats:AggregateMetrics:InvalidNaNPolicy', ...
-            'Invalid NaNPolicy "%s". Allowed values are "strict" or "omitnan".', nan_policy);
+        error('HERA:Stats:AggregateMetrics:InvalidNaNPolicy', lang_prep.err_invalid_nan_policy, nan_policy);
     end
 
     if isnan(options.CollinearityThreshold)
@@ -88,8 +94,7 @@ end
         collinearity_thr = options.CollinearityThreshold;
     end
     if ~isfinite(collinearity_thr) || collinearity_thr <= 0 || collinearity_thr > 1
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', ...
-            'CollinearityThreshold must be a finite scalar in (0, 1]. Provided: %g.', collinearity_thr);
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_collinearity_range, collinearity_thr);
     end
 
     if isnan(options.MinDataCompleteness)
@@ -98,8 +103,7 @@ end
         min_completeness = options.MinDataCompleteness;
     end
     if ~isfinite(min_completeness) || min_completeness < 0 || min_completeness > 1
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', ...
-            'MinDataCompleteness must be a finite scalar in [0, 1]. Provided: %g.', min_completeness);
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_completeness_range, min_completeness);
     end
 
     if isnan(options.MinPairwiseSubjects)
@@ -108,8 +112,7 @@ end
         min_pairwise_subj = options.MinPairwiseSubjects;
     end
     if ~isfinite(min_pairwise_subj) || min_pairwise_subj < 1 || min_pairwise_subj ~= floor(min_pairwise_subj)
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', ...
-            'MinPairwiseSubjects must be a finite integer >= 1. Provided: %g.', min_pairwise_subj);
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_pairwise_subjects_range, min_pairwise_subj);
     end
 
     if isnan(options.ConstantTol)
@@ -118,22 +121,19 @@ end
         constant_tol = options.ConstantTol;
     end
     if ~isfinite(constant_tol) || constant_tol < 0
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', ...
-            'ConstantTol must be a finite non-negative scalar. Provided: %g.', constant_tol);
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_constant_tol_range, constant_tol);
     end
 
     %% 2. Validate Input Matrices and Dimensions
     num_metrics = numel(all_data);
     if num_metrics < 2
-        error('HERA:Stats:AggregateMetrics:MinMetrics', ...
-            'Multi-metric aggregation requires at least 2 metrics (M >= 2). Provided: %d.', num_metrics);
+        error('HERA:Stats:AggregateMetrics:MinMetrics', lang_prep.err_min_metrics, num_metrics);
     end
 
     for m = 1:num_metrics
         mat = all_data{m};
         if ~isnumeric(mat) || ~isreal(mat) || ~ismatrix(mat) || size(mat, 1) < 2 || size(mat, 2) < 2 || any(isinf(mat), 'all')
-            error('HERA:Stats:AggregateMetrics:InvalidData', ...
-                'Metric %d must be a real, finite (or NaN) 2D numeric matrix with at least 2 rows and 2 columns.', m);
+            error('HERA:Stats:AggregateMetrics:InvalidData', lang_prep.err_invalid_metric_matrix, m);
         end
     end
 
@@ -141,8 +141,7 @@ end
     for m = 2:num_metrics
         [r_m, c_m] = size(all_data{m});
         if r_m ~= num_subjects || c_m ~= num_datasets
-            error('HERA:Stats:AggregateMetrics:InconsistentDimensions', ...
-                'Metric %d dimensions [%d x %d] do not match Metric 1 [%d x %d].', ...
+            error('HERA:Stats:AggregateMetrics:InconsistentDimensions', lang_prep.err_inconsistent_dimensions, ...
                 m, r_m, c_m, num_subjects, num_datasets);
         end
     end
@@ -153,13 +152,13 @@ end
     else
         metric_names = cellstr(string(options.MetricNames(:)'));
         if numel(metric_names) ~= num_metrics
-            error('HERA:Stats:AggregateMetrics:InvalidMetricNames', ...
-                'MetricNames length (%d) must match number of metrics (%d).', numel(metric_names), num_metrics);
+            error('HERA:Stats:AggregateMetrics:InvalidMetricNames', lang_prep.err_metric_names_mismatch, ...
+                numel(metric_names), num_metrics);
         end
     end
 
     % Resolve polarity directions (+1 = higher is better, -1 = lower is better).
-    dir_vec = parse_directions(options.Direction, num_metrics);
+    dir_vec = parse_directions(options.Direction, num_metrics, lang_prep);
 
     % Resolve minimum valid metrics required per cell under 'omitnan' policy.
     if isempty(options.MinValidMetrics)
@@ -172,8 +171,7 @@ end
         if ~isnumeric(options.MinValidMetrics) || ~isscalar(options.MinValidMetrics) || ...
                 ~isfinite(options.MinValidMetrics) || options.MinValidMetrics ~= floor(options.MinValidMetrics) || ...
                 options.MinValidMetrics < 1 || options.MinValidMetrics > num_metrics
-            error('HERA:Stats:AggregateMetrics:InvalidMinValidMetrics', ...
-                'MinValidMetrics must be an integer between 1 and M (%d).', num_metrics);
+            error('HERA:Stats:AggregateMetrics:InvalidMinValidMetrics', lang_prep.err_invalid_min_valid_metrics, num_metrics);
         end
         min_valid_metrics = double(options.MinValidMetrics);
     end
@@ -201,8 +199,7 @@ end
         common_valid = all(~isnan(X_3d), 3);
         n_common = sum(common_valid, 'all');
         if n_common == 0
-            error('HERA:Stats:AggregateMetrics:NoValidData', ...
-                'No subject-candidate cells have complete data across all %d metrics under NaNPolicy="strict".', num_metrics);
+            error('HERA:Stats:AggregateMetrics:NoValidData', lang_prep.err_no_valid_strict, num_metrics);
         end
 
         for m = 1:num_metrics
@@ -254,8 +251,7 @@ end
         valid_count = sum(~isnan(U_3d), 3);
         keep_mask = valid_count >= min_valid_metrics;
         if ~any(keep_mask, 'all')
-            error('HERA:Stats:AggregateMetrics:NoValidData', ...
-                'No subject-candidate cells meet MinValidMetrics = %d under NaNPolicy="omitnan".', min_valid_metrics);
+            error('HERA:Stats:AggregateMetrics:NoValidData', lang_prep.err_no_valid_omitnan, min_valid_metrics);
         end
 
         partial_cell_count = sum(keep_mask & (valid_count < num_metrics), 'all');
@@ -327,8 +323,7 @@ end
     end
 
     if any(pairwise_valid_counts == 0)
-        error('HERA:Stats:AggregateMetrics:EmptyPair', ...
-            'Aggregation produced at least one candidate pair with 0 valid paired subjects. Check missing data or NaNPolicy.');
+        error('HERA:Stats:AggregateMetrics:EmptyPair', '%s', lang_prep.err_empty_pair);
     end
 
     min_pair_count = min(pairwise_valid_counts);
@@ -367,12 +362,11 @@ end
     diagnostics.has_low_completeness = has_low_completeness;
     diagnostics.value_range = value_range;
 
-    %% 7. Advisory Console Warnings (Skipped When Quiet = true)
+    %% 7. Advisory Console Warnings (Localized via lang.prepare_data, Skipped When Quiet = true)
     if ~options.Quiet
         if any(constant_metrics)
             const_names = strjoin(metric_names(constant_metrics), ', ');
-            warning('HERA:Stats:AggregateMetrics:ConstantMetric', ...
-                'Constant / zero-variance metric(s) detected (mapped to neutral u = 0.5): %s.', const_names);
+            warning('HERA:Stats:AggregateMetrics:ConstantMetric', lang_prep.warn_constant_metric, const_names);
         end
         if ~isempty(high_collinearity_pairs)
             pair_strs = cell(size(high_collinearity_pairs, 1), 1);
@@ -381,34 +375,31 @@ end
                 m2 = high_collinearity_pairs(k, 2);
                 pair_strs{k} = sprintf('%s vs %s (rho = %+.3f)', metric_names{m1}, metric_names{m2}, high_collinearity_pairs(k, 3));
             end
-            warning('HERA:Stats:AggregateMetrics:HighCollinearity', ...
-                'High inter-metric Spearman collinearity (|rho| >= %.2f) detected: %s. Weight-free aggregation implicitly double-counts strongly redundant dimensions.', ...
+            warning('HERA:Stats:AggregateMetrics:HighCollinearity', lang_prep.warn_high_collinearity, ...
                 collinearity_thr, strjoin(pair_strs, '; '));
         end
         if partial_cell_count > 0
-            warning('HERA:Stats:AggregateMetrics:PartialAggregation', ...
-                'NaNPolicy="omitnan" partially aggregated %d cell(s) using fewer than %d metrics (MinValidMetrics = %d).', ...
+            warning('HERA:Stats:AggregateMetrics:PartialAggregation', lang_prep.warn_partial_aggregation, ...
                 partial_cell_count, num_metrics, min_valid_metrics);
         end
         if has_low_sample_pairs
-            warning('HERA:Stats:AggregateMetrics:LowPairwiseSubjects', ...
-                'At least one candidate pair has fewer than %d valid paired subjects (minimum: %d).', ...
+            warning('HERA:Stats:AggregateMetrics:LowPairwiseSubjects', lang_prep.warn_low_pairwise_subjects, ...
                 min_pairwise_subj, min_pair_count);
         elseif has_low_completeness
-            warning('HERA:Stats:AggregateMetrics:LowDataCompleteness', ...
-                'Minimum pairwise data completeness is %.1f%% (below threshold %.1f%%).', ...
+            warning('HERA:Stats:AggregateMetrics:LowDataCompleteness', lang_prep.warn_low_data_completeness, ...
                 min_pair_completeness * 100, min_completeness * 100);
         end
     end
 end
 
 %% Local Helper: Parse and Validate Metric Polarity Directions
-function dir_vec = parse_directions(raw_dir, num_metrics)
+function dir_vec = parse_directions(raw_dir, num_metrics, lang_prep)
 % PARSE_DIRECTIONS - Normalizes polarity flags into a [1 x M] numeric vector of +1 / -1.
 %
 % Inputs:
 %   raw_dir     - Empty (all +1), numeric vector of +1/-1, or char/string/cell labels ('higher'/'lower').
 %   num_metrics - Expected number of metrics M.
+%   lang_prep   - Localized prepare_data string struct from HERA.get_language().
 %
 % Outputs:
 %   dir_vec     - [1 x M] double vector (+1 = higher is better, -1 = lower is better).
@@ -420,8 +411,7 @@ function dir_vec = parse_directions(raw_dir, num_metrics)
     if isnumeric(raw_dir)
         vals = double(raw_dir(:)');
         if numel(vals) ~= num_metrics || any(~ismember(vals, [-1, 1]))
-            error('HERA:Stats:AggregateMetrics:InvalidDirection', ...
-                'Numeric Direction must be a [1 x %d] vector containing only +1 or -1.', num_metrics);
+            error('HERA:Stats:AggregateMetrics:InvalidDirection', lang_prep.err_direction_numeric, num_metrics);
         end
         dir_vec = vals;
         return;
@@ -436,8 +426,8 @@ function dir_vec = parse_directions(raw_dir, num_metrics)
             tokens = raw_dir(:)';
         end
         if numel(tokens) ~= num_metrics
-            error('HERA:Stats:AggregateMetrics:InvalidDirection', ...
-                'Direction length (%d) must match number of metrics (%d).', numel(tokens), num_metrics);
+            error('HERA:Stats:AggregateMetrics:InvalidDirection', lang_prep.err_direction_length, ...
+                numel(tokens), num_metrics);
         end
         dir_vec = zeros(1, num_metrics);
         for m = 1:num_metrics
@@ -451,17 +441,14 @@ function dir_vec = parse_directions(raw_dir, num_metrics)
                 elseif ismember(s, {'lower', 'low', 'min', '-', '-1', 'down', 'invert'})
                     dir_vec(m) = -1;
                 else
-                    error('HERA:Stats:AggregateMetrics:InvalidDirection', ...
-                        'Invalid direction token "%s" for metric %d. Use +1/"higher" or -1/"lower".', s, m);
+                    error('HERA:Stats:AggregateMetrics:InvalidDirection', lang_prep.err_direction_token, s, m);
                 end
             else
-                error('HERA:Stats:AggregateMetrics:InvalidDirection', ...
-                    'Invalid direction entry for metric %d. Use +1/"higher" or -1/"lower".', m);
+                error('HERA:Stats:AggregateMetrics:InvalidDirection', lang_prep.err_direction_entry, m);
             end
         end
         return;
     end
 
-    error('HERA:Stats:AggregateMetrics:InvalidDirection', ...
-        'Direction must be empty, a numeric [+1/-1] vector, or a string/cell array of "higher"/"lower".');
+    error('HERA:Stats:AggregateMetrics:InvalidDirection', '%s', lang_prep.err_direction_type);
 end
