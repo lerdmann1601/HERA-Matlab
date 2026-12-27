@@ -1,7 +1,22 @@
 function prepared = prepare_data(varargin)
-    % Wrapper to expose HERA.prepare_data at the top level of the Python package.
-    % Disables interactive prompts (unsupported under matlab_pysdk) and returns a
-    % Python-friendly struct combining composite_matrix, diagnostics, and output_files.
+% PREPARE_DATA - Python package wrapper exposing HERA.prepare_data.
+%
+% Syntax:
+%   prepared = prepare_data(inputConfig)
+%
+% Description:
+%   Exposes HERA.prepare_data at the top level of the compiled Python package.
+%   Disables interactive prompts (unsupported under matlab_pysdk) and returns a
+%   Python-friendly struct combining composite_matrix, diagnostics, and output_files.
+%
+% Inputs:
+%   varargin - Non-empty configuration struct or path to a JSON preparation config file.
+%
+% Outputs:
+%   prepared - (struct) Contains composite_matrix, sanitized diagnostics, and output_files.
+%
+% Author: Lukas von Erdmannsdorff
+
     if nargin == 0 || isempty(varargin{1})
         error('HERA:PythonWrapper:InteractiveNotSupported', ...
             ['Interactive mode is not supported via the Python interface. ', ...
@@ -18,6 +33,7 @@ function prepared = prepare_data(varargin)
 end
 
 function val = sanitize_for_python(val)
+    % SANITIZE_FOR_PYTHON - Recursively converts 2D cell arrays into nested 1-by-N cells.
     if isstruct(val)
         fnames = fieldnames(val);
         for idx = 1:numel(val)

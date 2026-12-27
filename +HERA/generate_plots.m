@@ -93,12 +93,12 @@ if strcmp(ranking_mode, 'M1_POOLED')
     % Non-hierarchical pooled mode: dedicated pooled Net-Win (Copeland) barplot followed by
     % detailed pairwise comparison plots for every loaded metric (loop-based over 1:num_metrics).
     h_fig_pooled = HERA.plot.pooled_ranking_bar(results, shared_info, styles, lang, subfolder_detail_comp);
-    ranking_report_handles(end+1) = h_fig_pooled;
+    detail_handles = cell(1, num_metrics);
 
     for metric_idx = 1:num_metrics
-        handles = HERA.plot.detail_comparison(metric_idx, results, thresholds, shared_info, styles, lang, subfolder_detail_comp);
-        ranking_report_handles = [ranking_report_handles, handles]; %#ok<AGROW>
+        detail_handles{metric_idx} = HERA.plot.detail_comparison(metric_idx, results, thresholds, shared_info, styles, lang, subfolder_detail_comp);
     end
+    ranking_report_handles = [ranking_report_handles, h_fig_pooled, detail_handles{:}];
 else
     %% 2. Plot: Ranking by Metric 1
     % Generate the initial ranking plot based on the primary metric.

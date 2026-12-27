@@ -100,6 +100,12 @@ Linux:
 Windows:
 HERA_Runtime.exe configFile "C:\path\to\config.json"
 
+To run multi-metric data preparation (M >= 2 -> Stage 1 'M1' composite):
+macOS: /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b prepare "/path/to/prepare_config.json"
+       or /path/to/HERA_Launcher.command prepare "/path/to/prepare_config.json"
+Linux: ./run_HERA_Runtime.sh <Path_to_Runtime> prepare "/path/to/prepare_config.json"
+Windows: HERA_Runtime.exe prepare "C:\path\to\prepare_config.json"
+
 To run unit tests:
 macOS: /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true
        or /path/to/HERA_Launcher.command runtest true

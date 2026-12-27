@@ -1,7 +1,23 @@
 function results = run_ranking(varargin)
-    % Wrapper to expose HERA.run_ranking at the top level of the Python package.
-    % Converts non-vector cell arrays in the returned struct (which matlab_pysdk
-    % cannot marshal across the C++/Python boundary) into nested 1-by-N cells.
+% RUN_RANKING - Python package wrapper exposing HERA.run_ranking.
+%
+% Syntax:
+%   results = run_ranking(userInput)
+%   run_ranking(userInput)
+%
+% Description:
+%   Exposes HERA.run_ranking at the top level of the compiled Python package.
+%   Converts non-vector cell arrays in the returned struct (which matlab_pysdk
+%   cannot marshal across the C++/Python boundary) into nested 1-by-N cells.
+%
+% Inputs:
+%   varargin - Forwarded directly to HERA.run_ranking (typically a userInput struct).
+%
+% Outputs:
+%   results  - (struct) Python-safe ranking results struct when requested.
+%
+% Author: Lukas von Erdmannsdorff
+
     if nargout > 0
         results = HERA.run_ranking(varargin{:});
         results = sanitize_for_python(results, '');
@@ -11,6 +27,7 @@ function results = run_ranking(varargin)
 end
 
 function val = sanitize_for_python(val, field_name)
+    % SANITIZE_FOR_PYTHON - Recursively converts multi-dimensional cell arrays into nested 1-by-N cells.
     if nargin < 2
         field_name = '';
     end
@@ -27,7 +44,7 @@ function val = sanitize_for_python(val, field_name)
             val{idx} = sanitize_for_python(val{idx}, '');
         end
         sz = size(val);
-        if ndims(val) > 2
+        if ~ismatrix(val)
             nRows = sz(1);
             out = cell(1, nRows);
             otherDims = sz(2:end);
