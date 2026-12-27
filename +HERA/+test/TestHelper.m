@@ -307,8 +307,11 @@ classdef TestHelper
             [final_order, final_rank, ~, ~] = TestHelper.run_single_test_full(all_data, thresholds, config, names, lang_test);
         end
         
-        function varargout = runQuiet(fn) %#ok<INUSD>
+        function varargout = runQuiet(fn)
             % RUNQUIET - Executes a function handle while suppressing console output.
+            if ~isa(fn, 'function_handle')
+                error('HERA:TestHelper:InvalidCallable', 'Input fn must be a function_handle.');
+            end
             varargout = cell(1, nargout);
             if nargout == 0
                 evalc('fn();');
@@ -317,8 +320,11 @@ classdef TestHelper
             end
         end
 
-        function [captured_output, varargout] = captureOutput(fn) %#ok<INUSD>
+        function [captured_output, varargout] = captureOutput(fn)
             % CAPTUREOUTPUT - Executes a function handle and returns captured console output plus outputs.
+            if ~isa(fn, 'function_handle')
+                error('HERA:TestHelper:InvalidCallable', 'Input fn must be a function_handle.');
+            end
             num_fn_out = max(0, nargout - 1);
             varargout = cell(1, num_fn_out);
             if num_fn_out == 0
@@ -326,6 +332,91 @@ classdef TestHelper
             else
                 [captured_output, varargout{:}] = evalc('fn();');
             end
+        end
+
+        function restoreDiary(originalState, originalLog)
+            % RESTOREDIARY - Restores the global MATLAB diary state if it was active.
+            %
+            % Syntax:
+            %   HERA.test.TestHelper.restoreDiary(originalState, originalLog)
+            %
+            % Description:
+            %   Re-enables the previous diary log file when production functions such as
+            %   run_ranking or start_ranking turn the global diary off on completion,
+            %   ensuring the outer validation runner log remains intact.
+            %
+            % Inputs:
+            %   originalState - (char) Prior value of get(0, 'Diary') ('on' or 'off').
+            %   originalLog   - (char) Prior value of get(0, 'DiaryFile').
+            %
+            % Outputs:
+            %   None
+
+            if strcmp(originalState, 'on') && ~isempty(originalLog)
+                diary(originalLog);
+            end
+        end
+
+        function varargout = runQuietPreserveDiary(fn)
+            % RUNQUIETPRESERVEDIARY - Runs a function quietly while preserving global diary state.
+            %
+            % Syntax:
+            %   HERA.test.TestHelper.runQuietPreserveDiary(fn)
+            %   [out1, ...] = HERA.test.TestHelper.runQuietPreserveDiary(fn)
+            %
+            % Description:
+            %   Captures the active diary file/state before invoking TestHelper.runQuiet(fn)
+            %   and guarantees restoration via an RAII onCleanup handle, even if fn throws.
+            %
+            % Inputs:
+            %   fn - (function_handle) Zero-argument callable to execute silently.
+            %
+            % Outputs:
+            %   varargout - Forwarded return values produced by fn.
+
+            originalLog = get(0, 'DiaryFile');
+            originalState = get(0, 'Diary');
+            cleanUpDiary = onCleanup(@() HERA.test.TestHelper.restoreDiary(originalState, originalLog));
+
+            if nargout == 0
+                HERA.test.TestHelper.runQuiet(fn);
+            else
+                varargout = cell(1, nargout);
+                [varargout{:}] = HERA.test.TestHelper.runQuiet(fn);
+            end
+            clear cleanUpDiary;
+        end
+
+        function [captured_output, varargout] = captureOutputPreserveDiary(fn)
+            % CAPTUREOUTPUTPRESERVEDIARY - Captures console output while preserving global diary state.
+            %
+            % Syntax:
+            %   txt = HERA.test.TestHelper.captureOutputPreserveDiary(fn)
+            %   [txt, out1, ...] = HERA.test.TestHelper.captureOutputPreserveDiary(fn)
+            %
+            % Description:
+            %   Captures the active diary file/state before invoking TestHelper.captureOutput(fn)
+            %   and guarantees restoration via an RAII onCleanup handle, even if fn throws.
+            %
+            % Inputs:
+            %   fn - (function_handle) Zero-argument callable to execute and capture.
+            %
+            % Outputs:
+            %   captured_output - (char) Captured stdout/console text emitted by fn.
+            %   varargout       - Forwarded return values produced by fn.
+
+            originalLog = get(0, 'DiaryFile');
+            originalState = get(0, 'Diary');
+            cleanUpDiary = onCleanup(@() HERA.test.TestHelper.restoreDiary(originalState, originalLog));
+
+            num_fn_out = max(0, nargout - 1);
+            if num_fn_out == 0
+                captured_output = HERA.test.TestHelper.captureOutput(fn);
+            else
+                varargout = cell(1, num_fn_out);
+                [captured_output, varargout{:}] = HERA.test.TestHelper.captureOutput(fn);
+            end
+            clear cleanUpDiary;
         end
 
         function [lang, styles] = get_test_resources()

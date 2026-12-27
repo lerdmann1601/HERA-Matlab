@@ -100,7 +100,7 @@ classdef ScientificSuite < matlab.unittest.TestCase
         end
     end
     
-    methods (Test)
+    methods (Test, TestTags = {'Scientific'})
         
         function t01_SmallSample(testCase)
             fprintf('GENERAL NOTICE FOR ALL SCIENTIFIC TESTS:\n');

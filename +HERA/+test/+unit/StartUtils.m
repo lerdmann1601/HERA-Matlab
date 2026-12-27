@@ -140,31 +140,28 @@ classdef StartUtils
 
         function test_bootstrap_summary_strings(testCase, lang)
             % Case: Bootstrap Configuration Formatting
-            % Description: Verifies that the summary string correctly reflects the config state.
+            % Description: Verifies that the summary string accurately reflects Manual,
+            %              Robust (Auto), and Simple (Auto) threshold bootstrap settings.
 
             import HERA.start.UserInterface
 
             % 1. Manual Configuration
             configManual.manual_B_thr = 500;
             str = UserInterface.get_bootstrap_string(configManual, lang);
-            % Expecting something containing the number 500
-            testCase.verifySubstring(str, '500');
+            testCase.verifySubstring(str, sprintf(lang.summary.percentile_manual, 500));
 
             % 2. Robust (Auto) Configuration
             configRobust.bootstrap_thresholds.smoothing_window = 5; % implies robust
             str = UserInterface.get_bootstrap_string(configRobust, lang);
-            % Expecting 'Robust' (or localized equivalent, but we check key phrase)
-            % The lang file usually has "Robust" or similar.
-            % We will check that it is NOT empty.
-            testCase.verifyNotEmpty(str);
+            testCase.verifySubstring(str, lang.summary.percentile_robust);
+            testCase.verifyFalse(contains(str, 'Simple'), 'Robust summary must not report Simple mode');
 
             % 3. Simple (Auto) Configuration
             configSimple.bootstrap_thresholds.smoothing_window = []; % implies simple
-            % It needs to be a struct though
             configSimple.bootstrap_thresholds.convergence_tolerance = 0.01;
-
             str = UserInterface.get_bootstrap_string(configSimple, lang);
-            testCase.verifyNotEmpty(str);
+            testCase.verifySubstring(str, lang.summary.percentile_simple);
+            testCase.verifyFalse(contains(str, 'Robust'), 'Simple summary must not report Robust mode');
         end
 
     end

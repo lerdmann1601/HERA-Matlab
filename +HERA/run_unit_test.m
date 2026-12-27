@@ -21,9 +21,11 @@ function run_unit_test(log_path_or_mode, options)
 %     - Subcontroller for unit tests: +HERA/+test/UnitTests.m
 %     - Unit Test Modules: +HERA/+test/+unit/*.m
 %     - Subcontroller for statistical tests: +HERA/+test/StatsTests.m
+%     - Statistical Test Modules: +HERA/+test/+stats/*.m
 %     - Subcontroller for scientific tests: +HERA/+test/ScientificSuite.m
 %     - Scientific Test Cases: +HERA/+test/+cases/*.m
 %     - Subcontroller for system tests: +HERA/+test/SystemTests.m
+%     - System Test Modules: +HERA/+test/+system/*.m
 %
 % Workflow:
 %   1. Environment Validation (Dependencies, Version)

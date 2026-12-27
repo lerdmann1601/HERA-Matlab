@@ -8,14 +8,23 @@ classdef UnitTests < matlab.unittest.TestCase
     %   of ScientificSuite (+HERA/+test/+cases/).
     %
     % Architecture:
-    %   - Delegates internal logic to: +HERA/+test/+unit/*.m
-    %       * StartValidators : +start/ConfigValidator & CLI exit checks
-    %       * StartUtils      : +start/Utils (fill_defaults, clean_struct) & bootstrap strings
-    %       * RunExecution    : +run/get_batch_config, +run/get_parfor_limit & +run/get_target_memory
-    %       * RankingGuards   : borda_ranking & fail-fast ranking_mode validation
-    %       * PlotInvariants  : +plot/ sorting, bubble scaling, win-loss ordering, histograms, themes, convergence plots
-    %       * DataAndOutput   : load_data, get_language, save_log, print_logic_steps & convergence.config
+    %   - Delegates internal logic to 14 modules under +HERA/+test/+unit/*.m:
+    %       * StartValidators             : +start/ConfigValidator & CLI exit checks
+    %       * StartUtils                  : +start/Utils (fill_defaults, clean_struct) & bootstrap strings
+    %       * RunExecution                : +run/get_batch_config, get_parfor_limit, get_target_memory & fixed thresholds
+    %       * RankingGuards               : borda_ranking & fail-fast ranking_mode validation
+    %       * LexicographicAxioms         : M1_M3B & M1_M3B_M3B decision-theoretic axioms & edge cases
+    %       * PooledAxioms                : M1_POOLED non-hierarchical axioms & edge cases
+    %       * PlotRankingInvariants       : detail_comparison, final_summary & win_loss_matrix invariants
+    %       * PlotThresholdAndConvergence : threshold_distributions, bca_convergence & rank_convergence
+    %       * PlotThemeAndModeGuards      : HERA.design themes, pooled_ranking_bar & Sankey single-stage guard
+    %       * DataLoading                 : load_data (.xlsx/CSV/in-memory guards) & get_language
+    %       * OutputReporting             : save_log & print_logic_steps across all modes and cycle rollback
+    %       * ConvergenceConfig           : +analysis/+convergence/config defaults, overrides & error guards
+    %       * AggregateMetrics            : +stats/aggregate_metrics axioms, NaN policies & error guards
+    %       * DataPreparationIO           : prepare_data I/O, JSON/batch round-trips, validators & en.json keys
     %   - Manages shared language resources via TestClassSetup
+    %   - Organizes methods with TestTags for selective suite execution
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -30,7 +39,14 @@ classdef UnitTests < matlab.unittest.TestCase
         end
     end
 
-    methods (Test)
+    methods (TestMethodTeardown)
+        function cleanupFigures(~)
+            % Ensure no figures from direct plot calls persist between tests.
+            close('all', 'force');
+        end
+    end
+
+    methods (Test, TestTags = {'Unit', 'Start'})
 
         %% --- Start Package: Validators ---
         function validate_main_action(testCase)
@@ -68,9 +84,19 @@ classdef UnitTests < matlab.unittest.TestCase
             StartValidators.test_config_validator_edge_cases(testCase, testCase.lang);
         end
 
-        function test_config_validator_full_suite(testCase)
+        function test_action_save_and_io_validators(testCase)
             import HERA.test.unit.StartValidators
-            StartValidators.test_config_validator_full_suite(testCase, testCase.lang);
+            StartValidators.test_action_save_and_io_validators(testCase, testCase.lang);
+        end
+
+        function test_worker_metric_permutation_and_theme_validators(testCase)
+            import HERA.test.unit.StartValidators
+            StartValidators.test_worker_metric_permutation_and_theme_validators(testCase, testCase.lang);
+        end
+
+        function test_bootstrap_threshold_and_bend_validators(testCase)
+            import HERA.test.unit.StartValidators
+            StartValidators.test_bootstrap_threshold_and_bend_validators(testCase, testCase.lang);
         end
 
         %% --- Start Package: Utilities & Logic ---
@@ -108,6 +134,10 @@ classdef UnitTests < matlab.unittest.TestCase
             import HERA.test.unit.StartUtils
             StartUtils.test_bootstrap_summary_strings(testCase, testCase.lang);
         end
+
+    end
+
+    methods (Test, TestTags = {'Unit', 'Run'})
 
         %% --- Run Package: Execution Logic ---
         function test_batch_fits_memory(testCase)
@@ -160,7 +190,11 @@ classdef UnitTests < matlab.unittest.TestCase
             RunExecution.test_resolve_fixed_thresholds_and_validators(testCase);
         end
 
-        %% --- Core Ranking & Borda Guards ---
+    end
+
+    methods (Test, TestTags = {'Unit', 'Ranking'})
+
+        %% --- Core Ranking, Borda Guards & Mode Axioms ---
         function test_borda_single_dataset(testCase)
             import HERA.test.unit.RankingGuards
             RankingGuards.test_borda_single_dataset(testCase);
@@ -171,82 +205,154 @@ classdef UnitTests < matlab.unittest.TestCase
             RankingGuards.test_ranking_mode_validation(testCase, testCase.lang);
         end
 
-        function test_lexicographic_modes_axioms(testCase)
-            import HERA.test.unit.RankingGuards
-            RankingGuards.test_lexicographic_modes_axioms(testCase, testCase.lang);
+        function test_m1_m3b_cluster_resolution_and_m1_barrier(testCase)
+            import HERA.test.unit.LexicographicAxioms
+            LexicographicAxioms.test_m1_m3b_cluster_resolution_and_m1_barrier(testCase, testCase.lang);
         end
 
-        function test_pooled_mode_axioms(testCase)
-            import HERA.test.unit.RankingGuards
-            RankingGuards.test_pooled_mode_axioms(testCase, testCase.lang);
+        function test_m1_m3b_m3b_two_level_refinement_and_pareto(testCase)
+            import HERA.test.unit.LexicographicAxioms
+            LexicographicAxioms.test_m1_m3b_m3b_two_level_refinement_and_pareto(testCase, testCase.lang);
         end
+
+        function test_lexicographic_column_invariance_nan_hotpath_and_cycle(testCase)
+            import HERA.test.unit.LexicographicAxioms
+            LexicographicAxioms.test_lexicographic_column_invariance_nan_hotpath_and_cycle(testCase, testCase.lang);
+        end
+
+        function test_pooled_metric_permutation_and_scale_invariance(testCase)
+            import HERA.test.unit.PooledAxioms
+            PooledAxioms.test_pooled_metric_permutation_and_scale_invariance(testCase, testCase.lang);
+        end
+
+        function test_pooled_loss_sensitivity_noise_immunity_and_tiebreak(testCase)
+            import HERA.test.unit.PooledAxioms
+            PooledAxioms.test_pooled_loss_sensitivity_noise_immunity_and_tiebreak(testCase, testCase.lang);
+        end
+
+        function test_pooled_column_invariance_nan_hotpath_and_cycle(testCase)
+            import HERA.test.unit.PooledAxioms
+            PooledAxioms.test_pooled_column_invariance_nan_hotpath_and_cycle(testCase, testCase.lang);
+        end
+
+    end
+
+    methods (Test, TestTags = {'Unit', 'Plot'})
 
         %% --- Plot Package: Visual Invariants & Edge Cases ---
         function test_detail_comparison_sorting_and_edge_cases(testCase)
-            import HERA.test.unit.PlotInvariants
-            PlotInvariants.test_detail_comparison_sorting_and_edge_cases(testCase, testCase.lang);
+            import HERA.test.unit.PlotRankingInvariants
+            PlotRankingInvariants.test_detail_comparison_sorting_and_edge_cases(testCase, testCase.lang);
         end
 
         function test_final_summary_bubble_scaling(testCase)
-            import HERA.test.unit.PlotInvariants
-            PlotInvariants.test_final_summary_bubble_scaling(testCase, testCase.lang);
+            import HERA.test.unit.PlotRankingInvariants
+            PlotRankingInvariants.test_final_summary_bubble_scaling(testCase, testCase.lang);
         end
 
         function test_win_loss_matrix_rank_ordering(testCase)
-            import HERA.test.unit.PlotInvariants
-            PlotInvariants.test_win_loss_matrix_rank_ordering(testCase, testCase.lang);
+            import HERA.test.unit.PlotRankingInvariants
+            PlotRankingInvariants.test_win_loss_matrix_rank_ordering(testCase, testCase.lang);
         end
 
-        function test_threshold_distributions_invariance_and_edge_cases(testCase)
-            import HERA.test.unit.PlotInvariants
-            PlotInvariants.test_threshold_distributions_invariance_and_edge_cases(testCase, testCase.lang);
+        function test_threshold_distributions_sign_invariance_and_bins(testCase)
+            import HERA.test.unit.PlotThresholdAndConvergence
+            PlotThresholdAndConvergence.test_threshold_distributions_sign_invariance_and_bins(testCase, testCase.lang);
+        end
+
+        function test_threshold_distributions_fixed_and_mixed_overlays(testCase)
+            import HERA.test.unit.PlotThresholdAndConvergence
+            PlotThresholdAndConvergence.test_threshold_distributions_fixed_and_mixed_overlays(testCase, testCase.lang);
+        end
+
+        function test_bca_convergence_plots_robust_and_simple(testCase)
+            import HERA.test.unit.PlotThresholdAndConvergence
+            PlotThresholdAndConvergence.test_bca_convergence_plots_robust_and_simple(testCase, testCase.lang);
+        end
+
+        function test_rank_convergence_plots_elbow_and_converged(testCase)
+            import HERA.test.unit.PlotThresholdAndConvergence
+            PlotThresholdAndConvergence.test_rank_convergence_plots_elbow_and_converged(testCase, testCase.lang);
         end
 
         function test_design_themes_and_palettes(testCase)
-            import HERA.test.unit.PlotInvariants
-            PlotInvariants.test_design_themes_and_palettes(testCase);
-        end
-
-        function test_convergence_plots_bca_and_rank(testCase)
-            import HERA.test.unit.PlotInvariants
-            PlotInvariants.test_convergence_plots_bca_and_rank(testCase, testCase.lang);
+            import HERA.test.unit.PlotThemeAndModeGuards
+            PlotThemeAndModeGuards.test_design_themes_and_palettes(testCase);
         end
 
         function test_pooled_barplot_and_sankey_guard(testCase)
-            import HERA.test.unit.PlotInvariants
-            PlotInvariants.test_pooled_barplot_and_sankey_guard(testCase, testCase.lang);
+            import HERA.test.unit.PlotThemeAndModeGuards
+            PlotThemeAndModeGuards.test_pooled_barplot_and_sankey_guard(testCase, testCase.lang);
         end
+
+    end
+
+    methods (Test, TestTags = {'Unit', 'DataOutput'})
 
         %% --- Data Loading, Output Logging & Convergence Config ---
-        function test_load_data_excel_and_validation_guards(testCase)
-            import HERA.test.unit.DataAndOutput
-            DataAndOutput.test_load_data_excel_and_validation_guards(testCase, testCase.lang);
+        function test_load_data_excel_and_mixed_csv(testCase)
+            import HERA.test.unit.DataLoading
+            DataLoading.test_load_data_excel_and_mixed_csv(testCase, testCase.lang);
         end
 
-        function test_output_logs_and_logic_steps_all_modes(testCase)
-            import HERA.test.unit.DataAndOutput
-            DataAndOutput.test_output_logs_and_logic_steps_all_modes(testCase, testCase.lang);
+        function test_load_data_file_and_in_memory_guards(testCase)
+            import HERA.test.unit.DataLoading
+            DataLoading.test_load_data_file_and_in_memory_guards(testCase, testCase.lang);
         end
 
-        function test_convergence_config_validation(testCase)
-            import HERA.test.unit.DataAndOutput
-            DataAndOutput.test_convergence_config_validation(testCase);
+        function test_output_logs_and_logic_steps_hierarchical_modes(testCase)
+            import HERA.test.unit.OutputReporting
+            OutputReporting.test_output_logs_and_logic_steps_hierarchical_modes(testCase, testCase.lang);
         end
+
+        function test_output_logs_and_logic_steps_cycle_m1_and_pooled(testCase)
+            import HERA.test.unit.OutputReporting
+            OutputReporting.test_output_logs_and_logic_steps_cycle_m1_and_pooled(testCase, testCase.lang);
+        end
+
+        function test_convergence_config_defaults_and_overrides(testCase)
+            import HERA.test.unit.ConvergenceConfig
+            ConvergenceConfig.test_convergence_config_defaults_and_overrides(testCase);
+        end
+
+        function test_convergence_config_fail_fast_guards(testCase)
+            import HERA.test.unit.ConvergenceConfig
+            ConvergenceConfig.test_convergence_config_fail_fast_guards(testCase);
+        end
+
+    end
+
+    methods (Test, TestTags = {'Unit', 'DataPrep'})
 
         %% --- Multi-Metric Data Preparation (Aggregate-then-Rank) ---
         function test_aggregate_metrics_axioms(testCase)
-            import HERA.test.unit.DataPreparation
-            DataPreparation.test_aggregate_metrics_axioms(testCase);
+            import HERA.test.unit.AggregateMetrics
+            AggregateMetrics.test_aggregate_metrics_axioms(testCase);
         end
 
-        function test_aggregate_metrics_edge_cases_and_guards(testCase)
-            import HERA.test.unit.DataPreparation
-            DataPreparation.test_aggregate_metrics_edge_cases_and_guards(testCase);
+        function test_aggregate_metrics_edge_cases_and_nan_policies(testCase)
+            import HERA.test.unit.AggregateMetrics
+            AggregateMetrics.test_aggregate_metrics_edge_cases_and_nan_policies(testCase);
         end
 
-        function test_prepare_data_files_json_and_validators(testCase)
-            import HERA.test.unit.DataPreparation
-            DataPreparation.test_prepare_data_files_json_and_validators(testCase, testCase.lang);
+        function test_aggregate_metrics_fail_fast_guards(testCase)
+            import HERA.test.unit.AggregateMetrics
+            AggregateMetrics.test_aggregate_metrics_fail_fast_guards(testCase);
+        end
+
+        function test_prepare_defaults_and_validators(testCase)
+            import HERA.test.unit.DataPreparationIO
+            DataPreparationIO.test_prepare_defaults_and_validators(testCase, testCase.lang);
+        end
+
+        function test_prepare_data_csv_xlsx_memory_and_batch_roundtrip(testCase)
+            import HERA.test.unit.DataPreparationIO
+            DataPreparationIO.test_prepare_data_csv_xlsx_memory_and_batch_roundtrip(testCase, testCase.lang);
+        end
+
+        function test_prepare_data_guards_bool_parsing_and_lang_keys(testCase)
+            import HERA.test.unit.DataPreparationIO
+            DataPreparationIO.test_prepare_data_guards_bool_parsing_and_lang_keys(testCase, testCase.lang);
         end
 
     end

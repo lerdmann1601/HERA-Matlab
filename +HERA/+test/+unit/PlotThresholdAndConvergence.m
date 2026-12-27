@@ -1,0 +1,273 @@
+classdef PlotThresholdAndConvergence
+    % PLOTTHRESHOLDANDCONVERGENCE - Unit Tests for Threshold & Convergence Plot Functions
+    %
+    % Description:
+    %   Provides modular unit tests verifying sign/column-order invariance, flush
+    %   domain-aligned histogram binning, fixed/mixed threshold overlays, smoothed
+    %   convergence curves, elbow markers, and PNG artifact exports across
+    %   HERA.plot.threshold_distributions, bca_convergence, and rank_convergence.
+    %   Invoked by the master orchestrator +HERA/+test/UnitTests.m.
+    %
+    % Scope:
+    %   - threshold_distributions: |Cliff's Delta| sign invariance, flush domain bins, NaN/KDE guards
+    %   - threshold_distributions: All-fixed Plot 1 skip, SEM ConstantLines, and mixed placeholders
+    %   - bca_convergence: Robust smoothing + elbow markers & simple/dark rendering
+    %   - rank_convergence: Non-converged elbow guide line & converged/dark rendering
+    %
+    % Author: Lukas von Erdmannsdorff
+
+    methods (Static)
+
+        function test_threshold_distributions_sign_invariance_and_bins(testCase, lang)
+            % Case: Threshold Distributions |Cliff's Delta| Sign-Invariance, Flush Domain Bins & NaN Guards
+            % Description: Verifies that HERA.plot.threshold_distributions Plot 2 uses order-invariant
+            %              |Cliff's Delta| in [0, 1] (identical under sign reversal of d_vals_all),
+            %              constructs flush equal-width domain-aligned bins without KDE smoothing
+            %              or impossible-region overhangs (< 0 or > 1), preserves exact boundary
+            %              observations (0 and 1), and handles constant/NaN metrics gracefully.
+
+            data = build_threshold_distribution_data();
+            metric_names = {'MetricValid', 'MetricConstBoundary', 'MetricAllNaN'};
+            styles = HERA.design('light', 4, false);
+            cfg = struct('timestamp', 'TestThrDist');
+
+            fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            tmp_dir = fixture.Folder;
+
+            %% 1. Render Original & Sign-Flipped Distributions
+            [h_thr_1, h_raw_1] = HERA.test.TestHelper.runQuiet(@() ...
+                HERA.plot.threshold_distributions(data.boot_d, data.boot_r, data.d_mat, data.r_mat, ...
+                data.d_thr, data.r_thr, data.r_thr_b, 100, metric_names, styles, lang, tmp_dir, cfg));
+            testCase.addTeardown(@() close([h_thr_1(isgraphics(h_thr_1)), h_raw_1(isgraphics(h_raw_1))]));
+
+            % Flipped signs (-d_mat) simulate reversed input column order
+            [h_thr_2, h_raw_2] = HERA.test.TestHelper.runQuiet(@() ...
+                HERA.plot.threshold_distributions(data.boot_d, data.boot_r, -data.d_mat, data.r_mat, ...
+                data.d_thr, data.r_thr, data.r_thr_b, 100, metric_names, styles, lang, tmp_dir, cfg));
+            testCase.addTeardown(@() close([h_thr_2(isgraphics(h_thr_2)), h_raw_2(isgraphics(h_raw_2))]));
+
+            testCase.verifyTrue(isgraphics(h_thr_1) && isgraphics(h_raw_1), 'Both figures must render with constant and NaN metrics');
+
+            %% 2. Verify Sign-Invariance & Flush Domain-Aligned Bins on Plot 2
+            ax_raw_1 = findall(h_raw_1, 'Type', 'axes');
+            ax_raw_2 = findall(h_raw_2, 'Type', 'axes');
+            ax_d1 = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_raw_1));
+            ax_d2 = ax_raw_2(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_raw_2));
+            ax_r1 = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Rel Diff'), ax_raw_1));
+            ax_dc = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricConstBoundary - Cliff''s Delta'), ax_raw_1));
+
+            testCase.verifyEqual(ax_d1.XLabel.String, '|Cliff''s Delta|', ...
+                'Raw Cliff''s Delta histogram must label X-axis as |Cliff''s Delta|');
+
+            hist_d1 = findall(ax_d1, 'Type', 'Histogram');
+            hist_d2 = findall(ax_d2, 'Type', 'Histogram');
+            hist_r1 = findall(ax_r1, 'Type', 'Histogram');
+            hist_dc = findall(ax_dc, 'Type', 'Histogram');
+
+            testCase.verifyEqual(hist_d1.Values, hist_d2.Values, 'AbsTol', 1e-12, ...
+                '|Cliff''s Delta| histogram must be invariant to dataset column order / sign reversal');
+            testCase.verifyEqual(hist_d1.BinEdges, hist_d2.BinEdges, 'AbsTol', 1e-12);
+
+            testCase.verifyEqual(sum(hist_d1.Values), 1.0, 'AbsTol', 1e-12, 'All finite |Cliff''s Delta| values incl. 0 and 1 must be binned');
+            testCase.verifyEqual(sum(hist_r1.Values), 1.0, 'AbsTol', 1e-12, 'All finite RelDiff values incl. 0 and 2 must be binned');
+            testCase.verifyGreaterThanOrEqual(hist_d1.BinEdges(1), 0, '|Cliff''s Delta| bins must not extend below 0');
+            testCase.verifyLessThanOrEqual(hist_d1.BinEdges(end), 1, '|Cliff''s Delta| bins must not extend above 1');
+            testCase.verifyGreaterThanOrEqual(hist_r1.BinEdges(1), 0, 'RelDiff bins must not extend below 0');
+            testCase.verifyLessThanOrEqual(hist_r1.BinEdges(end), 2, 'RelDiff bins must not extend above 2');
+            testCase.verifyEqual(diff(hist_d1.BinEdges), repmat(hist_d1.BinEdges(2) - hist_d1.BinEdges(1), 1, numel(hist_d1.Values)), ...
+                'AbsTol', 1e-12, 'All |Cliff''s Delta| bins must have strictly equal width');
+            testCase.verifyEqual(ax_d1.XLim, [hist_d1.BinEdges(1), hist_d1.BinEdges(end)], 'AbsTol', 1e-12);
+            testCase.verifyEqual(ax_r1.XLim, [hist_r1.BinEdges(1), hist_r1.BinEdges(end)], 'AbsTol', 1e-12);
+
+            % Constant boundary data (all |d| = 1) must remain strictly inside [0, 1]
+            testCase.verifyGreaterThanOrEqual(hist_dc.BinEdges(1), 0);
+            testCase.verifyLessThanOrEqual(hist_dc.BinEdges(end), 1);
+            testCase.verifyEqual(sum(hist_dc.Values), 1.0, 'AbsTol', 1e-12);
+
+            %% 3. Verify Plot 1 (Bootstrap Thresholds) Bins & Absence of KDE Overlays
+            ax_thr_1 = findall(h_thr_1, 'Type', 'axes');
+            ax_td1 = ax_thr_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Cliff''s Delta'), ax_thr_1));
+            ax_tdc = ax_thr_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricConstBoundary - Cliff''s Delta'), ax_thr_1));
+            ax_tr1 = ax_thr_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Rel Diff'), ax_thr_1));
+            hist_td1 = findall(ax_td1, 'Type', 'Histogram');
+            hist_tdc = findall(ax_tdc, 'Type', 'Histogram');
+            hist_tr1 = findall(ax_tr1, 'Type', 'Histogram');
+
+            testCase.verifyGreaterThanOrEqual(hist_td1.BinEdges(1), 0);
+            testCase.verifyLessThanOrEqual(hist_td1.BinEdges(end), 1);
+            testCase.verifyEqual(sum(hist_td1.Values), 1.0, 'AbsTol', 1e-12);
+            testCase.verifyLessThanOrEqual(hist_tdc.BinEdges(end), 1, 'Plot 1 constant |d|=1 bar must not extend past 1');
+            testCase.verifyGreaterThanOrEqual(hist_tr1.BinEdges(1), 0);
+            testCase.verifyLessThanOrEqual(hist_tr1.BinEdges(end), 2);
+            testCase.verifyEqual(sum(hist_tr1.Values), 1.0, 'AbsTol', 1e-12);
+
+            % Pure probability histogram: no KDE overlay line
+            testCase.verifyEmpty(findall(ax_d1, 'Type', 'Line'), 'Raw |Cliff''s Delta| histogram must not draw a KDE overlay');
+            testCase.verifyEmpty(findall(ax_r1, 'Type', 'Line'), 'Raw RelDiff histogram must not draw a KDE overlay');
+        end
+
+        function test_threshold_distributions_fixed_and_mixed_overlays(testCase, lang)
+            % Case: Fixed & Mixed Threshold Overlays in threshold_distributions
+            % Description: Verifies (1) all-fixed mode skips Plot 1 and overlays exact
+            %              fixed/SEM ConstantLines on Plot 2, and (2) mixed mode shows
+            %              placeholders for fixed tiles and histograms for dynamic tiles.
+
+            data = build_threshold_distribution_data();
+            styles = HERA.design('light', 4, false);
+            fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            tmp_dir = fixture.Folder;
+
+            %% 1. All-Fixed Mode with SEM Override on RelDiff
+            cfg_fix = struct('timestamp', 'TestThrFixed', 'fixed_d_thresh', [0.35, 0.50], ...
+                'fixed_rel_thresh', [0.05, 0.25], 'fixed_rel_sem_cap', true);
+            spec_fix = HERA.run.resolve_fixed_thresholds(cfg_fix, 2, lang);
+            [h_thr_f, h_raw_f] = HERA.test.TestHelper.runQuiet(@() HERA.plot.threshold_distributions( ...
+                {[], []}, {[], []}, data.d_mat(:, 1:2), data.r_mat(:, 1:2), ...
+                [0.35, 0.50], [0.18, 0.25], [NaN, NaN], 0, {'M1', 'M2'}, styles, lang, tmp_dir, cfg_fix, spec_fix));
+            testCase.addTeardown(@() close([h_thr_f(isgraphics(h_thr_f)), h_raw_f(isgraphics(h_raw_f))]));
+
+            testCase.verifyEmpty(h_thr_f, 'Plot 1 must be skipped when all thresholds are fixed');
+            testCase.verifyTrue(isgraphics(h_raw_f), 'Plot 2 must still render in all-fixed mode');
+            ax_raw_f = findall(h_raw_f, 'Type', 'axes');
+            ax_fd1 = ax_raw_f(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Cliff''s Delta'), ax_raw_f));
+            ax_fr1 = ax_raw_f(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Rel Diff'), ax_raw_f));
+            ax_fr2 = ax_raw_f(arrayfun(@(a) strcmp(a.Title.String, 'M2 - Rel Diff'), ax_raw_f));
+            xl_fd1 = findall(ax_fd1, 'Type', 'ConstantLine');
+            xl_fr1 = findall(ax_fr1, 'Type', 'ConstantLine');
+            xl_fr2 = findall(ax_fr2, 'Type', 'ConstantLine');
+            testCase.verifyEqual(sort([xl_fd1.Value]), 0.35, 'AbsTol', 1e-12, 'Fixed Cliff''s Delta line must be drawn at 0.35');
+            testCase.verifyEqual(sort([xl_fr1.Value]), [0.05, 0.18], 'AbsTol', 1e-12, 'SEM-capped fixed RelDiff must draw both fixed (0.05) and SEM (0.18) lines');
+            testCase.verifyEqual(sort([xl_fr2.Value]), 0.25, 'AbsTol', 1e-12, 'Uncapped fixed RelDiff must draw only the fixed (0.25) line');
+
+            %% 2. Mixed Mode (Placeholder on Fixed Tiles, Histogram on Dynamic Tiles)
+            cfg_mix = struct('timestamp', 'TestThrMixed', 'fixed_d_thresh', [0.35, NaN], ...
+                'fixed_rel_thresh', [NaN, 0.25], 'fixed_rel_sem_cap', false);
+            spec_mix = HERA.run.resolve_fixed_thresholds(cfg_mix, 2, lang);
+            [h_thr_m, h_raw_m] = HERA.test.TestHelper.runQuiet(@() HERA.plot.threshold_distributions( ...
+                {[], data.boot_d{1}}, {data.boot_r{1}, []}, data.d_mat(:, 1:2), data.r_mat(:, 1:2), ...
+                [0.35, 0.30], [0.18, 0.25], [0.12, NaN], 100, {'M1', 'M2'}, styles, lang, tmp_dir, cfg_mix, spec_mix));
+            testCase.addTeardown(@() close([h_thr_m(isgraphics(h_thr_m)), h_raw_m(isgraphics(h_raw_m))]));
+
+            testCase.verifyTrue(isgraphics(h_thr_m) && isgraphics(h_raw_m), 'Both plots must render in mixed mode');
+            ax_thr_m = findall(h_thr_m, 'Type', 'axes');
+            ax_raw_m = findall(h_raw_m, 'Type', 'axes');
+            ax_mt_d1 = ax_thr_m(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Cliff''s Delta'), ax_thr_m));
+            ax_mt_d2 = ax_thr_m(arrayfun(@(a) strcmp(a.Title.String, 'M2 - Cliff''s Delta'), ax_thr_m));
+            ax_mr_d1 = ax_raw_m(arrayfun(@(a) strcmp(a.Title.String, 'M1 - Cliff''s Delta'), ax_raw_m));
+            ax_mr_d2 = ax_raw_m(arrayfun(@(a) strcmp(a.Title.String, 'M2 - Cliff''s Delta'), ax_raw_m));
+            testCase.verifyEmpty(findall(ax_mt_d1, 'Type', 'Histogram'), 'Fixed tile in Plot 1 must show placeholder, not histogram');
+            testCase.verifyNotEmpty(findall(ax_mt_d2, 'Type', 'Histogram'), 'Dynamic tile in Plot 1 must show bootstrap histogram');
+            testCase.verifyEqual([findall(ax_mr_d1, 'Type', 'ConstantLine').Value], 0.35, 'AbsTol', 1e-12);
+            testCase.verifyEmpty(findall(ax_mr_d2, 'Type', 'ConstantLine'), 'Dynamic tile in Plot 2 must not draw a fixed threshold line');
+        end
+
+        function test_bca_convergence_plots_robust_and_simple(testCase, lang)
+            % Case: BCa Convergence Plots (Robust Smoothing + Elbow & Simple/Dark Mode)
+            % Description: Exercises HERA.plot.bca_convergence global and detailed tiled
+            %              figures, PNG artifact exports, robust smoothing, and elbow markers.
+
+            [B_vec, overall_stab, stab_mat, cfg, styles_light, styles_dark] = build_convergence_plot_data();
+            fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            tmp_dir = fixture.Folder;
+
+            %% 1. Robust Smoothing + Local Elbow Markers (2 Metrics -> 4 Detailed Tiles)
+            [h_glob, h_det] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_convergence( ...
+                B_vec, overall_stab, stab_mat, 150, cfg, {'M1', 'M2'}, tmp_dir, styles_light, lang, [3, 2, 3, 4]));
+            testCase.addTeardown(@() close([h_glob(isgraphics(h_glob)), h_det(isgraphics(h_det))]));
+
+            testCase.verifyTrue(isgraphics(h_glob), 'bca_convergence must return a valid global figure');
+            testCase.verifyTrue(isgraphics(h_det), 'bca_convergence must return a valid detailed figure');
+            testCase.verifyEqual(numel(findall(h_det, 'Type', 'axes')), 4, ...
+                '2 metrics x 2 effect types must render 4 detailed convergence tiles');
+            testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'CI_Histograms', '*TestConvPlots*.png')), ...
+                'bca_convergence must save global and detailed PNG artifacts');
+
+            %% 2. Simple (Unsmoothed) Mode Without Elbows on Dark Theme
+            cfg_simple = cfg;
+            cfg_simple.timestamp = 'TestConvSimple';
+            cfg_simple.bootstrap_ci.smoothing_window = [];
+            cfg_simple.bootstrap_ci.convergence_streak_needed = [];
+            [h_glob2, h_det2] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_convergence( ...
+                B_vec, overall_stab, stab_mat(:, 1, :), 250, cfg_simple, {'M1'}, tmp_dir, styles_dark, lang));
+            testCase.addTeardown(@() close([h_glob2(isgraphics(h_glob2)), h_det2(isgraphics(h_det2))]));
+            testCase.verifyTrue(isgraphics(h_glob2) && isgraphics(h_det2));
+            testCase.verifyEqual(numel(findall(h_det2, 'Type', 'axes')), 2, ...
+                '1 metric x 2 effect types must render 2 detailed convergence tiles');
+            testCase.verifyEqual(h_glob2.Color, styles_dark.colors.background, ...
+                'Simple/dark BCa convergence figure must apply dark background color');
+            testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'CI_Histograms', '*TestConvSimple*.png')), ...
+                'Simple/dark bca_convergence must save PNG artifacts');
+        end
+
+        function test_rank_convergence_plots_elbow_and_converged(testCase, lang)
+            % Case: Rank Stability Convergence Plots (Elbow Guide & Converged/Dark Mode)
+            % Description: Exercises HERA.plot.rank_convergence for non-converged elbow
+            %              marker rendering and converged simple dark-theme rendering.
+
+            [B_vec, overall_stab, ~, cfg, styles_light, styles_dark] = build_convergence_plot_data();
+
+            %% 1. Non-Converged Robust Mode with Elbow Marker (selected_B at Right Edge)
+            h_rk1 = HERA.test.TestHelper.runQuiet(@() HERA.plot.rank_convergence( ...
+                B_vec, overall_stab, 250, false, 3, cfg, styles_light, lang));
+            testCase.addTeardown(@() close(h_rk1(isgraphics(h_rk1))));
+            testCase.verifyTrue(isgraphics(h_rk1), 'rank_convergence must return a valid figure (elbow path)');
+            ax_rk1 = findall(h_rk1, 'Type', 'axes');
+            testCase.verifyNotEmpty(findall(ax_rk1, 'Type', 'ConstantLine'), ...
+                'Non-converged rank_convergence with elbow_idx must draw vertical elbow guide line');
+
+            %% 2. Converged Simple Mode Without Elbow on Dark Theme
+            cfg_simple = cfg;
+            cfg_simple.timestamp = 'TestConvSimple';
+            cfg_simple.bootstrap_ranks.smoothing_window = [];
+            cfg_simple.bootstrap_ranks.convergence_streak_needed = [];
+            h_rk2 = HERA.test.TestHelper.runQuiet(@() HERA.plot.rank_convergence( ...
+                B_vec, overall_stab, 150, true, [], cfg_simple, styles_dark, lang));
+            testCase.addTeardown(@() close(h_rk2(isgraphics(h_rk2))));
+            testCase.verifyTrue(isgraphics(h_rk2), 'rank_convergence must return a valid figure (converged path)');
+            ax_rk2 = findall(h_rk2, 'Type', 'axes');
+            testCase.verifyEqual(h_rk2.Color, styles_dark.colors.background, ...
+                'Converged dark-theme rank_convergence figure must apply dark background');
+            testCase.verifyEqual(ax_rk2.Color, styles_dark.colors.background, ...
+                'Converged dark-theme rank_convergence axes must apply dark background');
+            testCase.verifyEmpty(findall(ax_rk2, 'Type', 'ConstantLine'), ...
+                'Converged rank_convergence without elbow_idx must not draw an elbow guide line');
+            testCase.verifyEqual(numel(findall(ax_rk2, 'Type', 'Line')), 2, ...
+                'Simple converged rank_convergence must plot 1 unsmoothed curve and 1 selected-B marker');
+        end
+
+    end
+end
+
+function data = build_threshold_distribution_data()
+    % Builds shared synthetic raw/bootstrap effect-size arrays incl. constant & NaN columns.
+    d_vals = [-1.0; -0.8; -0.4; 0.0; 0.25; 0.6; 0.8; 1.0; NaN];
+    rel_vals = [0.0; 0.12; 0.35; 0.55; 0.90; 1.40; 1.85; 2.0; NaN];
+    data = struct();
+    data.boot_d = {[0.35; 0.40; 0.45; 0.50; NaN], [1.0; 1.0; 1.0], NaN(5, 1)};
+    data.boot_r = {[0.10; 0.15; 0.20; 0.25; NaN], [0.0; 0.0; 0.0], NaN(5, 1)};
+    data.d_mat = [d_vals, ones(size(d_vals)), NaN(size(d_vals))];
+    data.r_mat = [rel_vals, zeros(size(rel_vals)), NaN(size(rel_vals))];
+    data.d_thr = [0.30, 1.0, NaN];
+    data.r_thr = [0.18, 0.0, NaN];
+    data.r_thr_b = [0.12, 0.0, NaN];
+end
+
+function [B_vec, overall_stab, stab_mat, cfg, styles_light, styles_dark] = build_convergence_plot_data()
+    % Builds shared synthetic stability curves, config, and theme styles for convergence plots.
+    B_vec = [50, 100, 150, 200, 250];
+    overall_stab = [0.12, 0.08, 0.05, 0.03, 0.025];
+    % [2 effect types x 2 metrics x 5 steps]
+    stab_mat = zeros(2, 2, numel(B_vec));
+    stab_mat(1, 1, :) = [0.14, 0.09, 0.05, 0.03, 0.02];
+    stab_mat(1, 2, :) = [0.11, 0.08, 0.05, 0.03, 0.025];
+    stab_mat(2, 1, :) = [0.13, 0.07, 0.04, 0.03, 0.028];
+    stab_mat(2, 2, :) = [0.10, 0.08, 0.06, 0.035, 0.027];
+
+    cfg = struct();
+    cfg.timestamp = 'TestConvPlots';
+    cfg.bootstrap_ci = struct('n_trials', 5, 'smoothing_window', 3, 'convergence_streak_needed', 2);
+    cfg.bootstrap_ranks = struct('n_trials', 5, 'smoothing_window', 3, 'convergence_streak_needed', 2);
+
+    styles_light = HERA.design('light', 4, false);
+    styles_dark = HERA.design('dark', 4, false);
+end
