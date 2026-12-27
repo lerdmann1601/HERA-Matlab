@@ -1,21 +1,29 @@
-graph TD
-    %% Styling
-    classDef default fill:#ffffff,stroke:#333,stroke-width:2px,color:#000;
-    classDef highlight fill:#e6f3ff,stroke:#0066cc,stroke-width:3px,color:#000;
-    classDef start fill:#f9f9f9,stroke:#666,stroke-width:2px,color:#000;
+%%{init: {'theme': 'default', 'themeVariables': {'fontFamily': '"Trebuchet MS", Verdana, Arial, sans-serif', 'fontSize': '15px'}, 'flowchart': {'nodeSpacing': 26, 'rankSpacing': 56, 'padding': 14}}}%%
+flowchart LR
+    %% Styling (unified HERA diagram palette matching hierarchical_logic.mmd)
+    classDef default fill:#ffffff,stroke:#333333,stroke-width:2px,color:#000000;
+    classDef highlight fill:#e6f3ff,stroke:#0066cc,stroke-width:3px,color:#000000,font-weight:bold;
+    classDef start fill:#f9f9f9,stroke:#666666,stroke-width:2px,color:#000000,font-weight:bold;
+    classDef prep fill:#f4f8fc,stroke:#0066cc,stroke-width:2px,stroke-dasharray: 5 3,color:#000000;
 
-    A[User Configuration]:::start --> B{Number of Metrics}
-    B -- 1 Metric --> C["Stage 1 Only<br/>(M1)"]
-    B -- 2 Metrics --> D{Mode Selection}
-    D -- Compensatory --> E["Stage 1 + Stage 2<br/>(M1_M2)"]
-    D -- Bounded Tie-Break --> F["Stage 1 + Stage 3a<br/>(M1_M3A)"]
-    D -- Lexicographic --> G["Stage 1 + Stage 3b<br/>(M1_M3B)"]
-    D -- Non-Hierarchical --> L["Pooled Net-Wins<br/>(M1_POOLED)"]
-    B -- 3 Metrics --> I{Mode Selection}
-    I -- Compensatory --> J["Stage 1 + 2 + 3a/3b<br/>(M1_M2_M3)"]
-    I -- Lexicographic --> K["Stage 1 + 3b + 3b<br/>(M1_M3B_M3B)"]
-    I -- Non-Hierarchical --> M["Pooled Net-Wins<br/>(M1_POOLED)"]
-    C --> H[Final Ranking]:::highlight
+    A["User Configuration"]:::start --> B{"Number of<br/>Metrics (M)"}
+
+    B -- "M &gt; 3 (or M &ge; 2)<br/>Aggregate-then-Rank" --> P["<b>Data Preparation</b><br/>(HERA.prepare_data)<br/>Weight-Free Composite"]:::prep
+    P --> C["<b>Stage 1 Only</b><br/>(M1)"]
+    B -- "M = 1" --> C
+
+    B -- "M = 2" --> D{"Mode<br/>Selection"}
+    D -- "Compensatory" --> E["<b>Stage 1 + Stage 2</b><br/>(M1_M2)"]
+    D -- "Bounded Tie-Break" --> F["<b>Stage 1 + Stage 3a</b><br/>(M1_M3A)"]
+    D -- "Lexicographic" --> G["<b>Stage 1 + Stage 3b</b><br/>(M1_M3B)"]
+    D -- "Non-Hierarchical" --> L["<b>Pooled Net-Wins</b><br/>(M1_POOLED)"]
+
+    B -- "M = 3" --> I{"Mode<br/>Selection"}
+    I -- "Compensatory" --> J["<b>Stage 1 + 2 + 3a/3b</b><br/>(M1_M2_M3)"]
+    I -- "Lexicographic" --> K["<b>Stage 1 + 3b + 3b</b><br/>(M1_M3B_M3B)"]
+    I -- "Non-Hierarchical" --> M["<b>Pooled Net-Wins</b><br/>(M1_POOLED)"]
+
+    C --> H["Final Ranking"]:::highlight
     E --> H
     F --> H
     G --> H
