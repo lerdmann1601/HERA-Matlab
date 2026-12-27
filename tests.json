@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "label": "MATLAB Tests",
+  "message": "76/76 passing",
+  "color": "27AE60",
+  "labelColor": "333333",
+  "style": "flat-square",
+  "namedLogo": "githubactions",
+  "logoColor": "FFFFFF",
+  "cacheSeconds": 3600
+}
