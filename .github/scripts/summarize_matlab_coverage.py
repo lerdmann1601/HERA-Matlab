@@ -58,6 +58,18 @@ def package_group(rel_path: str) -> str:
     return "+HERA (core)" if rel_path.endswith(".m") else (parts[0] or "(root)")
 
 
+# HERA-aligned Shields.io styling constants
+BADGE_LABEL_COLOR = "333333"
+BADGE_STYLE = "flat-square"
+BADGE_CACHE_SECONDS = 3600
+COVERAGE_LOGO_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
+    "<path fill='#FFFFFF' d='M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 "
+    "4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.06 13.54L7.4 12l1.41-1.41 "
+    "2.12 2.12 4.24-4.24 1.41 1.41-5.64 5.66z'/></svg>"
+)
+
+
 def status_icon(pct: float | None) -> str:
     """Return a clean traffic-light status indicator for coverage percentage."""
     if pct is None:
@@ -67,6 +79,83 @@ def status_icon(pct: float | None) -> str:
     if pct >= 50.0:
         return "🟡"
     return "🔴"
+
+
+def coverage_badge_color(pct: float | None) -> str:
+    """Return an industry-standard, HERA-harmonized hex color for coverage percentage."""
+    if pct is None:
+        return "828282"
+    if pct >= 90.0:
+        return "219653"
+    if pct >= 80.0:
+        return "27AE60"
+    if pct >= 70.0:
+        return "97CA00"
+    if pct >= 60.0:
+        return "F2C94C"
+    if pct >= 50.0:
+        return "F2994A"
+    return "EB5757"
+
+
+def build_coverage_badge(coverage: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Build a Shields.io Endpoint v1 JSON payload for production statement coverage."""
+    if coverage is None or coverage.get("lines_valid", 0) <= 0:
+        return None
+    pct_str, pct_val = format_pct(coverage["lines_covered"], coverage["lines_valid"])
+    return {
+        "schemaVersion": 1,
+        "label": "Coverage",
+        "message": pct_str,
+        "color": coverage_badge_color(pct_val),
+        "labelColor": BADGE_LABEL_COLOR,
+        "style": BADGE_STYLE,
+        "logoSvg": COVERAGE_LOGO_SVG,
+        "cacheSeconds": BADGE_CACHE_SECONDS,
+    }
+
+
+def build_tests_badge(junit: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Build a Shields.io Endpoint v1 JSON payload for the MATLAB validation suite."""
+    if junit is None or junit.get("tests", 0) <= 0:
+        return None
+    failed = junit["failures"] + junit["errors"]
+    all_passed = failed == 0
+    payload: dict[str, Any] = {
+        "schemaVersion": 1,
+        "label": "MATLAB Tests",
+        "message": f"{junit['passed']}/{junit['tests']} passing" if all_passed else f"{failed}/{junit['tests']} failing",
+        "color": "27AE60" if all_passed else "EB5757",
+        "labelColor": BADGE_LABEL_COLOR,
+        "style": BADGE_STYLE,
+        "namedLogo": "githubactions",
+        "logoColor": "FFFFFF",
+        "cacheSeconds": BADGE_CACHE_SECONDS,
+    }
+    if not all_passed:
+        payload["isError"] = True
+    return payload
+
+
+def write_badge_files(
+    badge_dir: Path,
+    coverage: dict[str, Any] | None,
+    junit: dict[str, Any] | None,
+) -> list[Path]:
+    """Write valid Shields.io endpoint JSON files (coverage.json, tests.json) into badge_dir."""
+    written: list[Path] = []
+    payloads = {
+        "coverage.json": build_coverage_badge(coverage),
+        "tests.json": build_tests_badge(junit),
+    }
+    for filename, payload in payloads.items():
+        if payload is None:
+            continue
+        badge_dir.mkdir(parents=True, exist_ok=True)
+        out_path = badge_dir / filename
+        out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        written.append(out_path)
+    return written
 
 
 def safe_nonneg_int(value: str | None) -> int:
@@ -375,6 +464,12 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path(os.environ["GITHUB_STEP_SUMMARY"]) if os.environ.get("GITHUB_STEP_SUMMARY") else None,
     )
+    parser.add_argument(
+        "--badge-dir",
+        type=Path,
+        default=None,
+        help="Optional directory to write Shields.io endpoint JSON badges (coverage.json, tests.json).",
+    )
     args = parser.parse_args(argv)
 
     coverage = parse_cobertura(args.coverage_xml)
@@ -388,6 +483,9 @@ def main(argv: list[str] | None = None) -> int:
         args.summary_file.parent.mkdir(parents=True, exist_ok=True)
         with args.summary_file.open("a", encoding="utf-8") as fh:
             fh.write(markdown + "\n")
+
+    if args.badge_dir is not None:
+        write_badge_files(args.badge_dir, coverage, junit)
 
     return 0
 

@@ -13,6 +13,15 @@
     border-radius: 4px;
 }
 
+/* Keep Shields.io status badges crisp and inline inside the README overview header */
+.md-content__inner img[src*="img.shields.io"] {
+    display: inline-block;
+    margin: 2px 1px;
+    box-shadow: none;
+    border-radius: 0;
+    vertical-align: middle;
+}
+
 /**
  * 2. Bibliography (Pandoc/Refs)
  *    Styling for references and citations.

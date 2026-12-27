@@ -42,7 +42,7 @@ jobs:
     name: MATLAB Tests, Coverage & codeIssues
     if: github.event_name == 'release' || inputs.run_tests
     permissions:
-      contents: read
+      contents: write
       checks: write
       actions: read
     uses: ./.github/workflows/manual_test.yml

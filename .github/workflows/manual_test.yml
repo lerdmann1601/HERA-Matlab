@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   checks: write
   actions: read
 
@@ -51,7 +51,56 @@ jobs:
             --coverage-xml tests/logs/coverage.xml \
             --junit-xml tests/logs/testResults.xml \
             --code-issues-json tests/logs/code_issues.json \
-            --trigger "$TRIGGER_LABEL"
+            --trigger "$TRIGGER_LABEL" \
+            --badge-dir tests/logs/badges
+
+      - name: Publish Status Badges (badges branch)
+        if: >-
+          (success() || failure()) &&
+          steps.setup-matlab.outcome == 'success' &&
+          (github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease)) &&
+          (hashFiles('tests/logs/badges/coverage.json') != '' || hashFiles('tests/logs/badges/tests.json') != '')
+        env:
+          TRIGGER_LABEL: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          BADGE_DIR="$(mktemp -d)"
+          trap 'git worktree remove --force "$BADGE_DIR" 2>/dev/null || true; git branch -D badges 2>/dev/null || true; rm -rf "$BADGE_DIR"' EXIT
+
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch --depth 1 origin badges
+            git worktree add --detach "$BADGE_DIR" FETCH_HEAD
+          else
+            git worktree add --detach "$BADGE_DIR" HEAD
+            git -C "$BADGE_DIR" checkout --orphan badges
+            git -C "$BADGE_DIR" rm -rf --ignore-unmatch . >/dev/null 2>&1 || true
+          fi
+
+          for badge_file in coverage.json tests.json; do
+            if [ -f "tests/logs/badges/$badge_file" ]; then
+              cp "tests/logs/badges/$badge_file" "$BADGE_DIR/$badge_file"
+            fi
+          done
+
+          cat > "$BADGE_DIR/README.md" <<'EOF'
+          # HERA Status Badges
+
+          This orphan branch stores Shields.io endpoint JSON payloads automatically updated
+          by `.github/workflows/manual_test.yml` (`Testing HERA`) on `main` and official releases.
+
+          - `coverage.json` — Production statement coverage across `+HERA`
+          - `tests.json` — MATLAB validation suite pass/fail status
+          EOF
+
+          git -C "$BADGE_DIR" config user.name "github-actions[bot]"
+          git -C "$BADGE_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$BADGE_DIR" add -A
+          if git -C "$BADGE_DIR" diff --cached --quiet; then
+            echo "Status badges unchanged; skipping push."
+          else
+            git -C "$BADGE_DIR" commit -m "ci(badges): update MATLAB test and coverage badges (${TRIGGER_LABEL})"
+            git -C "$BADGE_DIR" push origin HEAD:refs/heads/badges
+          fi
 
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
@@ -72,4 +121,5 @@ jobs:
             tests/logs/*.txt
             tests/logs/*.xml
             tests/logs/code_issues.json
+            tests/logs/badges/*.json
             tests/logs/coverage_html/

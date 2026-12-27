@@ -1823,6 +1823,147 @@ class TestMatlabCoverageSummary(unittest.TestCase):
             self.assertIn("`testResults.xml` not found", out)
             self.assertIn("`coverage.xml` not found", out)
 
+    def test_badge_json_generation_and_color_scale(self):
+        """Verifies Shields.io endpoint JSON badge generation and industry-standard color tiers."""
+        import contextlib
+        import io
+        import json
+
+        mod = self._load_module()
+
+        # Verify HERA-harmonized industry-standard color thresholds
+        self.assertEqual(mod.coverage_badge_color(95.0), "219653")
+        self.assertEqual(mod.coverage_badge_color(85.0), "27AE60")
+        self.assertEqual(mod.coverage_badge_color(75.0), "97CA00")
+        self.assertEqual(mod.coverage_badge_color(65.0), "F2C94C")
+        self.assertEqual(mod.coverage_badge_color(55.0), "F2994A")
+        self.assertEqual(mod.coverage_badge_color(40.0), "EB5757")
+        self.assertEqual(mod.coverage_badge_color(None), "828282")
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cov_xml = tmp / "coverage.xml"
+            junit_xml = tmp / "testResults.xml"
+            summary_md = tmp / "summary.md"
+            badge_dir = tmp / "badges"
+
+            # 8 covered / 10 valid across all production files = 80.0% (includes interactive CLI file)
+            cov_xml.write_text(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<coverage>
+  <sources><source>/work/+HERA/</source></sources>
+  <packages>
+    <package name="HERA">
+      <classes>
+        <class name="core" filename="calculate_ranking.m">
+          <lines>
+            <line number="1" hits="1"/><line number="2" hits="1"/>
+            <line number="3" hits="1"/><line number="4" hits="1"/>
+            <line number="5" hits="1"/><line number="6" hits="1"/>
+            <line number="7" hits="1"/><line number="8" hits="1"/>
+          </lines>
+        </class>
+        <class name="menu" filename="+start/MainConfig.m">
+          <lines>
+            <line number="1" hits="0"/><line number="2" hits="0"/>
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
+""",
+                encoding="utf-8",
+            )
+            junit_xml.write_text(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="HERA.test.UnitTests" tests="85" failures="0" errors="0" skipped="0" time="42.0"/>
+</testsuites>
+""",
+                encoding="utf-8",
+            )
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = mod.main(
+                    [
+                        "--coverage-xml",
+                        str(cov_xml),
+                        "--junit-xml",
+                        str(junit_xml),
+                        "--summary-file",
+                        str(summary_md),
+                        "--badge-dir",
+                        str(badge_dir),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+
+            cov_badge = json.loads((badge_dir / "coverage.json").read_text(encoding="utf-8"))
+            self.assertEqual(cov_badge["schemaVersion"], 1)
+            self.assertEqual(cov_badge["label"], "Coverage")
+            self.assertEqual(cov_badge["message"], "80.0%")
+            self.assertEqual(cov_badge["color"], "27AE60")
+            self.assertEqual(cov_badge["labelColor"], "333333")
+            self.assertEqual(cov_badge["style"], "flat-square")
+            self.assertIn("xmlns='http://www.w3.org/2000/svg'", cov_badge["logoSvg"])
+            self.assertGreaterEqual(cov_badge["cacheSeconds"], 300)
+
+            tests_badge = json.loads((badge_dir / "tests.json").read_text(encoding="utf-8"))
+            self.assertEqual(tests_badge["schemaVersion"], 1)
+            self.assertEqual(tests_badge["label"], "MATLAB Tests")
+            self.assertEqual(tests_badge["message"], "85/85 passing")
+            self.assertEqual(tests_badge["color"], "27AE60")
+            self.assertEqual(tests_badge["labelColor"], "333333")
+            self.assertEqual(tests_badge["namedLogo"], "githubactions")
+            self.assertEqual(tests_badge["logoColor"], "FFFFFF")
+            self.assertNotIn("isError", tests_badge)
+
+    def test_badge_json_failing_tests_and_missing_reports(self):
+        """Verifies failing test suites emit an error badge and missing inputs never write N/A badges."""
+        import contextlib
+        import io
+        import json
+
+        mod = self._load_module()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            junit_xml = tmp / "testResults.xml"
+            badge_dir = tmp / "badges"
+            summary_md = tmp / "summary.md"
+
+            junit_xml.write_text(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="HERA.test.UnitTests" tests="10" failures="1" errors="1" skipped="0" time="3.2">
+    <testcase classname="HERA.test.UnitTests" name="test_fail"><failure message="boom"/></testcase>
+    <testcase classname="HERA.test.UnitTests" name="test_err"><error message="err"/></testcase>
+  </testsuite>
+</testsuites>
+""",
+                encoding="utf-8",
+            )
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = mod.main(
+                    [
+                        "--coverage-xml",
+                        str(tmp / "missing_cov.xml"),
+                        "--junit-xml",
+                        str(junit_xml),
+                        "--summary-file",
+                        str(summary_md),
+                        "--badge-dir",
+                        str(badge_dir),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertFalse((badge_dir / "coverage.json").exists())
+            tests_badge = json.loads((badge_dir / "tests.json").read_text(encoding="utf-8"))
+            self.assertEqual(tests_badge["message"], "2/10 failing")
+            self.assertEqual(tests_badge["color"], "EB5757")
+            self.assertTrue(tests_badge["isError"])
+
 
 if __name__ == "__main__":
     unittest.main()

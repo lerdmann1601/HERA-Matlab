@@ -5,15 +5,17 @@
 
 # Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm
 
-[![MATLAB](https://img.shields.io/badge/MATLAB-R2025b-orange.svg)](https://www.mathworks.com/products/matlab.html)
-[![File Exchange](https://www.mathworks.com/matlabcentral/images/matlab-file-exchange.svg)](https://www.mathworks.com/matlabcentral/fileexchange/183089-hera)
-[![View on PyPI](https://img.shields.io/badge/PyPI-View_on_PyPI-blue?logo=pypi)](https://pypi.org/project/hera-matlab/)
-[![View on GitHub](https://img.shields.io/badge/GitHub-View_on_GitHub-blue?logo=github)](https://github.com/lerdmann1601/HERA-Matlab)
-[![Issues](https://img.shields.io/github/issues/lerdmann1601/HERA-Matlab)](https://github.com/lerdmann1601/HERA-Matlab/issues)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Zenodo](https://img.shields.io/badge/Zenodo-10.5281%2Fzenodo.18274870-blue.svg)](https://doi.org/10.5281/zenodo.18274870)
-[![Preprint](https://img.shields.io/badge/Preprint-10.2139%2Fssrn.7227474-blue.svg)](https://doi.org/10.2139/ssrn.7227474)
-[![ORCID](https://img.shields.io/badge/ORCID-0009--0009--3758--7363-green.svg)](https://orcid.org/0009-0009-3758-7363)
+[![MATLAB Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flerdmann1601%2FHERA-Matlab%2Fbadges%2Ftests.json&style=flat-square)](https://github.com/lerdmann1601/HERA-Matlab/actions/workflows/manual_test.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flerdmann1601%2FHERA-Matlab%2Fbadges%2Fcoverage.json&style=flat-square)](https://github.com/lerdmann1601/HERA-Matlab/actions/workflows/manual_test.yml)
+[![MATLAB](https://img.shields.io/badge/MATLAB-R2025b-EB5757?style=flat-square&labelColor=333333)](https://www.mathworks.com/products/matlab.html)
+[![File Exchange](https://img.shields.io/badge/File_Exchange-MATLAB_Central-2F80ED?style=flat-square&labelColor=333333)](https://www.mathworks.com/matlabcentral/fileexchange/183089-hera)
+[![PyPI](https://img.shields.io/pypi/v/hera-matlab?style=flat-square&label=PyPI&labelColor=333333&color=2F80ED&logo=pypi&logoColor=FFFFFF)](https://pypi.org/project/hera-matlab/)
+[![GitHub](https://img.shields.io/github/v/release/lerdmann1601/HERA-Matlab?style=flat-square&label=GitHub&labelColor=333333&color=2F80ED&logo=github&logoColor=FFFFFF)](https://github.com/lerdmann1601/HERA-Matlab)
+[![Issues](https://img.shields.io/github/issues/lerdmann1601/HERA-Matlab?style=flat-square&label=Issues&labelColor=333333&color=2F80ED)](https://github.com/lerdmann1601/HERA-Matlab/issues)<br>
+[![License: MIT](https://img.shields.io/badge/License-MIT-F2C94C?style=flat-square&labelColor=333333)](https://opensource.org/licenses/MIT)
+[![Zenodo](https://img.shields.io/badge/Zenodo-10.5281%2Fzenodo.18274870-2F80ED?style=flat-square&labelColor=333333&logo=zenodo&logoColor=FFFFFF)](https://doi.org/10.5281/zenodo.18274870)
+[![Preprint](https://img.shields.io/badge/Preprint-10.2139%2Fssrn.7227474-2F80ED?style=flat-square&labelColor=333333&logo=doi&logoColor=FFFFFF)](https://doi.org/10.2139/ssrn.7227474)
+[![ORCID](https://img.shields.io/badge/ORCID-0009--0009--3758--7363-27AE60?style=flat-square&labelColor=333333&logo=orcid&logoColor=FFFFFF)](https://orcid.org/0009-0009-3758-7363)
 
 **Made for Scientific Benchmarking**
 
@@ -299,7 +301,7 @@ comprising **76 test cases** organized into four suites:
     integrity, subject-ID alignment validation, automatic bootstrap convergence
     reports, and the Monte Carlo convergence analysis study are working correctly.
 
-In addition, the repository includes **24 Python unit tests**
+In addition, the repository includes **26 Python unit tests**
 (`tests/python/test_python_interface.py`) covering Python wrapper marshaling,
 diary log capture, the cross-platform `hera-python` launcher & Jupyter kernel
 installer, runtime health checking, PyPI packaging, CI coverage reporting, and
@@ -353,7 +355,7 @@ Whenever a new GitHub Release is published (`release: [published]`), the unified
 **Release Verification & Publish to PyPI** pipeline (`publish_pypi.yml`) runs
 all three verification suites in parallel—**Testing HERA** (76 MATLAB tests +
 native Code Coverage + `codeIssues` static analysis gate), **Python Interface &
-Simulation Tests** (24 Python tests + `mypy`), and **Verify JVM-Free Runtime
+Simulation Tests** (26 Python tests + `mypy`), and **Verify JVM-Free Runtime
 (macOS Apple Silicon)**—and automatically publishes the pre-built release wheels
 to PyPI only after all three suites pass (skipping pre-releases). Each test
 workflow can also be triggered individually at any time:
@@ -364,8 +366,11 @@ workflow can also be triggered individually at any time:
 
 Each **Testing HERA** run publishes a JUnit test check, a Markdown coverage
 dashboard grouped by sub-package in the workflow Job Summary, and downloadable
-`test-logs-and-coverage` artifacts (including `coverage.xml` and the interactive
-MATLAB HTML report in `coverage_html/index.html`).
+`test-logs-and-coverage` artifacts (including `coverage.xml`, the interactive
+MATLAB HTML report in `coverage_html/index.html`, and the Shields.io badge JSON
+payloads). Runs on `main` and official releases also automatically update the
+dynamic **MATLAB Tests** and **Coverage** README badges via the orphan `badges`
+branch.
 
 ---
 
