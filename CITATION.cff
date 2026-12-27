@@ -20,5 +20,5 @@ keywords:
   - effect size
   - multi-criteria decision making
 abstract: >-
-  HERA is a MATLAB-based scientific ranking framework for paired benchmarking, designed to automate the objective comparison of algorithms, experimental conditions, or other methods with repeated measurements across one or multiple quality metrics (up to three metrics natively in hierarchical, lexicographic, or pooled modes, and arbitrary metric counts via weight-free data preparation).
-  It implements hierarchical-compensatory, lexicographic, and pooled ranking logic integrating non-parametric significance testing, robust effect size estimation (Cliff's Delta and Relative Mean Difference), and bootstrapping to produce data-driven or fixed thresholds and statistically robust rankings.
+  HERA is a MATLAB-based scientific ranking framework for paired benchmarking, designed to automate the objective comparison of algorithms, experimental conditions, or other methods with repeated measurements across up to three prioritized quality metrics.
+  It implements a hierarchical-compensatory logic integrating non-parametric significance testing, robust effect size estimation (Cliff's Delta and Relative Mean Difference), and bootstrapping to produce data-driven thresholds and statistically robust rankings, optionally complemented by established lexicographic, pooled, and multi-metric preprocessing workflows.
