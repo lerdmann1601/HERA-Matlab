@@ -8,7 +8,7 @@ flowchart LR
 
     A["User Configuration"]:::start --> B{"Number of<br/>Metrics (M)"}
 
-    B -- "M &gt; 3 (or M &ge; 2)<br/>Aggregate-then-Rank" --> P["<b>Data Preparation</b><br/>(HERA.prepare_data)<br/>Weight-Free Composite"]:::prep
+    B -- "M &gt; 3 (or M &ge; 2)<br/>Aggregate-then-Rank" --> P["<b>Data Preparation</b><br/>(Weight-Free Composite)"]:::prep
     P --> C["<b>Stage 1 Only</b><br/>(M1)"]
     B -- "M = 1" --> C
 
