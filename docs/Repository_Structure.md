@@ -12,7 +12,11 @@ HERA-Matlab/
 │   ├── +run/                      % Execution Logic
 │   ├── +start/                    % CLI & Configuration Logic
 │   ├── +stats/                    % Statistical Core (Cliff's Delta, Aggregate Metrics, Convergence)
-│   ├── +test/                     % Unit Test Suite
+│   ├── +test/                     % Modular Validation Suite (4 TestCase Orchestrators)
+│   │   ├── +unit/                 % Unit Test Modules (14 files)
+│   │   ├── +stats/                % Statistical Kernel Test Modules (4 files)
+│   │   ├── +cases/                % Scientific Test Cases (t01–t19)
+│   │   └── +system/               % End-to-End System Test Modules (5 files)
 │   ├── language/                  % Localization Files
 │   ├── bootstrap_ranking.m        % Cluster Bootstrap Analysis
 │   ├── borda_ranking.m            % Consensus Ranking
@@ -41,7 +45,8 @@ HERA-Matlab/
 ├── deploy/                        % Build Scripts (Standalone App, Toolbox, PyPI)
 ├── docs/                          % Documentation & Guides
 ├── paper/                         % Paper Resources
-├── tests/                         % Unit Test (MATLAB & Python) & Analysis Reports
+├── tests/                         % Validation Logs, Analysis Reports & Python Tests
+│   └── python/                    % Modular Python Test Suite (test_*.py + _helpers.py)
 ├── setup_HERA.m                   % Path Setup Script
 ├── CHANGELOG.md                   % Version History
 ├── CITATION.cff                   % Citation Metadata

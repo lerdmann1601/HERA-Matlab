@@ -2,73 +2,123 @@
 HERA Python Interface, Packaging & Simulation Validation Log (Example)
 ================================================================================
 Command:     python3 -m unittest discover -s tests/python -v
-Test Suite:  tests/python/test_python_interface.py
+Test Suite:  tests/python/test_*.py (8 modular suites + _helpers.py)
 Environment: Python 3.13.1 (Darwin arm64) | numpy 2.4.4 | pandas 2.2.3 | scipy 1.15.1 | matplotlib 3.9.3
-Timestamp:   2026-12-27 00:25:01
+Timestamp:   2026-12-27 10:36:43
 ================================================================================
 
 Running Python Test Suite...
 
-test_install_runtime_override_and_standard_paths (test_python_interface.TestInstallRuntime.test_install_runtime_override_and_standard_paths) ... ok
-test_dispatch_from_env_executes_script_module_and_code (test_python_interface.TestLauncher.test_dispatch_from_env_executes_script_module_and_code) ... ok
-test_install_jupyter_kernel_and_cli_modes (test_python_interface.TestLauncher.test_install_jupyter_kernel_and_cli_modes) ... ok
-test_launcher_flag_parsing_preserves_script_flags (test_python_interface.TestLauncher.test_launcher_flag_parsing_preserves_script_flags) ... ok
-test_linux_windows_env_and_runtime_discovery (test_python_interface.TestLauncher.test_linux_windows_env_and_runtime_discovery) ... ok
-test_macos_apple_silicon_vs_intel_and_env_preservation (test_python_interface.TestLauncher.test_macos_apple_silicon_vs_intel_and_env_preservation) ... ok
-test_cobertura_deduplication_and_markdown_summary (test_python_interface.TestMatlabCoverageSummary.test_cobertura_deduplication_and_markdown_summary) ... ok
-test_missing_reports_degrade_gracefully (test_python_interface.TestMatlabCoverageSummary.test_missing_reports_degrade_gracefully) ... ok
-test_cwd_independent_and_full_patching (test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching) ... ok
-test_patched_init_defers_bootstrap_for_cli_helpers (test_python_interface.TestPreparePyPI.test_patched_init_defers_bootstrap_for_cli_helpers) ... ok
-test_complex_array_rejected (test_python_interface.TestRuntimeWrapper.test_complex_array_rejected) ... ok
-test_diary_log_backfill_and_stdout_opt_out (test_python_interface.TestRuntimeWrapper.test_diary_log_backfill_and_stdout_opt_out) ... ok
-test_numeric_lists_paths_none_scalars_and_custom_data (test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data) ... ok
-test_prepare_data_marshaling_and_return_conversion (test_python_interface.TestRuntimeWrapper.test_prepare_data_marshaling_and_return_conversion) ... ok
-test_output_package_facade_and_direct_import (test_python_interface.TestSimulationOutputPackage.test_output_package_facade_and_direct_import) ... ok
-test_output_streaming_checkpoints_and_config_exports (test_python_interface.TestSimulationOutputPackage.test_output_streaming_checkpoints_and_config_exports) ... ok
-test_plot_cli_entrypoints_and_direct_import (test_python_interface.TestSimulationPlotPackage.test_plot_cli_entrypoints_and_direct_import) ... ok
-test_plot_package_exports_and_path_resolution (test_python_interface.TestSimulationPlotPackage.test_plot_package_exports_and_path_resolution) ... ok
-test_plot_pipeline_end_to_end_and_edge_cases (test_python_interface.TestSimulationPlotPackage.test_plot_pipeline_end_to_end_and_edge_cases) ... ok
-test_config_modes_and_engine_repo_root (test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root) ... ok
-test_reporting_sample_size_stratification_no_candidate_mixing (test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing) ... ok
-test_reporting_wilson_ci_and_ordinal_pi95_bounds (test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds) ... ok
-test_run_workflow_includes_ranking_mode (test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode) ... ok
-test_suppress_stdout_stderr_preserves_exceptions (test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions) ... ok
-test_synthesis_baseline_gradient_spans_exact_endpoints (test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints) ... ok
+test_badge_json_failing_tests_and_missing_reports (test_ci_coverage_summary.TestMatlabCoverageSummary.test_badge_json_failing_tests_and_missing_reports) ... ok
+test_badge_json_generation_and_color_scale (test_ci_coverage_summary.TestMatlabCoverageSummary.test_badge_json_generation_and_color_scale) ... ok
+test_cobertura_deduplication_and_markdown_summary (test_ci_coverage_summary.TestMatlabCoverageSummary.test_cobertura_deduplication_and_markdown_summary) ... ok
+test_missing_reports_degrade_gracefully (test_ci_coverage_summary.TestMatlabCoverageSummary.test_missing_reports_degrade_gracefully) ... ok
+test_end_to_end_runtime_detection_via_env_override (test_install_runtime.TestInstallRuntime.test_end_to_end_runtime_detection_via_env_override) ... ok
+test_standard_runtime_dirs_and_override_normalization (test_install_runtime.TestInstallRuntime.test_standard_runtime_dirs_and_override_normalization) ... ok
+test_launcher_flag_parsing_preserves_script_flags (test_launcher.TestLauncherArgumentParsing.test_launcher_flag_parsing_preserves_script_flags) ... ok
+test_python_target_attached_flags_stdin_dash_separator_and_unknown_flag (test_launcher.TestLauncherArgumentParsing.test_python_target_attached_flags_stdin_dash_separator_and_unknown_flag) ... ok
+test_cli_help_install_kernel_and_error_exit_codes (test_launcher.TestLauncherJupyterAndCli.test_cli_help_install_kernel_and_error_exit_codes) ... ok
+test_install_jupyter_kernel_fallback_console_script_and_windows_scripts (test_launcher.TestLauncherJupyterAndCli.test_install_jupyter_kernel_fallback_console_script_and_windows_scripts) ... ok
+test_install_jupyter_kernel_rejects_traversal_and_dot_names (test_launcher.TestLauncherJupyterAndCli.test_install_jupyter_kernel_rejects_traversal_and_dot_names) ... ok
+test_linux_runtime_discovery_and_ld_library_path_dedup (test_launcher.TestLauncherPlatformCommands.test_linux_runtime_discovery_and_ld_library_path_dedup) ... ok
+test_macos_apple_silicon_venv_launch_and_with_jvm_override (test_launcher.TestLauncherPlatformCommands.test_macos_apple_silicon_venv_launch_and_with_jvm_override) ... ok
+test_macos_intel_non_venv_pythonhome_and_env_flags (test_launcher.TestLauncherPlatformCommands.test_macos_intel_non_venv_pythonhome_and_env_flags) ... ok
+test_macos_repl_direct_launch_and_missing_runtime_error (test_launcher.TestLauncherPlatformCommands.test_macos_repl_direct_launch_and_missing_runtime_error) ... ok
+test_macos_runtime_normalization_arch_and_nested_root_validation (test_launcher.TestLauncherPlatformCommands.test_macos_runtime_normalization_arch_and_nested_root_validation) ... ok
+test_windows_runtime_discovery_and_path_prepending (test_launcher.TestLauncherPlatformCommands.test_windows_runtime_discovery_and_path_prepending) ... ok
+test_dispatch_inline_code_preserves_special_chars_and_main_isolation (test_launcher.TestLauncherSubprocessDispatch.test_dispatch_inline_code_preserves_special_chars_and_main_isolation) ... ok
+test_dispatch_module_runs_as_main_with_args (test_launcher.TestLauncherSubprocessDispatch.test_dispatch_module_runs_as_main_with_args) ... ok
+test_dispatch_safepath_preserves_pythonpath_and_missing_script_exits_2 (test_launcher.TestLauncherSubprocessDispatch.test_dispatch_safepath_preserves_pythonpath_and_missing_script_exits_2) ... ok
+test_dispatch_script_preserves_argv_path0_and_clears_spec (test_launcher.TestLauncherSubprocessDispatch.test_dispatch_script_preserves_argv_path0_and_clears_spec) ... ok
+test_dispatch_stdin_and_runnable_directory (test_launcher.TestLauncherSubprocessDispatch.test_dispatch_stdin_and_runnable_directory) ... ok
+test_cwd_independent_patching_and_package_assets (test_prepare_pypi.TestPreparePyPI.test_cwd_independent_patching_and_package_assets) ... ok
+test_patched_init_bootstraps_eagerly_for_regular_user_scripts (test_prepare_pypi.TestPreparePyPI.test_patched_init_bootstraps_eagerly_for_regular_user_scripts) ... ok
+test_patched_init_defers_bootstrap_for_module_and_console_helpers (test_prepare_pypi.TestPreparePyPI.test_patched_init_defers_bootstrap_for_module_and_console_helpers) ... ok
+test_prepare_pypi_upgrades_legacy_patched_init (test_prepare_pypi.TestPreparePyPI.test_prepare_pypi_upgrades_legacy_patched_init) ... ok
+test_rerun_idempotency_and_top_level_setup_indentation (test_prepare_pypi.TestPreparePyPI.test_rerun_idempotency_and_top_level_setup_indentation) ... ok
+test_early_abort_backfills_new_log_without_touching_stale_logs (test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_early_abort_backfills_new_log_without_touching_stale_logs) ... ok
+test_existing_non_empty_diary_is_never_overwritten (test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_existing_non_empty_diary_is_never_overwritten) ... ok
+test_explicit_stdout_and_background_options_bypass_capture (test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_explicit_stdout_and_background_options_bypass_capture) ... ok
+test_run_ranking_mirrors_stdout_and_backfills_empty_log (test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_run_ranking_mirrors_stdout_and_backfills_empty_log) ... ok
+test_start_ranking_modes_backfill_validation_convergence_and_batch_logs (test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_start_ranking_modes_backfill_validation_convergence_and_batch_logs) ... ok
+test_complex_array_rejected (test_runtime_wrapper.TestRuntimeWrapperMarshaling.test_complex_array_rejected) ... ok
+test_numeric_lists_paths_none_scalars_and_custom_data (test_runtime_wrapper.TestRuntimeWrapperMarshaling.test_numeric_lists_paths_none_scalars_and_custom_data) ... ok
+test_prepare_data_marshaling_and_return_conversion (test_runtime_wrapper.TestRuntimeWrapperMarshaling.test_prepare_data_marshaling_and_return_conversion) ... ok
+test_export_summary_csvs_and_global_summary_update (test_simulation_output.TestSimulationOutputPackage.test_export_summary_csvs_and_global_summary_update) ... ok
+test_output_package_facade_and_direct_import (test_simulation_output.TestSimulationOutputPackage.test_output_package_facade_and_direct_import) ... ok
+test_scenario_method_and_candidate_config_exports (test_simulation_output.TestSimulationOutputPackage.test_scenario_method_and_candidate_config_exports) ... ok
+test_streaming_csv_append_and_atomic_checkpoint (test_simulation_output.TestSimulationOutputPackage.test_streaming_csv_append_and_atomic_checkpoint) ... ok
+test_generate_all_plots_pipeline_outputs (test_simulation_plot.TestSimulationPlotPackage.test_generate_all_plots_pipeline_outputs) ... ok
+test_load_data_augments_regret_and_filters_baseline (test_simulation_plot.TestSimulationPlotPackage.test_load_data_augments_regret_and_filters_baseline) ... ok
+test_plot_cli_entrypoints_and_direct_import (test_simulation_plot.TestSimulationPlotPackage.test_plot_cli_entrypoints_and_direct_import) ... ok
+test_plot_package_exports_and_path_resolution (test_simulation_plot.TestSimulationPlotPackage.test_plot_package_exports_and_path_resolution) ... ok
+test_standalone_plots_fallbacks_and_superordinate_tables (test_simulation_plot.TestSimulationPlotPackage.test_standalone_plots_fallbacks_and_superordinate_tables) ... ok
+test_config_modes_and_engine_repo_root (test_simulation_utils.TestSimulationUtils.test_config_modes_and_engine_repo_root) ... ok
+test_reporting_sample_size_stratification_no_candidate_mixing (test_simulation_utils.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing) ... ok
+test_reporting_wilson_ci_and_ordinal_pi95_bounds (test_simulation_utils.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds) ... ok
+test_run_workflow_includes_ranking_mode (test_simulation_utils.TestSimulationUtils.test_run_workflow_includes_ranking_mode) ... ok
+test_suppress_stdout_stderr_preserves_exceptions (test_simulation_utils.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions) ... ok
+test_synthesis_baseline_gradient_spans_exact_endpoints (test_simulation_utils.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints) ... ok
 
 ----------------------------------------------------------------------
-Ran 25 tests in 53.735s
+Ran 50 tests in 30.505s
 
 OK
 
 Test Results Summary:
-    Name                                                                                                       Passed  Failed   Error  Duration [s]
-    _________________________________________________________________________________________________________  ______  ______  ______  ____________
+    Name                                                                                                                          Passed  Failed   Error  Duration [s]
+    ____________________________________________________________________________________________________________________________  ______  ______  ______  ____________
 
-    test_python_interface.TestInstallRuntime.test_install_runtime_override_and_standard_paths                    true   false   false      0.049848
-    test_python_interface.TestLauncher.test_dispatch_from_env_executes_script_module_and_code                    true   false   false      0.348164
-    test_python_interface.TestLauncher.test_install_jupyter_kernel_and_cli_modes                                 true   false   false      0.223226
-    test_python_interface.TestLauncher.test_launcher_flag_parsing_preserves_script_flags                         true   false   false      0.000072
-    test_python_interface.TestLauncher.test_linux_windows_env_and_runtime_discovery                              true   false   false      0.006242
-    test_python_interface.TestLauncher.test_macos_apple_silicon_vs_intel_and_env_preservation                    true   false   false      0.000981
-    test_python_interface.TestMatlabCoverageSummary.test_cobertura_deduplication_and_markdown_summary            true   false   false      0.008166
-    test_python_interface.TestMatlabCoverageSummary.test_missing_reports_degrade_gracefully                      true   false   false      0.001038
-    test_python_interface.TestPreparePyPI.test_cwd_independent_and_full_patching                                 true   false   false      0.195499
-    test_python_interface.TestPreparePyPI.test_patched_init_defers_bootstrap_for_cli_helpers                     true   false   false      0.199800
-    test_python_interface.TestRuntimeWrapper.test_complex_array_rejected                                         true   false   false      0.001380
-    test_python_interface.TestRuntimeWrapper.test_diary_log_backfill_and_stdout_opt_out                          true   false   false      0.006160
-    test_python_interface.TestRuntimeWrapper.test_numeric_lists_paths_none_scalars_and_custom_data               true   false   false      0.002502
-    test_python_interface.TestRuntimeWrapper.test_prepare_data_marshaling_and_return_conversion                  true   false   false      0.000623
-    test_python_interface.TestSimulationOutputPackage.test_output_package_facade_and_direct_import               true   false   false     26.385904
-    test_python_interface.TestSimulationOutputPackage.test_output_streaming_checkpoints_and_config_exports       true   false   false      1.228790
-    test_python_interface.TestSimulationPlotPackage.test_plot_cli_entrypoints_and_direct_import                  true   false   false      5.152672
-    test_python_interface.TestSimulationPlotPackage.test_plot_package_exports_and_path_resolution                true   false   false      0.071725
-    test_python_interface.TestSimulationPlotPackage.test_plot_pipeline_end_to_end_and_edge_cases                 true   false   false     19.832918
-    test_python_interface.TestSimulationUtils.test_config_modes_and_engine_repo_root                             true   false   false      0.000109
-    test_python_interface.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing      true   false   false      0.009707
-    test_python_interface.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds                   true   false   false      0.006734
-    test_python_interface.TestSimulationUtils.test_run_workflow_includes_ranking_mode                            true   false   false      0.001926
-    test_python_interface.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions                   true   false   false      0.000182
-    test_python_interface.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints             true   false   false      0.000033
+    test_ci_coverage_summary.TestMatlabCoverageSummary.test_badge_json_failing_tests_and_missing_reports                            true   false   false      0.009741
+    test_ci_coverage_summary.TestMatlabCoverageSummary.test_badge_json_generation_and_color_scale                                   true   false   false      0.002497
+    test_ci_coverage_summary.TestMatlabCoverageSummary.test_cobertura_deduplication_and_markdown_summary                            true   false   false      0.001612
+    test_ci_coverage_summary.TestMatlabCoverageSummary.test_missing_reports_degrade_gracefully                                      true   false   false      0.001029
+    test_install_runtime.TestInstallRuntime.test_end_to_end_runtime_detection_via_env_override                                      true   false   false      0.037621
+    test_install_runtime.TestInstallRuntime.test_standard_runtime_dirs_and_override_normalization                                   true   false   false      0.000967
+    test_launcher.TestLauncherArgumentParsing.test_launcher_flag_parsing_preserves_script_flags                                     true   false   false      0.001053
+    test_launcher.TestLauncherArgumentParsing.test_python_target_attached_flags_stdin_dash_separator_and_unknown_flag               true   false   false      0.000115
+    test_launcher.TestLauncherJupyterAndCli.test_cli_help_install_kernel_and_error_exit_codes                                       true   false   false      0.229682
+    test_launcher.TestLauncherJupyterAndCli.test_install_jupyter_kernel_fallback_console_script_and_windows_scripts                 true   false   false      0.003229
+    test_launcher.TestLauncherJupyterAndCli.test_install_jupyter_kernel_rejects_traversal_and_dot_names                             true   false   false      0.000732
+    test_launcher.TestLauncherPlatformCommands.test_linux_runtime_discovery_and_ld_library_path_dedup                               true   false   false      0.001845
+    test_launcher.TestLauncherPlatformCommands.test_macos_apple_silicon_venv_launch_and_with_jvm_override                           true   false   false      0.000090
+    test_launcher.TestLauncherPlatformCommands.test_macos_intel_non_venv_pythonhome_and_env_flags                                   true   false   false      0.000751
+    test_launcher.TestLauncherPlatformCommands.test_macos_repl_direct_launch_and_missing_runtime_error                              true   false   false      0.000032
+    test_launcher.TestLauncherPlatformCommands.test_macos_runtime_normalization_arch_and_nested_root_validation                     true   false   false      0.002390
+    test_launcher.TestLauncherPlatformCommands.test_windows_runtime_discovery_and_path_prepending                                   true   false   false      0.001436
+    test_launcher.TestLauncherSubprocessDispatch.test_dispatch_inline_code_preserves_special_chars_and_main_isolation               true   false   false      0.049442
+    test_launcher.TestLauncherSubprocessDispatch.test_dispatch_module_runs_as_main_with_args                                        true   false   false      0.049911
+    test_launcher.TestLauncherSubprocessDispatch.test_dispatch_safepath_preserves_pythonpath_and_missing_script_exits_2             true   false   false      0.097714
+    test_launcher.TestLauncherSubprocessDispatch.test_dispatch_script_preserves_argv_path0_and_clears_spec                          true   false   false      0.050820
+    test_launcher.TestLauncherSubprocessDispatch.test_dispatch_stdin_and_runnable_directory                                         true   false   false      0.094673
+    test_prepare_pypi.TestPreparePyPI.test_cwd_independent_patching_and_package_assets                                              true   false   false      0.052773
+    test_prepare_pypi.TestPreparePyPI.test_patched_init_bootstraps_eagerly_for_regular_user_scripts                                 true   false   false      0.086216
+    test_prepare_pypi.TestPreparePyPI.test_patched_init_defers_bootstrap_for_module_and_console_helpers                             true   false   false      0.138796
+    test_prepare_pypi.TestPreparePyPI.test_prepare_pypi_upgrades_legacy_patched_init                                                true   false   false      0.050114
+    test_prepare_pypi.TestPreparePyPI.test_rerun_idempotency_and_top_level_setup_indentation                                        true   false   false      0.189007
+    test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_early_abort_backfills_new_log_without_touching_stale_logs             true   false   false      0.003714
+    test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_existing_non_empty_diary_is_never_overwritten                         true   false   false      0.003999
+    test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_explicit_stdout_and_background_options_bypass_capture                 true   false   false      0.000824
+    test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_run_ranking_mirrors_stdout_and_backfills_empty_log                    true   false   false      0.001313
+    test_runtime_wrapper.TestRuntimeWrapperDiaryBackfill.test_start_ranking_modes_backfill_validation_convergence_and_batch_logs    true   false   false      0.004019
+    test_runtime_wrapper.TestRuntimeWrapperMarshaling.test_complex_array_rejected                                                   true   false   false      0.000443
+    test_runtime_wrapper.TestRuntimeWrapperMarshaling.test_numeric_lists_paths_none_scalars_and_custom_data                         true   false   false      0.001464
+    test_runtime_wrapper.TestRuntimeWrapperMarshaling.test_prepare_data_marshaling_and_return_conversion                            true   false   false      0.000662
+    test_simulation_output.TestSimulationOutputPackage.test_export_summary_csvs_and_global_summary_update                           true   false   false      0.703924
+    test_simulation_output.TestSimulationOutputPackage.test_output_package_facade_and_direct_import                                 true   false   false      1.119487
+    test_simulation_output.TestSimulationOutputPackage.test_scenario_method_and_candidate_config_exports                            true   false   false      1.147120
+    test_simulation_output.TestSimulationOutputPackage.test_streaming_csv_append_and_atomic_checkpoint                              true   false   false      0.052752
+    test_simulation_plot.TestSimulationPlotPackage.test_generate_all_plots_pipeline_outputs                                         true   false   false     18.528519
+    test_simulation_plot.TestSimulationPlotPackage.test_load_data_augments_regret_and_filters_baseline                              true   false   false      0.037269
+    test_simulation_plot.TestSimulationPlotPackage.test_plot_cli_entrypoints_and_direct_import                                      true   false   false      5.628591
+    test_simulation_plot.TestSimulationPlotPackage.test_plot_package_exports_and_path_resolution                                    true   false   false      0.004291
+    test_simulation_plot.TestSimulationPlotPackage.test_standalone_plots_fallbacks_and_superordinate_tables                         true   false   false      2.094186
+    test_simulation_utils.TestSimulationUtils.test_config_modes_and_engine_repo_root                                                true   false   false      0.000150
+    test_simulation_utils.TestSimulationUtils.test_reporting_sample_size_stratification_no_candidate_mixing                         true   false   false      0.009108
+    test_simulation_utils.TestSimulationUtils.test_reporting_wilson_ci_and_ordinal_pi95_bounds                                      true   false   false      0.005764
+    test_simulation_utils.TestSimulationUtils.test_run_workflow_includes_ranking_mode                                               true   false   false      0.001276
+    test_simulation_utils.TestSimulationUtils.test_suppress_stdout_stderr_preserves_exceptions                                      true   false   false      0.000196
+    test_simulation_utils.TestSimulationUtils.test_synthesis_baseline_gradient_spans_exact_endpoints                                true   false   false      0.000034
 
-Summary: 25/25 passed, 0 failed, 0 errors (Total: 53.735 s)
+Summary: 50/50 passed, 0 failed, 0 errors (Total: 30.505 s)
 Status:  PASS
