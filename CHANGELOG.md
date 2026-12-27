@@ -9,6 +9,29 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+* **Strict Lexicographic Ranking Modes (`M1_M3B` & `M1_M3B_M3B`):** Added non-compensatory tie-breaking modes across 2 or 3 metrics that resolve neutral clusters without overturning higher-priority statistically significant and practically relevant wins.
+* **Non-Hierarchical Pooled Multi-Metric Mode (`M1_POOLED`):** Added an equal-weight, effect-size-gated Copeland ranking mode that aggregates pairwise wins and losses symmetrically across all metrics without imposing a priority hierarchy, complete with a dedicated Net-Win summary barplot.
+* **Weight-Free Multi-Metric Data Preparation (`HERA.prepare_data`):** Added a standalone workflow across MATLAB, the Standalone Runtime, and Python to combine arbitrary numbers of metrics (two or more) into a single Stage 1 (`M1`) composite dataset using polarity alignment, global empirical rank scaling, an unweighted geometric mean (soft-veto protection), and ratio calibration, accompanied by automatic Spearman collinearity diagnostics and structured JSON/TXT reports.
+* **Optional Fixed & Mixed Effect-Size Thresholds:** Added support for specifying fixed Cliff's Delta and/or Relative Mean Difference thresholds—or mixing fixed and bootstrapped thresholds per metric, with optional SEM floor protection—across interactive setup, JSON batch configurations, and adapted threshold and convergence plots.
+* **Automated Quality Reporting & Live Status Badges:** Added native MATLAB statement coverage reporting, zero-warning static analysis checks, dynamic test and coverage status badges, and automated Java-free release verification on macOS Apple Silicon before PyPI publication.
+
+### Changed
+
+* **Faster Multi-Core Execution & MATLAB R2022a+ Baseline:** Improved parallel bootstrap workload distribution and streamlined ranking and power calculations for noticeably faster runs while preserving identical numerical results; updated the minimum required MATLAB version to **R2022a** (R2025b recommended).
+* **Refined Visualizations & Documentation:** Improved histogram binning for effect sizes and thresholds, updated final summary bubble scaling, rank-ordered win-loss matrices, effect-size-sorted detail comparisons, refreshed dark-mode example figures, redesigned workflow diagrams, and expanded methodological guidelines.
+* **Expanded Modular Validation Suite:** Reorganized and expanded automated testing to **109 MATLAB tests** and **50 Python tests** covering mathematical invariants, edge cases, and complete end-to-end analysis pipelines.
+
+### Fixed
+
+* **Interactive Setup, Input Safety & Error Clarity:** Clarified fixed-threshold and data-preparation prompts and units, prevented interactive-only calls from hanging in non-interactive Python environments, standardized localized warnings and error messages, and corrected small-cohort validation order in convergence analysis.
+* **Release Packaging & Reliability:** Improved automated release validation, fail-fast CI licensing checks, and cross-platform packaging documentation (including macOS 14 Sonoma+ runtime requirements).
+
+---
+
 ## [1.5.0] - 2026-12-14
 
 ### Added
@@ -282,6 +305,7 @@ All notable changes to this project will be documented in this file.
 
 * **Initial Release of the HERA MATLAB Runtime for MacOS.**
 
+[Unreleased]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.5.0...HEAD
 [1.5.0]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.11...v1.5.0
 [1.4.11]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.10...v1.4.11
 [1.4.10]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.9...v1.4.10
