@@ -1,0 +1,353 @@
+"""
+Unit Tests for HERA Python ``runtime_wrapper.HeraSmartWrapper``.
+
+Covers bidirectional NumPy/Pandas/Path/None marshaling, complex-array rejection,
+``prepare_data`` conversion, and MATLAB SDK diary log backfill behavior.
+
+Author: Lukas von Erdmannsdorff
+"""
+
+import contextlib
+import importlib
+import io
+import json
+import os
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _helpers import FakeMatlabDouble
+
+
+class _RuntimeWrapperTestBase(unittest.TestCase):
+    """Base test case installing the ``matlab.double`` mock before importing ``runtime_wrapper``."""
+
+    def setUp(self) -> None:
+        """Install ``FakeMatlabDouble`` as ``sys.modules['matlab'].double`` and reload wrapper."""
+        fake_matlab = types.ModuleType("matlab")
+        fake_matlab.double = FakeMatlabDouble
+        self._orig_matlab = sys.modules.get("matlab")
+        sys.modules["matlab"] = fake_matlab
+        import runtime_wrapper
+
+        importlib.reload(runtime_wrapper)
+        self.rw = runtime_wrapper
+
+    def tearDown(self) -> None:
+        """Restore the previous ``sys.modules['matlab']`` entry."""
+        if self._orig_matlab is None:
+            sys.modules.pop("matlab", None)
+        else:
+            sys.modules["matlab"] = self._orig_matlab
+
+
+class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
+    """Tests argument marshaling and return-value conversion in ``HeraSmartWrapper``."""
+
+    def test_numeric_lists_paths_none_scalars_and_custom_data(self) -> None:
+        """Verifies marshaling of NumPy, Pandas, Path, None, tuples, and context-manager cleanup."""
+        captured = {}
+
+        class _FakeHera:
+            terminated = False
+
+            def run_ranking(self, cfg, **kwargs):
+                captured["cfg"] = cfg
+                captured["kwargs"] = kwargs
+                return {"final_rank": FakeMatlabDouble([[1.0], [2.0]])}
+
+            def start_ranking(self, *args, **kwargs):
+                captured["start_args"] = args
+                captured["start_kwargs"] = kwargs
+
+            def terminate(self):
+                self.terminated = True
+
+        fake = _FakeHera()
+        with self.rw.HeraSmartWrapper(fake) as hera:
+            arr_noncontig = np.arange(12, dtype=np.int64).reshape(4, 3)[::2, :].T
+            df_nullable = pd.DataFrame({"A": pd.array([1, pd.NA, 3], dtype="Int64"), "B": [4.0, 5.0, 6.0]})
+            cfg = {
+                "custom_data": [arr_noncontig, df_nullable],
+                "metric_names": ["M1", "M2"],
+                "alphas": [0.05, 0.01],
+                "selected_permutations": [[1, 2], [2, 1]],
+                "output_dir": Path("/tmp/hera_test_out"),
+                "manual_B_thr": None,
+                "fixed_d_thresh": [0.2, None],
+                "fixed_rel_thresh": [0.05, 0.08],
+                "fixed_rel_sem_cap": True,
+                "seed": np.int64(123),
+                "tuple_pair": (1.5, 2.5),
+            }
+            res = hera.run_ranking(cfg, nargout=1)
+            hera.start_ranking("configFile", Path("/tmp/c.json"), nargout=0)
+
+        self.assertTrue(fake.terminated, "Context manager must call terminate()")
+        sent = captured["cfg"]
+        # custom_data remains a Python list (MATLAB cell array) of matlab.double matrices
+        self.assertIsInstance(sent["custom_data"], list)
+        self.assertEqual(len(sent["custom_data"]), 2)
+        self.assertIsInstance(sent["custom_data"][0], FakeMatlabDouble)
+        self.assertIsInstance(sent["custom_data"][1], FakeMatlabDouble)
+        self.assertTrue(np.isnan(np.array(sent["custom_data"][1])[1, 0]))
+        # Numeric lists converted to matlab.double; mixed lists with None keep cell-array list with empty matlab.double
+        self.assertIsInstance(sent["alphas"], FakeMatlabDouble)
+        self.assertIsInstance(sent["selected_permutations"], FakeMatlabDouble)
+        self.assertIsInstance(sent["tuple_pair"], FakeMatlabDouble)
+        self.assertIsInstance(sent["fixed_rel_thresh"], FakeMatlabDouble)
+        self.assertIsInstance(sent["fixed_d_thresh"], list)
+        self.assertEqual(sent["fixed_d_thresh"][0], 0.2)
+        self.assertIsInstance(sent["fixed_d_thresh"][1], FakeMatlabDouble)
+        self.assertEqual(np.array(sent["fixed_d_thresh"][1]).size, 0)
+        self.assertIs(sent["fixed_rel_sem_cap"], True)
+        # String lists stay list
+        self.assertEqual(sent["metric_names"], ["M1", "M2"])
+        # Path -> str, None -> empty matlab.double, NumPy scalar -> native int
+        self.assertEqual(sent["output_dir"], "/tmp/hera_test_out")
+        self.assertIsInstance(sent["manual_B_thr"], FakeMatlabDouble)
+        self.assertEqual(np.array(sent["manual_B_thr"]).size, 0)
+        self.assertIs(type(sent["seed"]), int)
+        # MATLAB return converted back to NumPy
+        self.assertIsInstance(res["final_rank"], np.ndarray)
+        self.assertEqual(captured["start_args"], ("configFile", "/tmp/c.json"))
+
+    def test_complex_array_rejected(self) -> None:
+        """Verifies complex-valued NumPy arrays fail fast with ``TypeError``."""
+
+        class _Dummy:
+            def run_ranking(self, cfg, **kwargs):
+                return cfg
+
+        hera = self.rw.HeraSmartWrapper(_Dummy())
+        with self.assertRaises(TypeError):
+            hera.run_ranking({"custom_data": [np.array([[1 + 2j, 3 + 4j]])]})
+
+    def test_prepare_data_marshaling_and_return_conversion(self) -> None:
+        """Verifies ``prepare_data`` marshals NumPy/Pandas/Path/None inputs and converts outputs back to NumPy."""
+        captured = {}
+
+        class _PrepDummy:
+            def prepare_data(self, cfg, **kwargs):
+                captured["cfg"] = cfg
+                captured["kwargs"] = kwargs
+                return {
+                    "composite_matrix": FakeMatlabDouble([[1.2, 0.9, 0.7], [1.1, 0.95, 0.75]]),
+                    "diagnostics": {
+                        "spearman_corr": FakeMatlabDouble([[1.0, 0.5], [0.5, 1.0]]),
+                        "collinearity_threshold": 0.90,
+                    },
+                    "output_files": {"data_file": "/tmp/out/Composite.csv"},
+                }
+
+        hera = self.rw.HeraSmartWrapper(_PrepDummy())
+
+        # 1. Dict input with NumPy, Pandas, Path, None sentinel, subject_ids, and custom thresholds
+        m1 = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype=np.float64)
+        m2 = pd.DataFrame([[6.0, 5.0, 4.0], [3.0, 2.0, 1.0]])
+        res = hera.prepare_data(
+            {
+                "custom_data": [m1, m2],
+                "metric_names": ["Acc", "Latency"],
+                "subject_ids": ["S1", "S2"],
+                "directions": [1, -1],
+                "min_valid_metrics": None,
+                "collinearity_threshold": 0.90,
+                "output_dir": Path("/tmp/hera_prep_out"),
+            }
+        )
+        sent = captured["cfg"]
+        self.assertIsInstance(sent["custom_data"], list)
+        self.assertIsInstance(sent["custom_data"][0], FakeMatlabDouble)
+        self.assertIsInstance(sent["custom_data"][1], FakeMatlabDouble)
+        self.assertEqual(sent["subject_ids"], ["S1", "S2"])
+        self.assertIsInstance(sent["directions"], FakeMatlabDouble)
+        self.assertIsInstance(sent["min_valid_metrics"], FakeMatlabDouble)
+        self.assertEqual(np.array(sent["min_valid_metrics"]).size, 0)
+        self.assertEqual(sent["output_dir"], "/tmp/hera_prep_out")
+        self.assertIsInstance(res["composite_matrix"], np.ndarray)
+        self.assertIsInstance(res["diagnostics"]["spearman_corr"], np.ndarray)
+
+        # 2. Path input to JSON config file is normalized to str
+        hera.prepare_data(Path("/tmp/prepare_config.json"))
+        self.assertEqual(captured["cfg"], "/tmp/prepare_config.json")
+
+
+class _DiaryMockHera:
+    """Mock MATLAB SDK handle simulating diary file creation and stdout streaming."""
+
+    def __init__(self, base: Path, seen_kwargs: dict) -> None:
+        """Initialize the mock handle rooted at ``base``.
+
+        Args:
+            base: Temporary directory holding mock run/report folders.
+            seen_kwargs: Mutable dict capturing forwarded keyword arguments.
+        """
+        self.base = base
+        self.seen_kwargs = seen_kwargs
+
+    def run_ranking(self, cfg, **kwargs):
+        """Simulate ``run_ranking`` under normal, non-empty, abort, and noop cases."""
+        self.seen_kwargs["run"] = dict(kwargs)
+        out_stream = kwargs.get("stdout")
+        mode = cfg.get("test_case")
+        if mode == "normal":
+            run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120000"
+            run_dir.mkdir(parents=True)
+            (run_dir / "Ranking_20261214_120000.txt").touch()
+            assert isinstance(out_stream, io.StringIO)
+            out_stream.write("Ranking is starting...\r\nTotal execution time: 0.50 s\r\n")
+            # Real export_results.m returns base_name with the "Ranking_" prefix
+            return {"meta": {"timestamp": "Ranking_20261214_120000"}, "final_rank": FakeMatlabDouble([[1.0]])}
+        if mode == "non_empty":
+            run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120001"
+            run_dir.mkdir(parents=True)
+            (run_dir / "Ranking_20261214_120001.txt").write_text("EXISTING_DIARY", encoding="utf-8")
+            out_stream.write("SHOULD_NOT_OVERWRITE\n")
+            return {"meta": {"timestamp": "20261214_120001"}}
+        if mode == "abort":
+            run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120002"
+            run_dir.mkdir(parents=True)
+            (run_dir / "Ranking_20261214_120002.txt").touch()
+            out_stream.write("Partial header before abort\n")
+            raise RuntimeError("mock matlab abort")
+        return {"ok": True}
+
+    def start_ranking(self, *args, **kwargs):
+        """Simulate ``start_ranking`` modes emitting validation, convergence, and batch diary files."""
+        self.seen_kwargs["start"] = dict(kwargs)
+        out_stream = kwargs.get("stdout")
+        if args and args[0] == "runtest":
+            val_log = self.base / "HERA_Validation_20261214_120003.txt"
+            val_log.touch()
+            out_stream.write(f"Log File: {val_log} (Documents (Persistent))\nAll unit tests completed.\n")
+        elif args and args[0] == "convergence":
+            if len(args) > 1 and str(args[1]).endswith(".json"):
+                conv_cfg = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+                rep_dir = Path(conv_cfg["output_dir"]) / "Robustness_Report_20261214_120006"
+                rep_dir.mkdir(parents=True)
+                (rep_dir / "conv_log_20261214_120006.txt").touch()
+                out_stream.write(
+                    f"Auto-Log Mode enabled. Saving to: {conv_cfg['output_dir']} (Documents (Persistent))\n"
+                    "Partial convergence output before abort\n"
+                )
+                raise RuntimeError("mock convergence abort")
+            rep_dir = self.base / "Robustness_Report_20261214_120004"
+            rep_dir.mkdir(parents=True)
+            conv_log = rep_dir / "conv_log_20261214_120004.txt"
+            conv_log.touch()
+            out_stream.write(f"Log File:              {conv_log}\nStudy Completed\n")
+        elif args and args[0] == "configFile":
+            cfg_data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+            run_dir = Path(cfg_data["userInput"]["output_dir"]) / "Ranking_20261214_120005_1"
+            run_dir.mkdir(parents=True)
+            (run_dir / "Ranking_20261214_120005_1.txt").touch()
+            out_stream.write(f'Ranking finished.\nAll outputs successfully saved in: "{run_dir}"\n')
+
+
+class TestRuntimeWrapperDiaryBackfill(_RuntimeWrapperTestBase):
+    """Tests Python-SDK diary log backfill and explicit stdout/background opt-out."""
+
+    def setUp(self) -> None:
+        """Create an isolated temporary directory with a stale 0-byte diary file."""
+        super().setUp()
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmpdir.name)
+        stale_dir = self.base / "Ranking_20250101_000000"
+        stale_dir.mkdir()
+        self.stale_log = stale_dir / "Ranking_20250101_000000.txt"
+        self.stale_log.touch()
+        old_ts = 1700000000.0
+        os.utime(self.stale_log, (old_ts, old_ts))
+        self.seen_kwargs: dict = {}
+        self.hera = self.rw.HeraSmartWrapper(_DiaryMockHera(self.base, self.seen_kwargs))
+
+    def tearDown(self) -> None:
+        """Clean up temporary diary fixture directory and restore ``matlab`` mock."""
+        self._tmpdir.cleanup()
+        super().tearDown()
+
+    def test_run_ranking_mirrors_stdout_and_backfills_empty_log(self) -> None:
+        """Verifies normal ``run_ranking`` mirrors to ``sys.stdout`` and LF-normalizes backfilled diary."""
+        console_cap = io.StringIO()
+        with contextlib.redirect_stdout(console_cap):
+            self.hera.run_ranking({"test_case": "normal", "output_dir": str(self.base)}, nargout=1)
+        self.assertIn("Total execution time", console_cap.getvalue())
+        normal_log = (self.base / "Ranking_20261214_120000" / "Ranking_20261214_120000.txt").read_text(encoding="utf-8")
+        self.assertEqual(normal_log, "Ranking is starting...\nTotal execution time: 0.50 s\n")
+
+    def test_existing_non_empty_diary_is_never_overwritten(self) -> None:
+        """Verifies pre-existing non-empty diary files are left untouched."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.hera.run_ranking({"test_case": "non_empty", "output_dir": str(self.base)}, nargout=1)
+        self.assertEqual(
+            (self.base / "Ranking_20261214_120001" / "Ranking_20261214_120001.txt").read_text(encoding="utf-8"),
+            "EXISTING_DIARY",
+        )
+
+    def test_early_abort_backfills_new_log_without_touching_stale_logs(self) -> None:
+        """Verifies early aborts backfill newly created 0-byte logs while preserving stale 0-byte logs."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "mock matlab abort"):
+                self.hera.run_ranking({"test_case": "abort", "output_dir": str(self.base)}, nargout=1)
+        self.assertEqual(
+            (self.base / "Ranking_20261214_120002" / "Ranking_20261214_120002.txt").read_text(encoding="utf-8"),
+            "Partial header before abort\n",
+        )
+        self.assertEqual(self.stale_log.stat().st_size, 0, "Stale 0-byte log from earlier run must not be modified")
+
+    def test_start_ranking_modes_backfill_validation_convergence_and_batch_logs(self) -> None:
+        """Verifies ``runtest`` (nested parens), ``convergence`` (complete & abort), and ``configFile`` (_1 suffix)."""
+        conv_auto_dir = self.base / "conv_auto"
+        conv_auto_dir.mkdir()
+        conv_cfg_json = self.base / "conv_cfg.json"
+        conv_cfg_json.write_text(json.dumps({"output_dir": str(conv_auto_dir)}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.hera.start_ranking("runtest", "true", nargout=0)
+            self.hera.start_ranking("convergence", "true", nargout=0)
+            with self.assertRaisesRegex(RuntimeError, "mock convergence abort"):
+                self.hera.start_ranking("convergence", conv_cfg_json, nargout=0)
+            cfg_json = self.base / "cfg.json"
+            cfg_json.write_text(json.dumps({"userInput": {"output_dir": str(self.base)}}), encoding="utf-8")
+            self.hera.start_ranking("configFile", cfg_json, nargout=0)
+
+        self.assertIn("All unit tests completed.", (self.base / "HERA_Validation_20261214_120003.txt").read_text(encoding="utf-8"))
+        self.assertIn(
+            "Study Completed",
+            (self.base / "Robustness_Report_20261214_120004" / "conv_log_20261214_120004.txt").read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            "Partial convergence output before abort",
+            (conv_auto_dir / "Robustness_Report_20261214_120006" / "conv_log_20261214_120006.txt").read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            "Ranking finished.",
+            (self.base / "Ranking_20261214_120005_1" / "Ranking_20261214_120005_1.txt").read_text(encoding="utf-8"),
+        )
+
+    def test_explicit_stdout_and_background_options_bypass_capture(self) -> None:
+        """Verifies explicit ``stdout=...``, ``stdout=None``, and ``background=True`` pass through untouched."""
+        custom_buf = io.StringIO()
+        self.hera.run_ranking({"test_case": "noop"}, stdout=custom_buf)
+        self.assertIs(self.seen_kwargs["run"]["stdout"], custom_buf)
+
+        self.hera.run_ranking({"test_case": "noop"}, stdout=None)
+        self.assertIsNone(self.seen_kwargs["run"]["stdout"])
+
+        self.hera.run_ranking({"test_case": "noop"}, background=True)
+        self.assertNotIn("stdout", self.seen_kwargs["run"])
+
+        self.hera.start_ranking("noop", background=True)
+        self.assertNotIn("stdout", self.seen_kwargs["start"])
+
+
+if __name__ == "__main__":
+    unittest.main()
