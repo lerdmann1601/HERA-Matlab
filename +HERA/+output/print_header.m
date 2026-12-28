@@ -7,7 +7,7 @@ function print_header(thresholds, shared_info)
 % Description:
 %   Displays the initial header information for the HERA analysis output, including:
 %   - Metric names and mean/SD introduction.
-%   - Comparison details (number of datasets, probanden, etc.).
+%   - Comparison details (number of datasets, subjects, etc.).
 %   - Descriptions of statistical tests (Wilcoxon, Cliff's Delta, etc.).
 %   - Threshold values for Cliff's Delta, relative differences, and SEM protection.
 %   - Win criteria explanations.
@@ -28,7 +28,11 @@ function print_header(thresholds, shared_info)
     num_metrics = numel(metric_names);
     pair_idx_all = shared_info.pair_idx_all;
     num_datasets = shared_info.num_datasets;
-    num_probanden = shared_info.num_probanden;
+    if isfield(shared_info, 'num_subjects')
+        num_subjects = shared_info.num_subjects;
+    else
+        num_subjects = shared_info.num_probanden;
+    end
     
     d_thresh = thresholds.d_thresh;
     rel_thresh = thresholds.rel_thresh;
@@ -66,7 +70,7 @@ function print_header(thresholds, shared_info)
 
     fprintf(['\n' lang.output.info.significance_intro '\n']);
     fprintf([lang.output.info.comparison_details '\n'],...
-        size(pair_idx_all, 1), num_datasets, num_probanden, metric_name_list_str);
+        size(pair_idx_all, 1), num_datasets, num_subjects, metric_name_list_str);
     fprintf([lang.output.info.wilcoxon_desc '\n']);
     fprintf([lang.output.info.cliffs_delta_desc '\n']);
     fprintf([lang.output.info.rel_diff_desc '\n']);

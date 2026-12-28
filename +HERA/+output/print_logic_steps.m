@@ -82,44 +82,8 @@ function print_logic_steps(results, thresholds, config, shared_info)
             if isempty(pairwise_swaps_m)
                 fprintf([lang.output.log.none_found '\n']);
             else
-                table_data = cell(size(pairwise_swaps_m, 1), numel(header_parts_pooled));
-                for k = 1:size(pairwise_swaps_m, 1)
-                    i1 = pairwise_swaps_m(k, 1);
-                    i2 = pairwise_swaps_m(k, 2);
-                    pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | ...
-                        (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1), 1);
-
-                    table_data{k, 1} = dataset_names{i1};
-                    table_data{k, 2} = lang.output.tables.vs;
-                    table_data{k, 3} = dataset_names{i2};
-                    table_data{k, 4} = sprintf('%.4f', pairwise_swaps_m(k, 3));
-                    table_data{k, 5} = sprintf('%+.3f', pairwise_swaps_m(k, 4));
-                    table_data{k, 6} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, m_idx), ci_d_all(pair_row_idx, 2, m_idx));
-                    table_data{k, 7} = sprintf('%.3f', pairwise_swaps_m(k, 5));
-                    table_data{k, 8} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, m_idx), ci_r_all(pair_row_idx, 2, m_idx));
-                end
-
-                col_widths = cellfun(@strlength, header_parts_pooled);
-                for r = 1:size(table_data, 1)
-                    for c = 1:size(table_data, 2)
-                        col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
-                    end
-                end
-                col_widths = col_widths + 2;
-
-                num_cols = numel(header_parts_pooled);
-                data_alignments = repmat({'c'}, 1, num_cols);
-                data_alignments{1} = 'r';
-                data_alignments{3} = 'l';
-
-                header_line = strjoin(arrayfun(@(c) format_text(header_parts_pooled{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
-                fprintf('%s\n', header_line);
-                fprintf('%s\n', repmat('-', 1, strlength(header_line)));
-                for r = 1:size(table_data, 1)
-                    row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
-                    fprintf('%s\n', row_line);
-                end
-                fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+                print_swap_table(pairwise_swaps_m, m_idx, false, header_parts_pooled, ...
+                    dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang);
             end
         end
 
@@ -180,30 +144,31 @@ function print_logic_steps(results, thresholds, config, shared_info)
             end
         end
     end
-    % Logic 2: Tie-breaking by Stochastic Dominance (Cliff's Delta) and if equal by mean.
+    % Logic 2: Tie-breaking by Stochastic Dominance (Cliff's Delta), aligned with calculate_ranking.
+    safe_mean_m1 = mean_metrics(:, 1);
+    safe_mean_m1(isnan(safe_mean_m1)) = -Inf;
     for k = 1:(num_datasets - 1)
         for l = (k + 1):num_datasets
-            % Checks if two datasets have the same number of wins.
-            if swap_details.metric1_wins(k) == swap_details.metric1_wins(l)        
-                % Determine if k or l wins based on logic 2 (Cliff's Delta -> Mean).
-                is_k_better = false; is_l_better = false;            
-                % Find indices in results table
+            if swap_details.metric1_wins(k) == swap_details.metric1_wins(l)
+                is_k_better = false;
+                is_l_better = false;
                 indices = cell2mat(swap_details.results_metric1(:, 6:7));
-                row_idx = find(ismember(indices, [k, l; l, k], 'rows'), 1);          
+                row_idx = find(ismember(indices, [k, l; l, k], 'rows'), 1);
                 if ~isempty(row_idx)
                     d_val = swap_details.results_metric1{row_idx, 4};
-                    idx1 = swap_details.results_metric1{row_idx, 6};              
-                    % Define epsilon for floating point comparison associated with zero
+                    idx1 = swap_details.results_metric1{row_idx, 6};
                     d_epsilon = 1e-9;
-                    % Check Cliff's Delta (Logic 2a: beyond epsilon)
-                    if (idx1 == k && d_val > d_epsilon) || (idx1 == l && d_val < -d_epsilon)
+                    if isnan(d_val) || abs(d_val) <= d_epsilon
+                        % Fallback to Metric 1 mean when Cliff's d is unavailable (NaN) or tied within epsilon.
+                        if safe_mean_m1(k) > safe_mean_m1(l)
+                            is_k_better = true;
+                        elseif safe_mean_m1(l) > safe_mean_m1(k)
+                            is_l_better = true;
+                        end
+                    elseif (idx1 == k && d_val > d_epsilon) || (idx1 == l && d_val < -d_epsilon)
                         is_k_better = true;
                     elseif (idx1 == l && d_val > d_epsilon) || (idx1 == k && d_val < -d_epsilon)
-                        is_l_better = true;                  
-                    % Fallback: Use mean (Logic 2b) if Cliff's d is practically identical (within epsilon)
-                    elseif abs(d_val) <= d_epsilon
-                         if (mean_metrics(k, 1) > mean_metrics(l, 1)), is_k_better = true;
-                         elseif (mean_metrics(l, 1) > mean_metrics(k, 1)), is_l_better = true; end
+                        is_l_better = true;
                     end
                     if is_k_better || is_l_better
                         winner = k; loser = l;
@@ -229,53 +194,12 @@ function print_logic_steps(results, thresholds, config, shared_info)
             lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
 
         % Sorts the results: first by logic (1 or 2), then by the winner's index.
-        [~, sort_idx] = sortrows(metric1_ranked_swaps, [3,1]);
-        sorted_swaps = metric1_ranked_swaps(sort_idx,:);
-        
-        table_data = cell(size(sorted_swaps, 1), numel(header_parts));
-        for k = 1:size(sorted_swaps, 1)
-            winner = sorted_swaps(k, 1);
-            loser = sorted_swaps(k, 2);
-            
-            pair_row_idx = find((pair_idx_all(:, 1) == winner & pair_idx_all(:, 2) == loser) | (pair_idx_all(:, 1) == loser & pair_idx_all(:, 2) == winner));
-            
-            table_data{k, 1} = sprintf('(%d)', sorted_swaps(k, 3));
-            table_data{k, 2} = dataset_names{winner};
-            table_data{k, 3} = lang.output.tables.vs;
-            table_data{k, 4} = dataset_names{loser};
-            table_data{k, 5} = sprintf('%.4f', sorted_swaps(k, 4));
-            table_data{k, 6} = sprintf('%+.3f', sorted_swaps(k, 5));
-            table_data{k, 7} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 1), ci_d_all(pair_row_idx, 2, 1));
-            table_data{k, 8} = sprintf('%.3f', sorted_swaps(k, 6));
-            table_data{k, 9} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 1), ci_r_all(pair_row_idx, 2, 1));
-        end
-        
-        % Calculate column widths
-        col_widths = cellfun(@strlength, header_parts);
-        for r = 1:size(table_data, 1)
-            for c = 1:size(table_data, 2)
-                col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
-            end
-        end
-        col_widths = col_widths + 2; % 2 spaces for padding
-                
-        % Define the alignment for data rows
-        num_cols = numel(header_parts);
-        data_alignments = repmat({'c'}, 1, num_cols);
-        data_alignments{2} = 'r'; 
-        data_alignments{4} = 'l';
-        
-        % Header fully centered
-        header_line = strjoin(arrayfun(@(c) format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
-        fprintf('%s\n', header_line);
-        fprintf('%s\n', repmat('-', 1, strlength(header_line)));
-        
-        % Data rows (use data_alignments)
-        for r = 1:size(table_data, 1)
-            row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
-            fprintf('%s\n', row_line);
-        end
-        fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+        [~, sort_idx] = sortrows(metric1_ranked_swaps, [3, 1]);
+        sorted_swaps = metric1_ranked_swaps(sort_idx, :);
+        logic_prefixes = arrayfun(@(c) sprintf('(%d)', c), sorted_swaps(:, 3), 'UniformOutput', false);
+        swaps_m1_fmt = [sorted_swaps(:, 1:2), sorted_swaps(:, 4:6)];
+        print_swap_table(swaps_m1_fmt, 1, true, header_parts, ...
+            dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang, logic_prefixes);
     end
     % Output of the initial ranking after sorting with Metric 1.
     fprintf(['\n' lang.output.metric1.initial_ranking '\n\n'], metric_names{1});
@@ -308,47 +232,8 @@ function print_logic_steps(results, thresholds, config, shared_info)
                 lang.output.tables.delta_short, lang.output.log.headers_no_power{7}, ...
                 lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
                 
-            table_data = cell(size(pairwise_swaps_metric2, 1), numel(header_parts));
-            for k = 1:size(pairwise_swaps_metric2, 1)
-                i1 = pairwise_swaps_metric2(k, 1);
-                i2 = pairwise_swaps_metric2(k, 2);
-                pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1));
-                
-                table_data{k, 1} = dataset_names{i1};
-                table_data{k, 2} = lang.output.tables.vs;
-                table_data{k, 3} = dataset_names{i2};
-                table_data{k, 4} = sprintf('%.4f', pairwise_swaps_metric2(k, 3));
-                table_data{k, 5} = sprintf('%+.3f', pairwise_swaps_metric2(k, 4));
-                table_data{k, 6} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2));
-                table_data{k, 7} = sprintf('%.3f', pairwise_swaps_metric2(k, 5));
-                table_data{k, 8} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 2), ci_r_all(pair_row_idx, 2, 2));
-            end
-            % Calculate column widths
-            col_widths = cellfun(@strlength, header_parts);
-            for r = 1:size(table_data, 1)
-                for c = 1:size(table_data, 2)
-                    col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
-                end
-            end
-            col_widths = col_widths + 2; % 2 spaces for padding
-                    
-            % Define alignment for data rows
-            num_cols = numel(header_parts);
-            data_alignments = repmat({'c'}, 1, num_cols);
-            data_alignments{1} = 'r';
-            data_alignments{3} = 'l';
-            
-            % Header fully centered
-            header_line = strjoin(arrayfun(@(c) format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
-            fprintf('%s\n', header_line);
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
-            
-            % Data rows (use data_alignments)
-            for r = 1:size(table_data, 1)
-                row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
-                fprintf('%s\n', row_line);
-            end
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+            print_swap_table(pairwise_swaps_metric2, 2, false, header_parts, ...
+                dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang);
         end
         % Output of the ranking after correction by Metric 2.
         fprintf(['\n' lang.output.metric2.ranking_after '\n\n'], metric_names{2});
@@ -388,35 +273,8 @@ function print_logic_steps(results, thresholds, config, shared_info)
                 lang.output.tables.delta_short, lang.output.log.headers_no_power{7}, ...
                 lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
                 
-            table_data = cell(size(swaps_to_print, 1), numel(header_parts));
-            for k = 1:size(swaps_to_print, 1)
-                i1 = swaps_to_print(k, 1); i2 = swaps_to_print(k, 2);
-                pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1));
-                
-                table_data{k, 1} = dataset_names{i1};
-                table_data{k, 2} = lang.output.tables.vs;
-                table_data{k, 3} = dataset_names{i2};
-                table_data{k, 4} = sprintf('%.4f', swaps_to_print(k, 3));
-                table_data{k, 5} = sprintf('%+.3f', swaps_to_print(k, 4));
-                table_data{k, 6} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2)); % Use M2 CI
-                table_data{k, 7} = sprintf('%.3f', swaps_to_print(k, 5));
-                table_data{k, 8} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 2), ci_r_all(pair_row_idx, 2, 2)); % Use M2 CI
-            end
-            % Calculate column widths
-            col_widths = cellfun(@strlength, header_parts);
-            for r = 1:size(table_data, 1), for c = 1:size(table_data, 2), col_widths(c) = max(col_widths(c), strlength(table_data{r, c})); end, end
-            col_widths = col_widths + 2;
-            num_cols = numel(header_parts);
-            data_alignments = repmat({'c'}, 1, num_cols); data_alignments{1} = 'r'; data_alignments{3} = 'l';
-            % Header fully centered
-            header_line = strjoin(arrayfun(@(c) format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
-            fprintf('%s\n', header_line); fprintf('%s\n', repmat('-', 1, strlength(header_line)));
-            % Data rows (use data_alignments)
-            for r = 1:size(table_data, 1)
-                row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
-                fprintf('%s\n', row_line);
-            end
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+            print_swap_table(swaps_to_print, 2, false, header_parts, ...
+                dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang);
         end
         % Output of the final ranking after all corrections.
         fprintf(['\n' lang.output.metric3.final_ranking '\n\n'], metric_names{2}); % Still M2 data
@@ -445,41 +303,12 @@ function print_logic_steps(results, thresholds, config, shared_info)
         if isempty(swaps_to_print)
             fprintf([lang.output.log.none_found '\n']);
         else
-            % Prints a formatted table (same format as M1_M3A)
             header_parts = {lang.output.log.headers_no_power{1}, lang.output.tables.vs, ...
                 lang.output.log.headers_no_power{2}, lang.output.log.headers_no_power{4}, ...
                 lang.output.tables.delta_short, lang.output.log.headers_no_power{7}, ...
                 lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
-
-            table_data = cell(size(swaps_to_print, 1), numel(header_parts));
-            for k = 1:size(swaps_to_print, 1)
-                i1 = swaps_to_print(k, 1); i2 = swaps_to_print(k, 2);
-                pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1));
-
-                table_data{k, 1} = dataset_names{i1};
-                table_data{k, 2} = lang.output.tables.vs;
-                table_data{k, 3} = dataset_names{i2};
-                table_data{k, 4} = sprintf('%.4f', swaps_to_print(k, 3));
-                table_data{k, 5} = sprintf('%+.3f', swaps_to_print(k, 4));
-                table_data{k, 6} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 2), ci_d_all(pair_row_idx, 2, 2)); % Use M2 CI
-                table_data{k, 7} = sprintf('%.3f', swaps_to_print(k, 5));
-                table_data{k, 8} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 2), ci_r_all(pair_row_idx, 2, 2)); % Use M2 CI
-            end
-            % Calculate column widths
-            col_widths = cellfun(@strlength, header_parts);
-            for r = 1:size(table_data, 1), for c = 1:size(table_data, 2), col_widths(c) = max(col_widths(c), strlength(table_data{r, c})); end, end
-            col_widths = col_widths + 2;
-            num_cols = numel(header_parts);
-            data_alignments = repmat({'c'}, 1, num_cols); data_alignments{1} = 'r'; data_alignments{3} = 'l';
-            % Header fully centered
-            header_line = strjoin(arrayfun(@(c) format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
-            fprintf('%s\n', header_line); fprintf('%s\n', repmat('-', 1, strlength(header_line)));
-            % Data rows (use data_alignments)
-            for r = 1:size(table_data, 1)
-                row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
-                fprintf('%s\n', row_line);
-            end
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+            print_swap_table(swaps_to_print, 2, false, header_parts, ...
+                dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang);
         end
         % Output of the final ranking after cluster resolution.
         fprintf(['\n' lang.output.metric3.final_ranking '\n\n'], metric_names{2});
@@ -525,50 +354,11 @@ function print_logic_steps(results, thresholds, config, shared_info)
             sorted_swaps = pairwise_swaps_metric3(sorted_indices, :);
             final_sort_key = sort_key(sorted_indices);
             
-            table_data = cell(size(sorted_swaps, 1), numel(header_parts));
-            for k = 1:size(sorted_swaps, 1)
-                i1 = sorted_swaps(k, 1); i2 = sorted_swaps(k, 2);
-                pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1));
-                
-                prefix = ' ';
-                if final_sort_key(k) == 1, prefix = '(1)';
-                elseif final_sort_key(k) == 2, prefix = '(2)'; end
-                
-                table_data{k, 1} = prefix;
-                table_data{k, 2} = dataset_names{i1};
-                table_data{k, 3} = lang.output.tables.vs;
-                table_data{k, 4} = dataset_names{i2};
-                table_data{k, 5} = sprintf('%.4f', sorted_swaps(k, 3));
-                table_data{k, 6} = sprintf('%+.3f', sorted_swaps(k, 4));
-                table_data{k, 7} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, 3), ci_d_all(pair_row_idx, 2, 3));
-                table_data{k, 8} = sprintf('%.3f', sorted_swaps(k, 5));
-                table_data{k, 9} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, 3), ci_r_all(pair_row_idx, 2, 3));
-            end
-            % Calculate column widths
-            col_widths = cellfun(@strlength, header_parts);
-            for r = 1:size(table_data, 1)
-                for c = 1:size(table_data, 2)
-                    col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
-                end
-            end
-            col_widths = col_widths + 2; % 2 spaces for padding
-                    
-            num_cols = numel(header_parts);
-            data_alignments = repmat({'c'}, 1, num_cols);
-            data_alignments{2} = 'r';
-            data_alignments{4} = 'l';
-            
-            % Header fully centered
-            header_line = strjoin(arrayfun(@(c) format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
-            fprintf('%s\n', header_line);
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
-            
-            % Data rows (use data_alignments)
-            for r = 1:size(table_data, 1)
-                row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
-                fprintf('%s\n', row_line);
-            end
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+            logic_prefixes = repmat({' '}, size(sorted_swaps, 1), 1);
+            logic_prefixes(final_sort_key == 1) = {'(1)'};
+            logic_prefixes(final_sort_key == 2) = {'(2)'};
+            print_swap_table(sorted_swaps, 3, true, header_parts, ...
+                dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang, logic_prefixes);
         end
         % Output of the final ranking after all corrections.
         fprintf(['\n' lang.output.metric3.final_ranking '\n\n'], metric_names{3});
@@ -578,4 +368,53 @@ function print_logic_steps(results, thresholds, config, shared_info)
         end
     end % End of conditional M3 block
 
+end
+
+function print_swap_table(swaps, metric_idx, has_prefix, header_parts, dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang, prefixes)
+% PRINT_SWAP_TABLE - Builds and prints a formatted pairwise swap table for console reporting.
+    n_rows = size(swaps, 1);
+    n_cols = numel(header_parts);
+    offset = double(has_prefix);
+    table_data = cell(n_rows, n_cols);
+    for k = 1:n_rows
+        i1 = swaps(k, 1);
+        i2 = swaps(k, 2);
+        pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | ...
+            (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1), 1);
+        if has_prefix
+            table_data{k, 1} = prefixes{k};
+        end
+        table_data{k, 1 + offset} = dataset_names{i1};
+        table_data{k, 2 + offset} = lang.output.tables.vs;
+        table_data{k, 3 + offset} = dataset_names{i2};
+        table_data{k, 4 + offset} = sprintf('%.4f', swaps(k, 3));
+        table_data{k, 5 + offset} = sprintf('%+.3f', swaps(k, 4));
+        table_data{k, 6 + offset} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, metric_idx), ci_d_all(pair_row_idx, 2, metric_idx));
+        table_data{k, 7 + offset} = sprintf('%.3f', swaps(k, 5));
+        table_data{k, 8 + offset} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, metric_idx), ci_r_all(pair_row_idx, 2, metric_idx));
+    end
+    data_alignments = repmat({'c'}, 1, n_cols);
+    data_alignments{1 + offset} = 'r';
+    data_alignments{3 + offset} = 'l';
+    print_ascii_table(header_parts, table_data, data_alignments);
+end
+
+function print_ascii_table(header_parts, table_data, data_alignments)
+% PRINT_ASCII_TABLE - Renders a centered-header ASCII table with dynamic column widths.
+    num_cols = numel(header_parts);
+    col_widths = cellfun(@strlength, header_parts);
+    for r = 1:size(table_data, 1)
+        for c = 1:num_cols
+            col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
+        end
+    end
+    col_widths = col_widths + 2;
+    header_line = strjoin(arrayfun(@(c) HERA.output.format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
+    fprintf('%s\n', header_line);
+    fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+    for r = 1:size(table_data, 1)
+        row_line = strjoin(arrayfun(@(c) HERA.output.format_text(table_data{r, c}, col_widths(c), data_alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
+        fprintf('%s\n', row_line);
+    end
+    fprintf('%s\n', repmat('-', 1, strlength(header_line)));
 end

@@ -54,34 +54,12 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
             a_r = a_r_all(:, metric_idx);
 
             table_data = cell(4, numel(header_parts));
-            table_data(1, :) = {lang.bca.correction_factors.bias_delta, sprintf('%+.3f', median(z0_d, 'omitnan')), sprintf('%+.3f', ...
-                mean(z0_d, 'omitnan')), sprintf('%+.3f', min(z0_d, [], 'omitnan')), sprintf('%+.3f', max(z0_d, [], 'omitnan'))};
-            table_data(2, :) = {lang.bca.correction_factors.skew_delta, sprintf('%+.3f', median(a_d, 'omitnan')), sprintf('%+.3f', ...
-                mean(a_d, 'omitnan')), sprintf('%+.3f', min(a_d, [], 'omitnan')), sprintf('%+.3f', max(a_d, [], 'omitnan'))};
-            table_data(3, :) = {lang.bca.correction_factors.bias_rel, sprintf('%+.3f', median(z0_r, 'omitnan')), sprintf('%+.3f', ...
-                mean(z0_r, 'omitnan')), sprintf('%+.3f', min(z0_r, [], 'omitnan')), sprintf('%+.3f', max(z0_r, [], 'omitnan'))};
-            table_data(4, :) = {lang.bca.correction_factors.skew_rel, sprintf('%+.3f', median(a_r, 'omitnan')), sprintf('%+.3f', ...
-                mean(a_r, 'omitnan')), sprintf('%+.3f', min(a_r, [], 'omitnan')), sprintf('%+.3f', max(a_r, [], 'omitnan'))};
+            table_data(1, :) = [{lang.bca.correction_factors.bias_delta}, format_factor_stats(z0_d)];
+            table_data(2, :) = [{lang.bca.correction_factors.skew_delta}, format_factor_stats(a_d)];
+            table_data(3, :) = [{lang.bca.correction_factors.bias_rel},   format_factor_stats(z0_r)];
+            table_data(4, :) = [{lang.bca.correction_factors.skew_rel},   format_factor_stats(a_r)];
 
-            % Calculate dynamic column widths based on content.
-            col_widths = cellfun(@strlength, header_parts);
-            for r = 1:size(table_data, 1)
-                for c = 1:size(table_data, 2)
-                    col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
-                end
-            end
-            col_widths = col_widths + 2; % Add 2 spaces for padding.
-
-            % Print the formatted table.
-            header_line = strjoin(arrayfun(@(c) format_text(header_parts{c}, col_widths(c), alignments{c}), 1:numel(header_parts), 'UniformOutput', false), '|');
-            fprintf('%s\n', header_line);
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
-
-            for r = 1:size(table_data, 1)
-                row_line = strjoin(arrayfun(@(c) format_text(table_data{r, c}, col_widths(c), alignments{c}), 1:numel(header_parts), 'UniformOutput', false), '|');
-                fprintf('%s\n', row_line);
-            end
-            fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+            print_formatted_table(header_parts, table_data, alignments);
         end
     end
 
@@ -115,34 +93,23 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
         for metric_idx = 1:numel(metric_names)
             metric_name = metric_names{metric_idx};
             
-            % Extract data for the current metric
             z0_d = z0_d_all(:, metric_idx);
             a_d  = a_d_all(:, metric_idx);
             z0_r = z0_r_all(:, metric_idx);
             a_r  = a_r_all(:, metric_idx);
             
-            % Save rows to cell array with explicit sign formatting
-            export_cells(row_idx, :) = {metric_name, 'Cliff''s Delta', lang.bca.correction_factors.bias, ...
-                sprintf('%+.3f', median(z0_d, 'omitnan')), sprintf('%+.3f', mean(z0_d, 'omitnan')), sprintf('%+.3f', min(z0_d, [], 'omitnan')), sprintf('%+.3f', max(z0_d, [], 'omitnan'))};
+            export_cells(row_idx, :) = [{metric_name, 'Cliff''s Delta', lang.bca.correction_factors.bias}, format_factor_stats(z0_d)];
             row_idx = row_idx + 1;
-            
-            export_cells(row_idx, :) = {metric_name, 'Cliff''s Delta', lang.bca.correction_factors.skew, ...
-                sprintf('%+.3f', median(a_d, 'omitnan')), sprintf('%+.3f', mean(a_d, 'omitnan')), sprintf('%+.3f', min(a_d, [], 'omitnan')), sprintf('%+.3f', max(a_d, [], 'omitnan'))};
+            export_cells(row_idx, :) = [{metric_name, 'Cliff''s Delta', lang.bca.correction_factors.skew}, format_factor_stats(a_d)];
             row_idx = row_idx + 1;
-            
-            export_cells(row_idx, :) = {metric_name, 'Relative Difference', lang.bca.correction_factors.bias, ...
-                sprintf('%+.3f', median(z0_r, 'omitnan')), sprintf('%+.3f', mean(z0_r, 'omitnan')), sprintf('%+.3f', min(z0_r, [], 'omitnan')), sprintf('%+.3f', max(z0_r, [], 'omitnan'))};
+            export_cells(row_idx, :) = [{metric_name, 'Relative Difference', lang.bca.correction_factors.bias}, format_factor_stats(z0_r)];
             row_idx = row_idx + 1;
-            
-            export_cells(row_idx, :) = {metric_name, 'Relative Difference', lang.bca.correction_factors.skew, ...
-                sprintf('%+.3f', median(a_r, 'omitnan')), sprintf('%+.3f', mean(a_r, 'omitnan')), sprintf('%+.3f', min(a_r, [], 'omitnan')), sprintf('%+.3f', max(a_r, [], 'omitnan'))};
+            export_cells(row_idx, :) = [{metric_name, 'Relative Difference', lang.bca.correction_factors.skew}, format_factor_stats(a_r)];
             row_idx = row_idx + 1;
         end
         
-        % Create table
+        % Create table and write to CSV
         T = cell2table(export_cells);
-        
-        % Write to CSV using writetable
         writetable(T, csv_filename, 'Delimiter', ',', 'WriteMode', 'Append', 'WriteVariableNames', false, 'QuoteStrings', true);
         
         if ~quiet_mode
@@ -154,4 +121,33 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
             fprintf([lang.errors.file_save_error '\n'], ME.message);
         end
     end
+end
+
+function stats_cells = format_factor_stats(vec)
+% FORMAT_FACTOR_STATS - Formats [median, mean, min, max] summary strings for one BCa correction factor vector.
+    stats_cells = { ...
+        sprintf('%+.3f', median(vec, 'omitnan')), ...
+        sprintf('%+.3f', mean(vec, 'omitnan')), ...
+        sprintf('%+.3f', min(vec, [], 'omitnan')), ...
+        sprintf('%+.3f', max(vec, [], 'omitnan'))};
+end
+
+function print_formatted_table(header_parts, table_data, alignments)
+% PRINT_FORMATTED_TABLE - Prints an ASCII table with dynamic column widths and specified alignments.
+    num_cols = numel(header_parts);
+    col_widths = cellfun(@strlength, header_parts);
+    for r = 1:size(table_data, 1)
+        for c = 1:num_cols
+            col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
+        end
+    end
+    col_widths = col_widths + 2;
+    header_line = strjoin(arrayfun(@(c) HERA.output.format_text(header_parts{c}, col_widths(c), alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
+    fprintf('%s\n', header_line);
+    fprintf('%s\n', repmat('-', 1, strlength(header_line)));
+    for r = 1:size(table_data, 1)
+        row_line = strjoin(arrayfun(@(c) HERA.output.format_text(table_data{r, c}, col_widths(c), alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
+        fprintf('%s\n', row_line);
+    end
+    fprintf('%s\n', repmat('-', 1, strlength(header_line)));
 end
