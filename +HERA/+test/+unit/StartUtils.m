@@ -96,9 +96,10 @@ classdef StartUtils
             testCase.verifyEmpty(merged.bootstrap_ranks.smoothing_window);
         end
 
-        function test_clean_struct_numeric_conversion(testCase)
-            % Case: Numeric strings to Double conversion
-            % Description: "3" should become 3. "3.5" should become 3.5.
+        function test_clean_struct_numeric_conversion(testCase, lang)
+            % Case: Numeric strings to Double conversion & strict boolean parsing
+            % Description: "3" should become 3, text_fields (including subject_ids) must stay text,
+            %              and Utils.parse_logical_flag must avoid MATLAB logical('false') == true.
 
             import HERA.start.Utils
 
@@ -108,6 +109,7 @@ classdef StartUtils
             inputStruct.folderPath = '2026';
             inputStruct.metric_names = {'1', '2'};
             inputStruct.dataset_names = {'01', '02'};
+            inputStruct.subject_ids = {'001', '002'};
 
             result = Utils.clean_struct(inputStruct);
 
@@ -120,6 +122,18 @@ classdef StartUtils
             testCase.verifyEqual(result.folderPath, '2026', 'Numeric-looking paths must stay text');
             testCase.verifyEqual(result.metric_names, {'1', '2'}, 'Numeric-looking metric names must stay text');
             testCase.verifyEqual(result.dataset_names, {'01', '02'}, 'Numeric-looking dataset names must stay text');
+            testCase.verifyEqual(result.subject_ids, {'001', '002'}, 'Numeric-looking subject_ids must stay text');
+
+            testCase.verifyTrue(Utils.parse_logical_flag(true, 'flag', lang));
+            testCase.verifyFalse(Utils.parse_logical_flag(false, 'flag', lang));
+            testCase.verifyTrue(Utils.parse_logical_flag(1, 'flag', lang));
+            testCase.verifyFalse(Utils.parse_logical_flag(0, 'flag', lang));
+            testCase.verifyTrue(Utils.parse_logical_flag('true', 'flag', lang));
+            testCase.verifyFalse(Utils.parse_logical_flag('false', 'flag', lang));
+            testCase.verifyTrue(Utils.parse_logical_flag('YES', 'flag', lang));
+            testCase.verifyFalse(Utils.parse_logical_flag('no', 'flag', lang));
+            testCase.verifyError(@() Utils.parse_logical_flag('maybe', 'flag', lang), ...
+                'HERA:PrepareData:InvalidBooleanFlag');
         end
 
         function test_clean_struct_recursive_cell(testCase)

@@ -122,7 +122,7 @@ classdef UnitTests < matlab.unittest.TestCase
 
         function test_clean_struct_numeric_conversion(testCase)
             import HERA.test.unit.StartUtils
-            StartUtils.test_clean_struct_numeric_conversion(testCase);
+            StartUtils.test_clean_struct_numeric_conversion(testCase, testCase.lang);
         end
 
         function test_clean_struct_recursive_cell(testCase)

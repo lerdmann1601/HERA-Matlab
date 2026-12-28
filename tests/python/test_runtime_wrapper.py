@@ -150,35 +150,47 @@ class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
 
         hera = self.rw.HeraSmartWrapper(_PrepDummy())
 
-        # 1. Dict input with NumPy, Pandas, Path, None sentinel, subject_ids, and custom thresholds
+        # 1. Dict input with NumPy, Pandas (numeric DataFrame, string Series, Index), Path, None sentinel
         m1 = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype=np.float64)
         m2 = pd.DataFrame([[6.0, 5.0, 4.0], [3.0, 2.0, 1.0]])
-        res = hera.prepare_data(
-            {
-                "custom_data": [m1, m2],
-                "metric_names": ["Acc", "Latency"],
-                "subject_ids": ["S1", "S2"],
-                "directions": [1, -1],
-                "min_valid_metrics": None,
-                "collinearity_threshold": 0.90,
-                "output_dir": Path("/tmp/hera_prep_out"),
-            }
-        )
+        out_cap = io.StringIO()
+        err_cap = io.StringIO()
+        with contextlib.redirect_stdout(out_cap), contextlib.redirect_stderr(err_cap):
+            res = hera.prepare_data(
+                {
+                    "custom_data": [m1, m2],
+                    "metric_names": np.array(["Acc", "Latency"]),
+                    "dataset_names": pd.Index(["A", "B", "C"]),
+                    "subject_ids": pd.Series(["001", "002"]),
+                    "directions": [1, -1],
+                    "min_valid_metrics": None,
+                    "collinearity_threshold": 0.90,
+                    "output_dir": Path("/tmp/hera_prep_out"),
+                }
+            )
         sent = captured["cfg"]
         self.assertIsInstance(sent["custom_data"], list)
         self.assertIsInstance(sent["custom_data"][0], FakeMatlabDouble)
         self.assertIsInstance(sent["custom_data"][1], FakeMatlabDouble)
-        self.assertEqual(sent["subject_ids"], ["S1", "S2"])
+        self.assertEqual(sent["metric_names"], ["Acc", "Latency"])
+        self.assertEqual(sent["dataset_names"], ["A", "B", "C"])
+        self.assertEqual(sent["subject_ids"], ["001", "002"])
         self.assertIsInstance(sent["directions"], FakeMatlabDouble)
         self.assertIsInstance(sent["min_valid_metrics"], FakeMatlabDouble)
         self.assertEqual(np.array(sent["min_valid_metrics"]).size, 0)
         self.assertEqual(sent["output_dir"], "/tmp/hera_prep_out")
         self.assertIsInstance(res["composite_matrix"], np.ndarray)
         self.assertIsInstance(res["diagnostics"]["spearman_corr"], np.ndarray)
+        self.assertIsInstance(captured["kwargs"]["stdout"], io.StringIO)
+        self.assertIsInstance(captured["kwargs"]["stderr"], io.StringIO)
 
-        # 2. Path input to JSON config file is normalized to str
-        hera.prepare_data(Path("/tmp/prepare_config.json"))
-        self.assertEqual(captured["cfg"], "/tmp/prepare_config.json")
+        # 2. Path input to JSON config file is normalized to str; explicit stdout/stderr/nargout=0 work
+        custom_out = io.StringIO()
+        custom_err = io.StringIO()
+        hera.prepare_data(Path("~/prepare_config.json"), nargout=0, stdout=custom_out, stderr=custom_err)
+        self.assertEqual(captured["cfg"], str(Path("~/prepare_config.json").expanduser()))
+        self.assertIs(captured["kwargs"]["stdout"], custom_out)
+        self.assertIs(captured["kwargs"]["stderr"], custom_err)
 
 
 class _DiaryMockHera:
@@ -334,19 +346,24 @@ class TestRuntimeWrapperDiaryBackfill(_RuntimeWrapperTestBase):
         )
 
     def test_explicit_stdout_and_background_options_bypass_capture(self) -> None:
-        """Verifies explicit ``stdout=...``, ``stdout=None``, and ``background=True`` pass through untouched."""
+        """Verifies explicit ``stdout=...``/``stderr=...``, ``None``, and ``background=True`` pass through untouched."""
         custom_buf = io.StringIO()
-        self.hera.run_ranking({"test_case": "noop"}, stdout=custom_buf)
+        custom_err = io.StringIO()
+        self.hera.run_ranking({"test_case": "noop"}, stdout=custom_buf, stderr=custom_err)
         self.assertIs(self.seen_kwargs["run"]["stdout"], custom_buf)
+        self.assertIs(self.seen_kwargs["run"]["stderr"], custom_err)
 
-        self.hera.run_ranking({"test_case": "noop"}, stdout=None)
+        self.hera.run_ranking({"test_case": "noop"}, stdout=None, stderr=None)
         self.assertIsNone(self.seen_kwargs["run"]["stdout"])
+        self.assertIsNone(self.seen_kwargs["run"]["stderr"])
 
         self.hera.run_ranking({"test_case": "noop"}, background=True)
         self.assertNotIn("stdout", self.seen_kwargs["run"])
+        self.assertNotIn("stderr", self.seen_kwargs["run"])
 
         self.hera.start_ranking("noop", background=True)
         self.assertNotIn("stdout", self.seen_kwargs["start"])
+        self.assertNotIn("stderr", self.seen_kwargs["start"])
 
 
 if __name__ == "__main__":

@@ -49,7 +49,7 @@ classdef DataLoading
             testCase.verifyEqual(n_ds, 3);
             testCase.verifyEqual(size(pairs), [3, 2]);
 
-            %% 3. CSV with String "NA"/"NaN" Tokens (Cell-Array Parsing Branch)
+            %% 3. CSV with String "NA"/"N/A"/"NaN" Tokens (Mixed Double+Cell Column Extraction)
             csv_dir = fullfile(tmp_dir, 'mixed_csv');
             mkdir(csv_dir);
             csv_lines = [ ...
@@ -57,7 +57,7 @@ classdef DataLoading
                 "S1,10,NA,30"; ...
                 "S2,11,21,31"; ...
                 "S3,12,22,NaN"; ...
-                "S4,13,23,33"; ...
+                "S4,13,23,N/A"; ...
                 "S5,14,24,34"; ...
                 "S6,15,25,35"];
             writelines(csv_lines, fullfile(csv_dir, 'M1.csv'));
@@ -65,8 +65,8 @@ classdef DataLoading
                 'metric_names', {{'M1'}}, 'non_interactive', true, 'quiet_mode', true, ...
                 'min_data_completeness', 0.95); % Triggers low-completeness warning path cleanly
             [ok_cell, d_cell] = HERA.test.TestHelper.runQuiet(@() HERA.load_data(ui_cell, lang));
-            testCase.verifyTrue(ok_cell, 'CSV with string NA/NaN cells must parse cleanly');
-            testCase.verifyTrue(isnan(d_cell{1}(1, 2)) && isnan(d_cell{1}(3, 3)));
+            testCase.verifyTrue(ok_cell, 'CSV with string NA/N/A/NaN cells must parse cleanly');
+            testCase.verifyTrue(isnan(d_cell{1}(1, 2)) && isnan(d_cell{1}(3, 3)) && isnan(d_cell{1}(4, 3)));
         end
 
         function test_load_data_file_and_in_memory_guards(testCase, lang)
@@ -89,7 +89,7 @@ classdef DataLoading
             ui_xlsx = struct('folderPath', tmp_dir, 'fileType', '.xlsx', ...
                 'metric_names', {{'M1', 'M2'}}, 'non_interactive', true, 'quiet_mode', true);
 
-            %% 1. CSV with Non-Numeric Text Column Must Fail Gracefully
+            %% 1. CSV with Non-Numeric Text Column (Both All-String & Mixed Double+Cell) Must Fail Gracefully
             bad_csv_dir = fullfile(tmp_dir, 'bad_csv');
             mkdir(bad_csv_dir);
             writelines(["Subject_ID,A,B"; "S1,10,abc"; "S2,11,def"; "S3,12,ghi"], fullfile(bad_csv_dir, 'M1.csv'));
@@ -97,6 +97,12 @@ classdef DataLoading
                 'metric_names', {{'M1'}}, 'non_interactive', true, 'quiet_mode', true);
             [ok_bad_str] = HERA.test.TestHelper.runQuiet(@() HERA.load_data(ui_bad_str, lang));
             testCase.verifyFalse(ok_bad_str, 'Non-numeric CSV column must be rejected');
+
+            writelines(["Subject_ID,A,B"; "S1,10,bad_text"; "S2,11,21"; "S3,12,22"], fullfile(bad_csv_dir, 'M1_mixed.csv'));
+            ui_bad_mixed = struct('folderPath', bad_csv_dir, 'fileType', '.csv', ...
+                'metric_names', {{'M1_mixed'}}, 'non_interactive', true, 'quiet_mode', true);
+            [ok_bad_mixed] = HERA.test.TestHelper.runQuiet(@() HERA.load_data(ui_bad_mixed, lang));
+            testCase.verifyFalse(ok_bad_mixed, 'Mixed numeric + bad_text CSV column must be rejected cleanly');
 
             %% 2. File-Based Consistency Guards (Columns, Subject Count, < 2 Datasets)
             T2_bad_col = table(subj, m2(:, 1), m2(:, 2), m2(:, 3), 'VariableNames', {'Subject_ID', 'Alpha', 'WRONG', 'Gamma'});

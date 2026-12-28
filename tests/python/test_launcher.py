@@ -82,6 +82,14 @@ class TestLauncherArgumentParsing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"\./--unknown-flag"):
             launcher._parse_python_target(["--unknown-flag", "script.py"])
 
+        # Supported CPython -X options translate cleanly to env vars; debugger frozen_modules is ignored
+        spec_x, env_x = launcher._parse_python_target(["-X", "utf8", "-Xdev", "-X", "faulthandler", "-X", "frozen_modules=off", "app.py"])
+        self.assertEqual(spec_x["mode"], "script")
+        self.assertEqual(spec_x["target"], "app.py")
+        self.assertEqual(env_x["PYTHONUTF8"], "1")
+        self.assertEqual(env_x["PYTHONDEVMODE"], "1")
+        self.assertEqual(env_x["PYTHONFAULTHANDLER"], "1")
+
 
 class TestLauncherPlatformCommands(unittest.TestCase):
     """Tests macOS, Linux, and Windows launch command construction and runtime discovery."""
@@ -489,12 +497,13 @@ class TestLauncherJupyterAndCli(unittest.TestCase):
             display_name="HERA Test Kernel",
             runtime_root="/opt/mcr/R2025b",
             system="Darwin",
-            env={"JUPYTER_DATA_DIR": str(self.jdata)},
+            env={"JUPYTER_DATA_DIR": str(self.jdata), "HERA_MATLAB_RUNTIME": "/ignored/when/pinned"},
             python_exe=str(self.fake_py),
         )
         self.assertTrue(kpath.is_file())
         spec = json.loads(kpath.read_text(encoding="utf-8"))
         self.assertEqual(spec["display_name"], "HERA Test Kernel")
+        self.assertNotIn("env", spec)
         self.assertEqual(
             spec["argv"],
             [
@@ -507,6 +516,17 @@ class TestLauncherJupyterAndCli(unittest.TestCase):
                 "{connection_file}",
             ],
         )
+
+        # 2b. Without --runtime, HERA_MATLAB_RUNTIME is persisted in kernel.json env for GUI notebooks
+        kpath_env = launcher.install_jupyter_kernel(
+            kernel_name="hera-env",
+            display_name="HERA Env Kernel",
+            system="Darwin",
+            env={"JUPYTER_DATA_DIR": str(self.jdata), "HERA_MATLAB_RUNTIME": "/custom/mcr/R2025b"},
+            python_exe=str(self.fake_py),
+        )
+        spec_env = json.loads(kpath_env.read_text(encoding="utf-8"))
+        self.assertEqual(spec_env["env"], {"HERA_MATLAB_RUNTIME": "/custom/mcr/R2025b"})
 
         # 3. Windows non-venv Scripts\hera-python.exe resolution
         win_py_dir = self.td / "py_win"

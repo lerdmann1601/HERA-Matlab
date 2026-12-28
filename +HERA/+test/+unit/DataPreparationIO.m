@@ -68,8 +68,14 @@ classdef DataPreparationIO
 
             [ok, ~, val] = ConfigValidator.validate_composite_name('', 'Composite_Metric', lang);
             testCase.verifyTrue(ok); testCase.verifyEqual(val, 'Composite_Metric');
-            [ok, ~, ~] = ConfigValidator.validate_composite_name('../escape', 'Composite_Metric', lang);
-            testCase.verifyFalse(ok);
+            [ok, ~, val] = ConfigValidator.validate_composite_name('MyComp.csv', 'Composite_Metric', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'MyComp');
+            [ok, ~, val] = ConfigValidator.validate_composite_name('MyComp.XLSX', 'Composite_Metric', lang);
+            testCase.verifyTrue(ok); testCase.verifyEqual(val, 'MyComp');
+            for bad_name = {'../escape', '.', '.hidden', 'bad:name', 'bad*name'}
+                [ok, ~, ~] = ConfigValidator.validate_composite_name(bad_name{1}, 'Composite_Metric', lang);
+                testCase.verifyFalse(ok, sprintf('Composite name %s must be rejected', bad_name{1}));
+            end
         end
 
         function test_prepare_data_csv_xlsx_memory_and_batch_roundtrip(testCase, lang)
@@ -198,6 +204,80 @@ classdef DataPreparationIO
             testCase.verifyError(@() HERA.test.TestHelper.runQuietPreserveDiary( ...
                 @() HERA.start_ranking('prepare', no_out_json, 'exitOnComplete', false)), ...
                 'HERA:StartRanking:MissingOutputDir');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuietPreserveDiary( ...
+                @() HERA.start_ranking('prepare', 'false', 'exitOnComplete', false)), ...
+                'HERA:StartRanking:InvalidPrepareArg');
+
+            %% 2b. Additional Edge-Case Guards (Mixed/String Columns, Duplicates, Overwrite, 3D Input, Leading Zeros)
+            edgeDir = fullfile(tmpDir, 'edge_csv');
+            mkdir(edgeDir);
+            writelines(["ID,A,B"; "001,1.0,NA"; "002,2.0,3.0"; "003,3.0,N/A"; "004,4.0,5.0"], fullfile(edgeDir, 'M1.csv'));
+            writelines(["ID,A,B"; "001,5.0,4.0"; "002,4.0,3.0"; "003,3.0,2.0"; "004,2.0,1.0"], fullfile(edgeDir, 'M2.csv'));
+            [C_edge, ~, files_edge] = HERA.prepare_data(struct( ...
+                'folderPath', edgeDir, 'fileType', '.csv', 'metric_names', {{'M1', 'M2'}}, ...
+                'composite_name', 'Safe_Out', 'output_dir', edgeDir, 'quiet', true));
+            testCase.verifyEqual(size(C_edge), [4, 2]);
+            testCase.verifyTrue(isnan(C_edge(1, 2)) && isnan(C_edge(3, 2)));
+            testCase.verifyTrue(isfile(files_edge.data_file));
+            edge_lines = readlines(files_edge.data_file);
+            testCase.verifyTrue(startsWith(edge_lines(2), '001,'), ...
+                'Leading-zero Subject ID "001" must be preserved verbatim in composite CSV');
+
+            % Non-numeric text in mixed double+cell column must fail with NonNumeric (never table concat crash)
+            badMixedDir = fullfile(tmpDir, 'bad_mixed_csv');
+            mkdir(badMixedDir);
+            writelines(["ID,A,B"; "001,1.0,bad_text"; "002,2.0,3.0"; "003,3.0,4.0"], fullfile(badMixedDir, 'M1.csv'));
+            writelines(["ID,A,B"; "001,1.0,2.0"; "002,2.0,3.0"; "003,3.0,4.0"], fullfile(badMixedDir, 'M2.csv'));
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'folderPath', badMixedDir, 'fileType', '.csv', 'metric_names', {{'M1', 'M2'}}, 'quiet', true)), ...
+                'HERA:PrepareData:NonNumeric');
+
+            % Non-numeric text in mixed Excel (.xlsx) column must also fail with NonNumeric
+            badMixedXlsxDir = fullfile(tmpDir, 'bad_mixed_xlsx');
+            mkdir(badMixedXlsxDir);
+            writecell({'ID', 'A', 'B'; '001', 1.0, 'bad_text'; '002', 2.0, 3.0; '003', 3.0, 4.0}, fullfile(badMixedXlsxDir, 'M1.xlsx'));
+            writecell({'ID', 'A', 'B'; '001', 1.0, 2.0; '002', 2.0, 3.0; '003', 3.0, 4.0}, fullfile(badMixedXlsxDir, 'M2.xlsx'));
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'folderPath', badMixedXlsxDir, 'fileType', '.xlsx', 'metric_names', {{'M1', 'M2'}}, 'quiet', true)), ...
+                'HERA:PrepareData:NonNumeric');
+
+            % All-string table columns must also reject non-numeric text (never silent double("bad") -> NaN)
+            badStrDir = fullfile(tmpDir, 'bad_str_csv');
+            mkdir(badStrDir);
+            writelines(["ID,A,B"; "001,foo,bar"; "002,baz,qux"; "003,1.0,2.0"], fullfile(badStrDir, 'M1.csv'));
+            writelines(["ID,A,B"; "001,1.0,2.0"; "002,2.0,3.0"; "003,3.0,4.0"], fullfile(badStrDir, 'M2.csv'));
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'folderPath', badStrDir, 'fileType', '.csv', 'metric_names', {{'M1', 'M2'}}, 'quiet', true)), ...
+                'HERA:PrepareData:NonNumeric');
+
+            % Duplicate metric_names, overwrite input file, duplicate/reserved dataset_names, 3D custom_data
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'folderPath', edgeDir, 'fileType', '.csv', 'metric_names', {{'M1', 'M1'}}, 'quiet', true)), ...
+                'HERA:PrepareData:DuplicateMetricNames');
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'folderPath', edgeDir, 'fileType', '.csv', 'metric_names', {{'M1', 'M2'}}, ...
+                'composite_name', 'M1', 'output_dir', edgeDir, 'quiet', true)), ...
+                'HERA:PrepareData:OverwriteInputFile');
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'custom_data', {raw_mats}, 'dataset_names', {{'Dup', 'Dup', 'C'}}, ...
+                'output_dir', fullfile(tmpDir, 'dup_ds'), 'quiet', true)), ...
+                'HERA:PrepareData:DuplicateDatasetNames');
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'custom_data', {raw_mats}, 'dataset_names', {{'Subject_ID', 'B', 'C'}}, ...
+                'output_dir', fullfile(tmpDir, 'res_ds'), 'quiet', true)), ...
+                'HERA:PrepareData:ReservedDatasetName');
+            testCase.verifyError(@() HERA.prepare_data(struct( ...
+                'custom_data', {{zeros(3, 2, 2), zeros(3, 2, 2)}}, 'quiet', true)), ...
+                'HERA:Stats:AggregateMetrics:InvalidData');
+
+            % Numeric-looking string subject_ids must retain leading zeros in exported CSV
+            lz_out = fullfile(tmpDir, 'lz_out');
+            [~, ~, lz_files] = HERA.prepare_data(struct( ...
+                'custom_data', {{[1, 2; 3, 4], [5, 6; 7, 8]}}, ...
+                'subject_ids', {{'001', '002'}}, 'output_dir', lz_out, 'quiet', true));
+            lz_txt = fileread(lz_files.data_file);
+            testCase.verifyTrue(contains(lz_txt, '001') && contains(lz_txt, '002'), ...
+                'Leading zeros in subject_ids must be preserved through clean_struct');
 
             %% 3. Static en.json Key Integrity Check (Skipped When isdeployed)
             % Compiled CTF archives do not expose plaintext .m files.
