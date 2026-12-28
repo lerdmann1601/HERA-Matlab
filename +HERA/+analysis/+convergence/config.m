@@ -239,7 +239,7 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     if ismember('rnk', selected_methods), params.rnk = p_rank; end
 
     % Reference settings (High B values for "Truth")
-    ref_B_thr = 25000; ref_B_bca = 50000; ref_B_rnk = 10000;
+    ref_B_thr = 30000; ref_B_bca = 50000; ref_B_rnk = 10000;
     
     % Override Reference settings
     if isfield(customConfig, 'refs') && isstruct(customConfig.refs)

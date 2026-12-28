@@ -73,7 +73,7 @@ Beyond simply checking for convergence, we also validated the *accuracy* of the 
 
 We compared the outcomes of the Robust Mode against "Gold Standard" reference values generated with very high bootstrap iteration counts independently for each simulation within the different scenarios:
 
-* **Thresholds**: $B_{ref} = 25{,}000$
+* **Thresholds**: $B_{ref} = 25{,}000$ *(archived study with $B_{\text{end}} = 10{,}000$; for new runs with $B_{\text{end}} = 15{,}000$, the default reference was raised to $B_{ref} = 30{,}000$ to maintain a $2\times$ margin)*
 * **BCa Confidence Intervals**: $B_{ref} = 50{,}000$
 * **Ranking Stability**: $B_{ref} = 10{,}000$
 
@@ -266,7 +266,7 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
      },
 
      "refs": {
-         "thr": 25000,
+         "thr": 30000,
          "bca": 50000,
          "rnk": 10000
      }
@@ -311,7 +311,7 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
 | | `modes.[Profile].[Algo].start` | int | `-` | Starting Iterator threshold (Min B). Default: `100` (Thr, BCa), `50` (Rnk). |
 | | `modes.[Profile].[Algo].step` | int | `-` | Step size: Amount of iterations executed between evaluations. Default: `100` (Thr), `200` (BCa), `25` (Rnk). |
 | | `modes.[Profile].[Algo].end` | int | `-` | End limit (Max B): Fallback point if convergence is not reached. Default: `15000` (Thr), `20000` (BCa), `2500` (Rnk). |
-| **References** | `refs.thr` | int | `25000` | Iterations for the high-precision reference values ("The Truth") for Thresholds. |
+| **References** | `refs.thr` | int | `30000` | Iterations for the high-precision reference values ("The Truth") for Thresholds. |
 | | `refs.bca` | int | `50000` | Iterations for the high-precision reference values for BCa Confidence Intervals. |
 | | `refs.rnk` | int | `10000` | Iterations for the high-precision reference values for Ranking Stability. |
 

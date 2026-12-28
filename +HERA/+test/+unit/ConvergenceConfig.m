@@ -31,7 +31,9 @@ classdef ConvergenceConfig
             testCase.verifyEqual(numel(sc), 8);
             testCase.verifyEqual(size(colors), [3, 3]);
             testCase.verifyTrue(isfield(params, 'thr') && isfield(params, 'bca') && isfield(params, 'rnk'));
-            testCase.verifyGreaterThan(refs.thr, 0);
+            testCase.verifyEqual(refs.thr, 30000);
+            testCase.verifyEqual(refs.bca, 50000);
+            testCase.verifyEqual(refs.rnk, 10000);
             testCase.verifyGreaterThan(limits.bca, 0);
             testCase.verifyEqual(cfg_base.num_workers, 'auto');
 
