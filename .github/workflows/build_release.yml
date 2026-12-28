@@ -91,7 +91,7 @@ jobs:
     name: Build on ${{ matrix.os }}
     needs: preflight-gate
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
