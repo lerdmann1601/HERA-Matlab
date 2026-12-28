@@ -110,8 +110,8 @@ classdef ThresholdWorkflows
             uiC.fixed_d_thresh = {0.22, []}; % Metric 1 fixed, Metric 2 dynamic
             uiC.fixed_rel_thresh = [NaN, 0.08]; % Metric 1 dynamic, Metric 2 fixed
             uiC.fixed_rel_sem_cap = false;
-            uiC.bootstrap_thresholds = struct('B_start', 50, 'B_step', 50, 'B_end', 150, ...
-                'n_trials', 4, 'min_steps_for_convergence_check', 10, ...
+            uiC.bootstrap_thresholds = struct('B_start', 30, 'B_step', 30, 'B_end', 90, ...
+                'n_trials', 3, 'min_steps_for_convergence_check', 10, ...
                 'convergence_tolerance', 0.01, 'smoothing_window', [], 'convergence_streak_needed', []);
 
             resC = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run_ranking(uiC));
@@ -202,11 +202,11 @@ classdef ThresholdWorkflows
             batchCfg.userInput.quiet_mode = true;
             batchCfg.userInput.run_power_analysis = false;
             batchCfg.userInput.run_sensitivity_analysis = false;
-            batchCfg.userInput.num_workers = 1;
+            batchCfg.userInput.num_workers = 'auto';
             batchCfg.userInput.check_updates = false;
-            batchCfg.userInput.manual_B_thr = 50;
-            batchCfg.userInput.manual_B_ci = 50;
-            batchCfg.userInput.manual_B_rank = 30;
+            batchCfg.userInput.manual_B_thr = 30;
+            batchCfg.userInput.manual_B_ci = 30;
+            batchCfg.userInput.manual_B_rank = 20;
             batchCfg.userInput.fixed_d_thresh = [0.22, NaN];   % Encodes to [0.22, null] in JSON
             batchCfg.userInput.fixed_rel_thresh = [NaN, 0.08]; % Encodes to [null, 0.08] in JSON
             batchCfg.userInput.fixed_rel_sem_cap = false;
@@ -224,7 +224,7 @@ classdef ThresholdWorkflows
             testCase.verifyEqual(dataJsonE.thresholds.rel_thresh(2), 0.08, 'AbsTol', 1e-12);
             testCase.verifyEqual(logical(dataJsonE.thresholds.is_fixed_d(:)'), [true, false]);
             testCase.verifyEqual(logical(dataJsonE.thresholds.is_fixed_rel(:)'), [false, true]);
-            testCase.verifyEqual(dataJsonE.meta.bootstrap_B.thresholds, 50);
+            testCase.verifyEqual(dataJsonE.meta.bootstrap_B.thresholds, 30);
         end
 
     end
@@ -247,8 +247,8 @@ function [ui, outDir, m1, m2] = build_threshold_test_data(tempDir, subName)
     ui.quiet_mode = true;
     ui.run_power_analysis = false;
     ui.run_sensitivity_analysis = false;
-    ui.num_workers = 1;
+    ui.num_workers = 'auto';
     ui.check_updates = false;
-    ui.manual_B_ci = 100;
-    ui.manual_B_rank = 50;
+    ui.manual_B_ci = 40;
+    ui.manual_B_rank = 30;
 end

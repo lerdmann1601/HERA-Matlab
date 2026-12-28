@@ -76,7 +76,7 @@ classdef DataPreparationWorkflows
             ui3.plot_theme = 'light';
             ui3.run_power_analysis = true;
             ui3.power_simulations = 20;
-            ui3.num_workers = 1;
+            ui3.num_workers = 'auto';
             ui3.reproducible = true;
             ui3.seed = 42;
             ui3.check_updates = false;
@@ -125,7 +125,7 @@ classdef DataPreparationWorkflows
             ui6.non_interactive = true;
             ui6.plot_theme = 'light';
             ui6.run_power_analysis = false;
-            ui6.num_workers = 1;
+            ui6.num_workers = 'auto';
             ui6.reproducible = true;
             ui6.seed = 42;
             ui6.check_updates = false;

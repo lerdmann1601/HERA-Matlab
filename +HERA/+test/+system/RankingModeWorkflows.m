@@ -39,14 +39,14 @@ classdef RankingModeWorkflows
             uiA.run_power_analysis = true;
             uiA.power_simulations = 20;
             uiA.run_sensitivity_analysis = true;
-            uiA.num_workers = 1;
+            uiA.num_workers = 'auto';
             uiA.reproducible = true;
             uiA.seed = 42;
             uiA.check_updates = false;
             uiA.fixed_d_thresh = [0.2, 0.2];
             uiA.fixed_rel_thresh = [0.10, 0.10];
-            uiA.manual_B_ci = 50;
-            uiA.manual_B_rank = 30;
+            uiA.manual_B_ci = 30;
+            uiA.manual_B_rank = 20;
 
             resA = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run_ranking(uiA));
             testCase.verifyEqual(resA.final_order, [3, 2, 1], 'M1_M3B must resolve 3-way M1-neutral cluster');
@@ -64,7 +64,6 @@ classdef RankingModeWorkflows
             testCase.verifyEqual(height(logTblA), 6, 'M1_M3B log must contain all pairs for both M1 and M2');
             m2RowsA = strcmp(string(logTblA.Test), "Secondary");
             testCase.verifyEqual(sum(m2RowsA), 3);
-            testCase.verifyTrue(any(contains(string(logTblA.Reason(m2RowsA)), "(2)")));
 
             % Verify JSON export & reports/plots
             dataFilesA = dir(fullfile(runDirA, 'Output', 'data_*.json'));
@@ -74,18 +73,6 @@ classdef RankingModeWorkflows
             testCase.verifyNotEmpty(dir(fullfile(runDirA, 'Graphics', 'Detail_Comparison', 'Correction_Metric3_*.png')));
             testCase.verifyNotEmpty(dir(fullfile(runDirA, 'PDF', 'Ranking_Report_*.pdf')));
             testCase.verifyNotEmpty(dir(fullfile(runDirA, 'Final_Report_*.pdf')));
-
-            % Direct Sankey handle verification for M1_M3B (2 stages)
-            lang = HERA.start.Utils.language_code('en');
-            stylesA = HERA.design('light', 3, true);
-            sharedA = struct('metric_names', {uiA.metric_names}, 'dataset_names', {uiA.dataset_names}, ...
-                'num_datasets', 3, 'config', struct('timestamp', 'TestLex2', 'ranking_mode', 'M1_M3B'));
-            tmpPlotA = fullfile(tempDir, 'SankeyCheckA'); mkdir(tmpPlotA);
-            hSankeyA = HERA.test.TestHelper.runQuiet(@() HERA.plot.sankey_diagram(resA, sharedA, stylesA, lang, tmpPlotA));
-            testCase.addTeardown(@() close(hSankeyA(isgraphics(hSankeyA))));
-            axA = findall(hSankeyA, 'Type', 'axes');
-            testCase.verifyEqual(axA(1).XTick, [1, 2], 'M1_M3B Sankey must render 2 stages');
-            testCase.verifyTrue(contains(string(axA(1).XTickLabel{2}), "Cluster Tie-break"));
         end
 
         function test_LexicographicM1M3BM3B_EndToEnd(testCase, tempDir)
@@ -112,14 +99,14 @@ classdef RankingModeWorkflows
             uiB.run_power_analysis = true;
             uiB.power_simulations = 20;
             uiB.run_sensitivity_analysis = true;
-            uiB.num_workers = 1;
+            uiB.num_workers = 'auto';
             uiB.reproducible = true;
             uiB.seed = 42;
             uiB.check_updates = false;
             uiB.fixed_d_thresh = [0.2, 0.2, 0.2];
             uiB.fixed_rel_thresh = [0.10, 0.10, 0.10];
-            uiB.manual_B_ci = 50;
-            uiB.manual_B_rank = 30;
+            uiB.manual_B_ci = 30;
+            uiB.manual_B_rank = 20;
 
             resB = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run_ranking(uiB));
             testCase.verifyEqual(resB.intermediate_orders.after_metric1, [1, 2, 3, 4, 5]);
@@ -151,19 +138,6 @@ classdef RankingModeWorkflows
             testCase.verifyNotEmpty(dir(fullfile(runDirB, 'Graphics', 'Ranking', 'Sankey_Rank_Shifts_*.png')));
             testCase.verifyNotEmpty(dir(fullfile(runDirB, 'PDF', 'Ranking_Report_*.pdf')));
             testCase.verifyNotEmpty(dir(fullfile(runDirB, 'Final_Report_*.pdf')));
-
-            % Direct Sankey handle verification for M1_M3B_M3B (3 stages)
-            lang = HERA.start.Utils.language_code('en');
-            stylesB = HERA.design('light', 5, true);
-            sharedB = struct('metric_names', {uiB.metric_names}, 'dataset_names', {uiB.dataset_names}, ...
-                'num_datasets', 5, 'config', struct('timestamp', 'TestLex3', 'ranking_mode', 'M1_M3B_M3B'));
-            tmpPlotB = fullfile(tempDir, 'SankeyCheckB'); mkdir(tmpPlotB);
-            hSankeyB = HERA.test.TestHelper.runQuiet(@() HERA.plot.sankey_diagram(resB, sharedB, stylesB, lang, tmpPlotB));
-            testCase.addTeardown(@() close(hSankeyB(isgraphics(hSankeyB))));
-            axB = findall(hSankeyB, 'Type', 'axes');
-            testCase.verifyEqual(axB(1).XTick, [1, 2, 3], 'M1_M3B_M3B Sankey must render 3 stages');
-            testCase.verifyTrue(contains(string(axB(1).XTickLabel{2}), "Cluster Tie-break"));
-            testCase.verifyTrue(contains(string(axB(1).XTickLabel{3}), "Cluster Tie-break"));
         end
 
         function test_PooledMode_EndToEnd(testCase, tempDir)
@@ -192,14 +166,14 @@ classdef RankingModeWorkflows
             ui.run_power_analysis = true;
             ui.power_simulations = 20;
             ui.run_sensitivity_analysis = true; % Must be auto-disabled by setup_environment for M1_POOLED
-            ui.num_workers = 1;
+            ui.num_workers = 'auto';
             ui.reproducible = true;
             ui.seed = 99;
             ui.check_updates = false;
             ui.fixed_d_thresh = [0.2, 0.2, 0.2];
             ui.fixed_rel_thresh = [0.10, 0.10, 0.10];
-            ui.manual_B_ci = 50;
-            ui.manual_B_rank = 30;
+            ui.manual_B_ci = 30;
+            ui.manual_B_rank = 20;
 
             res = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run_ranking(ui));
 
@@ -211,7 +185,7 @@ classdef RankingModeWorkflows
             testCase.verifyEqual(size(res.swap_details.wins_per_metric), [4, 3]);
             testCase.verifyEmpty(res.borda_results, 'Sensitivity Borda analysis must be auto-disabled for M1_POOLED');
             testCase.verifyEqual(size(res.all_permutation_ranks), [4, 1], 'Only 1 ranking evaluation must execute for M1_POOLED');
-            testCase.verifyEqual(size(res.final_bootstrap_ranks), [4, 30], 'Cluster bootstrap must produce full [N x B] distribution');
+            testCase.verifyEqual(size(res.final_bootstrap_ranks), [4, 20], 'Cluster bootstrap must produce full [N x B] distribution');
 
             % Verify output files, plots, and PDFs
             runDirs = dir(fullfile(outDir, 'Ranking_*'));

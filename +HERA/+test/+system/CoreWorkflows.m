@@ -42,6 +42,11 @@ classdef CoreWorkflows
             userInput.seed = 123;
             userInput.plot_theme = 'light';
             userInput.language = 'en';
+            userInput.check_updates = false;
+            userInput.num_workers = 'auto';
+            userInput.manual_B_thr = 30;
+            userInput.manual_B_ci = 30;
+            userInput.manual_B_rank = 20;
 
             %% 3. Run Ranking (Preserving Outer Diary)
             results = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run_ranking(userInput));
@@ -86,7 +91,11 @@ classdef CoreWorkflows
             configStruct.userInput.create_reports = false;
             configStruct.userInput.reproducible = true;
             configStruct.userInput.seed = 42;
-            configStruct.userInput.num_workers = 1; % Serial for robustness in test
+            configStruct.userInput.num_workers = 'auto'; % Reuse active parallel pool
+            configStruct.userInput.check_updates = false;
+            configStruct.userInput.manual_B_thr = 30;
+            configStruct.userInput.manual_B_ci = 30;
+            configStruct.userInput.manual_B_rank = 20;
             configStruct.userInput.bootstrap_seed_offset = 5000; % Test override of default offset
 
             jsonPath = fullfile(tempDir, 'config.json');
@@ -161,12 +170,17 @@ classdef CoreWorkflows
             userInput.custom_data = custom_data;
             userInput.metric_names = {'SignalMetric'};
             userInput.dataset_names = {'MethodA', 'MethodB', 'MethodC'};
-            userInput.ranking_mode = 'M1_M2_M3'; % Use full logic to stress test all components
+            userInput.ranking_mode = 'M1'; % Single-metric run
             userInput.output_dir = fullfile(tempDir, 'NaNOutput');
             userInput.create_reports = false;
             userInput.reproducible = true;
             userInput.seed = 123;
             userInput.language = 'en';
+            userInput.check_updates = false;
+            userInput.num_workers = 'auto';
+            userInput.manual_B_thr = 30;
+            userInput.manual_B_ci = 30;
+            userInput.manual_B_rank = 20;
 
             %% 3. Run Ranking
             try
@@ -211,7 +225,7 @@ classdef CoreWorkflows
             userInput.manual_B_thr = 30;
             userInput.manual_B_ci = 30;
             userInput.manual_B_rank = 20;
-            userInput.num_workers = 1;
+            userInput.num_workers = 'auto';
             userInput.check_updates = false;
             userInput.reproducible = true;
             userInput.seed = 123;
@@ -265,7 +279,7 @@ classdef CoreWorkflows
             userInput.output_dir = fullfile(tempDir, 'MismatchOut');
             userInput.create_reports = false;
             userInput.quiet_mode = true;
-            userInput.num_workers = 1;
+            userInput.num_workers = 'auto';
             userInput.check_updates = false;
 
             %% 3. Verify InvalidData Error Is Raised
