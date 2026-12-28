@@ -97,42 +97,8 @@ function [userInput, setupData] = setup_environment(userInput)
     end
 
     % Automatic Target Memory Calculation
-    % If target_memory is empty (default), calculate it based on system RAM
-    if isfield(userInput, 'system') && isstruct(userInput.system)
-        % Check if user manually set it (non-empty and not 'auto')
-        manual_mem = [];
-        has_mem = isfield(userInput.system, 'target_memory');
-        if has_mem
-            manual_mem = userInput.system.target_memory;
-        end
-        
-        is_auto = (isstring(manual_mem) && manual_mem == "auto") || (ischar(manual_mem) && strcmp(manual_mem, 'auto'));
-        
-        if has_mem && ~isempty(manual_mem) && ~is_auto
-             fprintf([lang.run_ranking.ram_manual '\n'], manual_mem);
-        else
-            % Auto calculation (respects custom mem_per_gb_ram / min_target_memory if configured)
-            [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory(userInput);
-            userInput.system.target_memory = calc_mem;
-            
-            if isnan(ram_gb)
-                 % Fallback case
-                 fprintf([lang.run_ranking.ram_fallback '\n'], ram_status, calc_mem);
-            else
-                 % Success case
-                 fprintf([lang.run_ranking.ram_auto '\n'], ram_gb, calc_mem);
-            end
-        end
-    else
-         % Should not happen if defaults are loaded correctly, but safe fallback
-         [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory(userInput);
-         userInput.system.target_memory = calc_mem;
-         if isnan(ram_gb)
-             fprintf([lang.run_ranking.ram_fallback '\n'], ram_status, calc_mem);
-         else
-             fprintf([lang.run_ranking.ram_auto '\n'], ram_gb, calc_mem);
-         end
-    end
+    % If target_memory is empty (default) or 'auto', calculate it based on system RAM
+    userInput = resolve_and_log_target_memory(userInput, lang);
     
     % Propagate system configuration (including computed target_memory) to config struct.
     % In manual mode, .config needs to be synchronized with the fully defaulted userInput.system.
@@ -282,17 +248,8 @@ function [userInput, setupData] = setup_environment(userInput)
     try
         userInputToSave = userInput;
         % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
-        heuristic_fields = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
-                            'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
-                            'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
-        
-        % Clean root system struct
         if isfield(userInputToSave, 'system')
-            for hf = heuristic_fields
-                if isfield(userInputToSave.system, hf{1})
-                    userInputToSave.system = rmfield(userInputToSave.system, hf{1});
-                end
-            end
+            userInputToSave.system = HERA.start.Utils.strip_system_heuristics(userInputToSave.system);
         end
         
         % Remove redundant internal config struct and in-memory raw matrices before saving
@@ -326,7 +283,6 @@ function [userInput, setupData] = setup_environment(userInput)
     if use_pause, pause(0.5); end
 
     % Display settings for threshold calculation.
-    cfg = config; % local alias
     fprintf(['\n-> ' lang.run_ranking.percentile_bootstrap '\n']); if use_pause, pause(0.5); end
     if thr_spec.all_fixed
         fprintf(['   ' lang.run_ranking.method_fixed '\n']); if use_pause, pause(0.5); end
@@ -350,61 +306,16 @@ function [userInput, setupData] = setup_environment(userInput)
                 end
             end
         end
-        if ~isempty(cfg.manual_B_thr)
-            fprintf(['   ' lang.run_ranking.method_manual '\n'], cfg.manual_B_thr); if use_pause, pause(0.5); end
-        else
-            cfg_thr = cfg.bootstrap_thresholds;
-            fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
-            if isempty(cfg_thr.smoothing_window)
-                fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
-            else
-                fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end
-                fprintf(['   ' lang.run_ranking.smoothing_window '\n'], cfg_thr.smoothing_window); if use_pause, pause(0.5); end
-                fprintf(['   ' lang.run_ranking.stable_runs '\n'], cfg_thr.convergence_streak_needed); if use_pause, pause(0.5); end
-            end
-            fprintf(['   ' lang.run_ranking.b_range '\n'], cfg_thr.B_start, cfg_thr.B_step, cfg_thr.B_end); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.trials_per_b '\n'], cfg_thr.n_trials); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.tolerance '\n'], cfg_thr.convergence_tolerance * 100); if use_pause, pause(0.5); end
-        end
+        print_bootstrap_stage_summary(config.manual_B_thr, config.bootstrap_thresholds, lang, use_pause);
     end
 
     % Display settings for BCa confidence interval calculation.
     fprintf(['\n-> ' lang.run_ranking.bca_bootstrap '\n']); if use_pause, pause(0.5); end
-    if ~isempty(cfg.manual_B_ci)
-        fprintf(['   ' lang.run_ranking.method_manual '\n'], cfg.manual_B_ci); if use_pause, pause(0.5); end
-    else
-        cfg_ci = cfg.bootstrap_ci;
-        fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
-        if isempty(cfg_ci.smoothing_window)
-            fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
-        else
-            fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.smoothing_window '\n'], cfg_ci.smoothing_window); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.stable_runs '\n'], cfg_ci.convergence_streak_needed); if use_pause, pause(0.5); end
-        end
-        fprintf(['   ' lang.run_ranking.b_range '\n'], cfg_ci.B_start, cfg_ci.B_step, cfg_ci.B_end); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.trials_per_b '\n'], cfg_ci.n_trials); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.tolerance '\n'], cfg_ci.convergence_tolerance * 100); if use_pause, pause(0.5); end
-    end
+    print_bootstrap_stage_summary(config.manual_B_ci, config.bootstrap_ci, lang, use_pause);
 
     % Display settings for rank stability analysis.
     fprintf(['\n-> ' lang.run_ranking.cluster_bootstrap '\n']); if use_pause, pause(0.5); end
-    if ~isempty(cfg.manual_B_rank)
-        fprintf(['   ' lang.run_ranking.method_manual '\n'], cfg.manual_B_rank); if use_pause, pause(0.5); end
-    else
-        cfg_rank = cfg.bootstrap_ranks;
-        fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
-        if isempty(cfg_rank.smoothing_window)
-            fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
-        else
-            fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.smoothing_window '\n'], cfg_rank.smoothing_window); if use_pause, pause(0.5); end
-            fprintf(['   ' lang.run_ranking.stable_runs '\n'], cfg_rank.convergence_streak_needed); if use_pause, pause(0.5); end
-        end
-        fprintf(['   ' lang.run_ranking.b_range '\n'], cfg_rank.B_start, cfg_rank.B_step, cfg_rank.B_end); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.trials_per_b '\n'], cfg_rank.n_trials); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.tolerance '\n'], cfg_rank.convergence_tolerance * 100); if use_pause, pause(0.5); end
-    end
+    print_bootstrap_stage_summary(config.manual_B_rank, config.bootstrap_ranks, lang, use_pause);
 
     fprintf('--------------------------------------------------\n');
     
@@ -475,27 +386,14 @@ function [userInput, setupData] = setup_environment(userInput)
     config.num_workers = currentPool.NumWorkers;
     
     % Explicitly tell the parallel workers where the +HERA package is located.
-    if ~isempty(currentPool)
-        try
-            % Get the directory containing this file (which is inside +HERA/+run)
-            [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
-            % We need the Parent of Parent of functionPath to get the root of package
-            % Setup file is in .../+HERA/+run/
-            % functionPath is .../+HERA/+run
-            % parent is .../+HERA
-            % grandParent is .../
-            packageParentDir = fileparts(fileparts(functionPath)); 
-            
-            % Ensure it is on the Client path
-            addpath(packageParentDir);
-            
-            % Force all workers to add this path AND WAIT until they are done
-            F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
-            wait(F); 
-            
-        catch ME
-            fprintf([lang.run_ranking.path_warning '\n'], ME.message);
-        end
+    try
+        [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
+        packageParentDir = fileparts(fileparts(functionPath));
+        addpath(packageParentDir);
+        F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
+        wait(F);
+    catch ME
+        fprintf([lang.run_ranking.path_warning '\n'], ME.message);
     end
     
     % Pack outputs
@@ -512,6 +410,48 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
     setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions
+end
+
+function userInput = resolve_and_log_target_memory(userInput, lang)
+% RESOLVE_AND_LOG_TARGET_MEMORY - Logs manual target_memory or computes and logs automatic RAM-based budget.
+    has_manual_mem = false;
+    manual_mem = [];
+    if isfield(userInput, 'system') && isstruct(userInput.system) && isfield(userInput.system, 'target_memory')
+        manual_mem = userInput.system.target_memory;
+        is_auto = (isstring(manual_mem) && manual_mem == "auto") || (ischar(manual_mem) && strcmp(manual_mem, 'auto'));
+        has_manual_mem = ~isempty(manual_mem) && ~is_auto;
+    end
+
+    if has_manual_mem
+        fprintf([lang.run_ranking.ram_manual '\n'], manual_mem);
+    else
+        [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory(userInput);
+        userInput.system.target_memory = calc_mem;
+        if isnan(ram_gb)
+            fprintf([lang.run_ranking.ram_fallback '\n'], ram_status, calc_mem);
+        else
+            fprintf([lang.run_ranking.ram_auto '\n'], ram_gb, calc_mem);
+        end
+    end
+end
+
+function print_bootstrap_stage_summary(manual_B, stage_cfg, lang, use_pause)
+% PRINT_BOOTSTRAP_STAGE_SUMMARY - Prints manual or automatic convergence settings for one bootstrap stage.
+    if ~isempty(manual_B)
+        fprintf(['   ' lang.run_ranking.method_manual '\n'], manual_B); if use_pause, pause(0.5); end
+        return;
+    end
+    fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
+    if isempty(stage_cfg.smoothing_window)
+        fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
+    else
+        fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end
+        fprintf(['   ' lang.run_ranking.smoothing_window '\n'], stage_cfg.smoothing_window); if use_pause, pause(0.5); end
+        fprintf(['   ' lang.run_ranking.stable_runs '\n'], stage_cfg.convergence_streak_needed); if use_pause, pause(0.5); end
+    end
+    fprintf(['   ' lang.run_ranking.b_range '\n'], stage_cfg.B_start, stage_cfg.B_step, stage_cfg.B_end); if use_pause, pause(0.5); end
+    fprintf(['   ' lang.run_ranking.trials_per_b '\n'], stage_cfg.n_trials); if use_pause, pause(0.5); end
+    fprintf(['   ' lang.run_ranking.tolerance '\n'], stage_cfg.convergence_tolerance * 100); if use_pause, pause(0.5); end
 end
 
 function out_str = format_threshold_list(vals, lang)

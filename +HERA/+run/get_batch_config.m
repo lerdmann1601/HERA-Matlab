@@ -99,9 +99,6 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
         end
     end
 
-    % Ensure hard cap is never below preferred min_batch_size unless RAM-safety overrides it
-    max_batch_size = max(1, max_batch_size);
-
     % 2. Determine Number of Workers
     %    Used to scale effective memory down (assuming parallel workers share system RAM).
     if isfield(config, 'num_workers') && isnumeric(config.num_workers) && ~isempty(config.num_workers) ...
@@ -129,39 +126,19 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
         if double(num_iterations) <= max_batch_size
             batch_size = double(num_iterations);
         else
-            % Align hard cap down to a clean multiple of rng_chunk_size when possible
-            if max_batch_size >= rng_chunk_size
-                batch_size = floor(max_batch_size / rng_chunk_size) * rng_chunk_size;
-            else
-                batch_size = max_batch_size;
-            end
+            batch_size = align_to_chunk(max_batch_size, rng_chunk_size, 1);
         end
     else
-        % Calculate max items that fit in effective_memory
         max_items_fitting = floor((double(effective_memory) * 1024^2) / safe_bytes);
 
         if respect_ram_over_min_batch && max_items_fitting < min_batch_size
             % RAM-safe mode: Stay within effective_memory rather than forcing min_batch_size
             capped_fit = max(1, min(max_items_fitting, max_batch_size));
-            if capped_fit >= rng_chunk_size
-                batch_size = floor(capped_fit / rng_chunk_size) * rng_chunk_size;
-            else
-                batch_size = capped_fit;
-            end
+            batch_size = align_to_chunk(capped_fit, rng_chunk_size, 1);
         else
             % Standard mode: Constrain between min_batch_size and max_batch_size
             raw_batch = max(min_batch_size, min(max_items_fitting, max_batch_size));
-            % Align down to a multiple of rng_chunk_size when alignment stays >= min_batch_size
-            if raw_batch >= rng_chunk_size
-                aligned_batch = floor(raw_batch / rng_chunk_size) * rng_chunk_size;
-                if aligned_batch >= min_batch_size
-                    batch_size = aligned_batch;
-                else
-                    batch_size = raw_batch;
-                end
-            else
-                batch_size = raw_batch;
-            end
+            batch_size = align_to_chunk(raw_batch, rng_chunk_size, min_batch_size);
         end
     end
 
@@ -178,15 +155,10 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
     end
 
     % 6. Calculate Number of Batches
-    calc_num_batches = double(ceil(double(num_iterations) ./ batch_size));
-    
-    % Handle potential array outputs (scalar enforcement)
-    if numel(calc_num_batches) > 1
-        calc_num_batches = calc_num_batches(1);
-    end
+    calc_num_batches = double(ceil(double(num_iterations) / batch_size));
 
     % 7. Final Safety Checks (Defense against Inf/NaN/non-positive values)
-    if isempty(calc_num_batches) || any(isnan(calc_num_batches)) || any(isinf(calc_num_batches)) || calc_num_batches < 1
+    if isempty(calc_num_batches) || isnan(calc_num_batches) || isinf(calc_num_batches) || calc_num_batches < 1
         calc_num_batches = 1;
         batch_size = max(1, double(num_iterations)); % Fallback: process all at once if logic fails
     end
@@ -195,5 +167,15 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
     num_batches = int32(round(calc_num_batches));
     batch_size = double(batch_size);
     rng_chunk_size = double(rng_chunk_size);
-    
+end
+
+function out_val = align_to_chunk(val, chunk_sz, min_val)
+% ALIGN_TO_CHUNK - Floors val to a multiple of chunk_sz while staying >= min_val.
+    out_val = val;
+    if val >= chunk_sz
+        aligned = floor(val / chunk_sz) * chunk_sz;
+        if aligned >= min_val
+            out_val = aligned;
+        end
+    end
 end

@@ -97,22 +97,16 @@ ranking_mode = char(ranking_mode);
 
 % Fail-fast metric-count compatibility check for strict lexicographic and pooled multi-metric modes
 if strcmp(ranking_mode, 'M1_M3B') && num_metrics ~= 2
-    msg_fmt = 'Ranking mode "%s" requires exactly %d metrics, got %d.';
-    if isfield(lang, 'errors') && isfield(lang.errors, 'invalid_ranking_mode_metric_count')
-        msg_fmt = lang.errors.invalid_ranking_mode_metric_count;
-    end
+    msg_fmt = get_ranking_err_fmt(lang, 'invalid_ranking_mode_metric_count', ...
+        'Ranking mode "%s" requires exactly %d metrics, got %d.');
     error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 2, num_metrics);
 elseif strcmp(ranking_mode, 'M1_M3B_M3B') && num_metrics ~= 3
-    msg_fmt = 'Ranking mode "%s" requires exactly %d metrics, got %d.';
-    if isfield(lang, 'errors') && isfield(lang.errors, 'invalid_ranking_mode_metric_count')
-        msg_fmt = lang.errors.invalid_ranking_mode_metric_count;
-    end
+    msg_fmt = get_ranking_err_fmt(lang, 'invalid_ranking_mode_metric_count', ...
+        'Ranking mode "%s" requires exactly %d metrics, got %d.');
     error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 3, num_metrics);
 elseif strcmp(ranking_mode, 'M1_POOLED') && num_metrics < 2
-    msg_fmt = 'Ranking mode "%s" requires at least %d metrics, got %d.';
-    if isfield(lang, 'errors') && isfield(lang.errors, 'invalid_ranking_mode_min_metrics')
-        msg_fmt = lang.errors.invalid_ranking_mode_min_metrics;
-    end
+    msg_fmt = get_ranking_err_fmt(lang, 'invalid_ranking_mode_min_metrics', ...
+        'Ranking mode "%s" requires at least %d metrics, got %d.');
     error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 2, num_metrics);
 end
 is_pooled_mode = strcmp(ranking_mode, 'M1_POOLED');
@@ -467,37 +461,9 @@ end
 metric3_swaps_a = zeros(0, 2); % Initialize empty
 metric3_swaps_b = zeros(0, 2); % Initialize empty
 if num_metrics == 2 && strcmp(ranking_mode, 'M1_M3A')
-    % Logic 3A (Tie-Break) using Metric 
-    % In this mode, Metric 1 is used for neutrality check, Metric 2 is the tie-breaker.
-    sig_metric1_neutrality_matrix = all_sig_matrices{1};
-    sig_metric2_tiebreak_matrix = all_sig_matrices{2};
-    
-    if collect_details
-        metric3_swaps_a = zeros(m, 2); % Log for swap logic A.
-        swap_count_metric3a = 0;
-    end
-    has_moved = false(1, num_datasets); % Prevents a dataset from being moved multiple times.
-    % Logic 1 (A): One-time swap if Metric 1 was neutral.
-    for idx = 1:(num_datasets - 1)
-        d1 = final_order(idx);
-        d2 = final_order(idx + 1);
-        
-        % Checks the conditions for a swap.
-        if ~has_moved(d1) && ~has_moved(d2) && ...
-           ~sig_metric1_neutrality_matrix(d1, d2) && ~sig_metric1_neutrality_matrix(d2, d1) && ... % Metric 1 is neutral.
-           sig_metric2_tiebreak_matrix(d2, d1) % Metric 2 (as tiebreaker) shows a significant win for the lower rank d2.
-            
-            final_order([idx, idx + 1]) = final_order([idx + 1, idx]);
-            if collect_details
-                swap_count_metric3a = swap_count_metric3a + 1;
-                metric3_swaps_a(swap_count_metric3a, :) = [d2, d1];
-            end
-            has_moved([d1, d2]) = true;
-        end
-    end
-    if collect_details
-        metric3_swaps_a = metric3_swaps_a(1:swap_count_metric3a, :);
-    end
+    % Logic 3A (Tie-Break) using Metric 2 under Metric 1 neutrality.
+    [final_order, metric3_swaps_a] = run_stage3a_swaps( ...
+        final_order, all_sig_matrices{1}, all_sig_matrices{2}, num_datasets, m, collect_details);
     % Logic 2 (B) is explicitly skipped in this mode.
     
 elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3B')
@@ -514,35 +480,10 @@ elseif num_metrics == 2 && strcmp(ranking_mode, 'M1_M3B')
     % Logic 1 (A) is explicitly skipped in this mode.
     
 elseif num_metrics == 3 && strcmp(ranking_mode, 'M1_M2_M3')
-    % Logic 3A and 3B using Metric 3 
-    sig_metric2_neutrality_matrix = all_sig_matrices{2};
+    % Logic 3A (one-time swap if Metric 2 was neutral) followed by Logic 3B using Metric 3.
     sig_metric3_matrix = all_sig_matrices{3};
-    if collect_details
-        metric3_swaps_a = zeros(m, 2); % Log for swap logic A.
-        swap_count_metric3a = 0;
-    end
-    has_moved = false(1, num_datasets); % Prevents a dataset from being moved multiple times.
-    % Logic 1 (A): One-time swap if Metric 2 was neutral.
-    for idx = 1:(num_datasets - 1)
-        d1 = final_order(idx);
-        d2 = final_order(idx + 1);
-        
-        % Checks the conditions for a swap.
-        if ~has_moved(d1) && ~has_moved(d2) && ...
-           ~sig_metric2_neutrality_matrix(d1, d2) && ~sig_metric2_neutrality_matrix(d2, d1) && ... % Metric 2 is neutral.
-           sig_metric3_matrix(d2, d1) % Metric 3 shows a significant win for the lower rank d2.
-            
-            final_order([idx, idx + 1]) = final_order([idx + 1, idx]);
-            if collect_details
-                swap_count_metric3a = swap_count_metric3a + 1;
-                metric3_swaps_a(swap_count_metric3a, :) = [d2, d1];
-            end
-            has_moved([d1, d2]) = true;
-        end
-    end
-    if collect_details
-        metric3_swaps_a = metric3_swaps_a(1:swap_count_metric3a, :);
-    end
+    [final_order, metric3_swaps_a] = run_stage3a_swaps( ...
+        final_order, all_sig_matrices{2}, sig_metric3_matrix, num_datasets, m, collect_details);
     
     % Logic 2 (B): Iterative swap if Metric 1 AND 2 were neutral.
     neutral_m12_mask = ~(sig_metric1_matrix | sig_metric1_matrix' | sig_metric2_matrix | sig_metric2_matrix');
@@ -618,6 +559,42 @@ if nargout >= 6
 else
     swap_details = struct(); % Return empty if not requested
 end
+end
+
+function msg_fmt = get_ranking_err_fmt(lang, key, fallback)
+% GET_RANKING_ERR_FMT - Returns localized error format string from lang.errors with fallback.
+    msg_fmt = fallback;
+    if isfield(lang, 'errors') && isfield(lang.errors, key)
+        msg_fmt = lang.errors.(key);
+    end
+end
+
+function [final_order, swaps_a] = run_stage3a_swaps(final_order, sig_neutral_ref, sig_active, num_datasets, m, collect_details)
+% RUN_STAGE3A_SWAPS - One-time adjacent tie-break swaps under reference neutrality (Logic 3A).
+    if collect_details
+        swaps_a = zeros(m, 2);
+        swap_count = 0;
+    else
+        swaps_a = zeros(0, 2);
+    end
+    has_moved = false(1, num_datasets); % Prevents a dataset from being moved multiple times.
+    for idx = 1:(num_datasets - 1)
+        d1 = final_order(idx);
+        d2 = final_order(idx + 1);
+        if ~has_moved(d1) && ~has_moved(d2) && ...
+                ~sig_neutral_ref(d1, d2) && ~sig_neutral_ref(d2, d1) && ...
+                sig_active(d2, d1)
+            final_order([idx, idx + 1]) = final_order([idx + 1, idx]);
+            if collect_details
+                swap_count = swap_count + 1;
+                swaps_a(swap_count, :) = [d2, d1];
+            end
+            has_moved([d1, d2]) = true;
+        end
+    end
+    if collect_details
+        swaps_a = swaps_a(1:swap_count, :);
+    end
 end
 
 function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order, sig_active, neutral_mask, num_datasets, collect_details)

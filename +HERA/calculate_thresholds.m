@@ -1,12 +1,12 @@
 function [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_vals_all, pair_idx_all, selected_B, stability_data_thr, ...
           h_fig_thr_global, h_fig_thr_detailed, h_fig_hist_thr, h_fig_hist_raw] = ...
-          calculate_thresholds(all_data, num_probanden, config, graphics_dir, manual_B, s, styles, lang)
+          calculate_thresholds(all_data, num_subjects, config, graphics_dir, manual_B, s, styles, lang)
 % CALCULATE_THRESHOLDS - Determines statistical thresholds for effect sizes.
 % 
 % Syntax:
 %   [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_vals_all, pair_idx_all, ...
 %    selected_B, stability_data_thr, h_fig_thr_global, h_fig_thr_detailed, h_fig_hist_thr, h_fig_hist_raw] = ...
-%    calculate_thresholds(all_data, num_probanden, config, graphics_dir, manual_B, s, styles, lang)
+%    calculate_thresholds(all_data, num_subjects, config, graphics_dir, manual_B, s, styles, lang)
 %
 % Description:
 %   This function analyzes data to find robust thresholds for Cliff's Delta and the relative difference.
@@ -29,7 +29,7 @@ function [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_va
 %
 % Inputs:
 %   all_data      - Cell array of data matrices for each metric (1, 2, or 3).
-%   num_probanden - Number of subjects.
+%   num_subjects  - Number of subjects.
 %   config        - Struct with all configuration parameters (including 'config.bootstrap_thresholds' and optional 'config.system' limits).
 %   manual_B      - (Optional) Manually set number of bootstrap repetitions (B). 
 %   s             - Random number stream for reproducibility.
@@ -54,7 +54,7 @@ function [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_va
 
 arguments
     all_data (1,:) cell
-    num_probanden (1,1) double
+    num_subjects (1,1) double
     config (1,1) struct
     graphics_dir (1,1) string
     manual_B
@@ -133,10 +133,10 @@ for metric_idx = 1:num_metrics
     sems = std(data_matrix, 0, 1, 'omitnan') ./ sqrt(n_per_dataset);
     
     % Determines effective degrees of freedom from columns with valid SEM (n >= 2).
-    % On complete data, median_valid_n == num_probanden (identical to num_probanden - 1).
+    % On complete data, median_valid_n == num_subjects (identical to num_subjects - 1).
     valid_counts = n_per_dataset(n_per_dataset >= 2);
     if isempty(valid_counts)
-        degrees_of_freedom = max(1, num_probanden - 1);
+        degrees_of_freedom = max(1, num_subjects - 1);
     else
         degrees_of_freedom = max(1, round(median(valid_counts)) - 1);
     end
@@ -543,52 +543,8 @@ else
         else
             d_vals_metric_raw = d_vals_all(:, metric_idx);
             d_vals_metric_abs = abs(d_vals_metric_raw(~isnan(d_vals_metric_raw)));
-            
-            if ~isempty(d_vals_metric_abs)
-                n_data_d = numel(d_vals_metric_abs);
-                
-                % Calculate batch size based on memory.
-                bytes_per_double = 8;
-                bytes_per_int = 4;
-                bytes_per_sample = (n_data_d * bytes_per_int) + ...    % Bootstrap indices
-                                   (n_data_d * bytes_per_double) + ... % Temp data matrix
-                                   bytes_per_double;                   % Median result
-                
-                % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase).
-                % Split across workers only when element work justifies Processes-pool IPC overhead (>= 2e6 elements).
-                target_batches_d = 1;
-                if (n_data_d * selected_B) >= 2e6
-                    target_batches_d = active_workers_final;
-                end
-                [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample, target_batches_d);
-                eff_parfor_limit_d = parfor_limit_final;
-                if num_batches <= 1
-                    % Skip Processes-pool IPC overhead when the entire final bootstrap fits in a single batch
-                    eff_parfor_limit_d = 0;
-                end
-                
-                % Parallel bootstrap computation with hardware-independent chunked RNG.
-                results_cell_d = cell(1, num_batches);
-                
-                parfor (b = 1:num_batches, eff_parfor_limit_d)
-                    start_idx = (b - 1) * BATCH_SIZE + 1;
-                    end_idx = min(b * BATCH_SIZE, selected_B);
-                    current_n = end_idx - start_idx + 1;
-                    
-                    % Generate bit-identical chunked indices independent of BATCH_SIZE / num_workers.
-                    indices = HERA.run.draw_chunked_indices(s, offset_d, n_data_d, start_idx, current_n, rng_chunk_size);
-                    
-                    % Compute bootstrap statistic.
-                    results_cell_d{b} = median(d_vals_metric_abs(indices), 1); %#ok<PFBNS> Single-entry parfor: 1D vector needed for resampling
-                end
-                
-                bootstat_d = [results_cell_d{:}];
-                d_thresh(metric_idx) = quantile(bootstat_d, alpha_level / 2);
-                all_bootstat_d{metric_idx} = bootstat_d; 
-            else
-                d_thresh(metric_idx) = 0;
-                all_bootstat_d{metric_idx} = [];
-            end
+            [d_thresh(metric_idx), all_bootstat_d{metric_idx}] = run_final_threshold_bootstrap( ...
+                d_vals_metric_abs, offset_d, selected_B, alpha_level, config, parfor_limit_final, active_workers_final, s);
         end
 
         % --- Relative Difference ---
@@ -603,52 +559,8 @@ else
         else
             rel_vals_metric_raw = rel_vals_all(:, metric_idx);
             rel_vals_metric = rel_vals_metric_raw(~isnan(rel_vals_metric_raw));
-
-            if ~isempty(rel_vals_metric)
-                n_data_rel = numel(rel_vals_metric);
-                
-                % Calculate batch size based on memory.
-                bytes_per_double = 8;
-                bytes_per_int = 4;
-                bytes_per_sample = (n_data_rel * bytes_per_int) + ...    % Bootstrap indices
-                                   (n_data_rel * bytes_per_double) + ... % Temp data matrix
-                                   bytes_per_double;                     % Median result
-                
-                % Use helper to determine RAM-safe batch size and logical RNG chunk size (Final Phase).
-                % Split across workers only when element work justifies Processes-pool IPC overhead (>= 2e6 elements).
-                target_batches_rel = 1;
-                if (n_data_rel * selected_B) >= 2e6
-                    target_batches_rel = active_workers_final;
-                end
-                [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample, target_batches_rel);
-                eff_parfor_limit_rel = parfor_limit_final;
-                if num_batches <= 1
-                    % Skip Processes-pool IPC overhead when the entire final bootstrap fits in a single batch
-                    eff_parfor_limit_rel = 0;
-                end
-                
-                % Parallel bootstrap computation with hardware-independent chunked RNG.
-                results_cell_rel = cell(1, num_batches);
-                
-                parfor (b = 1:num_batches, eff_parfor_limit_rel)
-                    start_idx = (b - 1) * BATCH_SIZE + 1;
-                    end_idx = min(b * BATCH_SIZE, selected_B);
-                    current_n = end_idx - start_idx + 1;
-                    
-                    % Generate bit-identical chunked indices independent of BATCH_SIZE / num_workers.
-                    indices = HERA.run.draw_chunked_indices(s, offset_rel, n_data_rel, start_idx, current_n, rng_chunk_size);
-                    
-                    % Compute bootstrap statistic.
-                    results_cell_rel{b} = median(rel_vals_metric(indices), 1); %#ok<PFBNS> Single-entry parfor: 1D vector needed for resampling
-                end
-                
-                bootstat_rel = [results_cell_rel{:}];
-                boot_rel_val = quantile(bootstat_rel, alpha_level / 2);
-                all_bootstat_rel{metric_idx} = bootstat_rel;
-            else
-                boot_rel_val = 0;
-                all_bootstat_rel{metric_idx} = [];
-            end
+            [boot_rel_val, all_bootstat_rel{metric_idx}] = run_final_threshold_bootstrap( ...
+                rel_vals_metric, offset_rel, selected_B, alpha_level, config, parfor_limit_final, active_workers_final, s);
             % Stores the pure bootstrap value before it is possibly corrected by the SEM-based limit.
             rel_thresh_b(metric_idx) = boot_rel_val;
             rel_thresh(metric_idx) = max(boot_rel_val, min_rel_thresh(metric_idx));
@@ -667,4 +579,46 @@ if isfield(config, 'create_reports') && config.create_reports
         selected_B, metric_names, styles, lang, graphics_dir, config, thr_spec);
 end
 
+end
+
+function [thr_val, bootstat] = run_final_threshold_bootstrap(vals_clean, stream_offset, selected_B, alpha_level, config, parfor_limit_final, active_workers_final, s)
+% RUN_FINAL_THRESHOLD_BOOTSTRAP - Computes the final chunk-aligned percentile bootstrap threshold.
+    if isempty(vals_clean)
+        thr_val = 0;
+        bootstat = [];
+        return;
+    end
+
+    n_data = numel(vals_clean);
+    bytes_per_double = 8;
+    bytes_per_int = 4;
+    bytes_per_sample = (n_data * bytes_per_int) + ...    % Bootstrap indices
+                       (n_data * bytes_per_double) + ... % Temp data matrix
+                       bytes_per_double;                 % Median result
+
+    % Split across workers only when element work justifies Processes-pool IPC overhead (>= 2e6 elements).
+    target_batches = 1;
+    if (n_data * selected_B) >= 2e6
+        target_batches = active_workers_final;
+    end
+    [BATCH_SIZE, num_batches, rng_chunk_size] = HERA.run.get_batch_config(config, selected_B, bytes_per_sample, target_batches);
+    eff_parfor_limit = parfor_limit_final;
+    if num_batches <= 1
+        % Skip Processes-pool IPC overhead when the entire final bootstrap fits in a single batch
+        eff_parfor_limit = 0;
+    end
+
+    results_cell = cell(1, num_batches);
+    parfor (b = 1:num_batches, eff_parfor_limit)
+        start_idx = (b - 1) * BATCH_SIZE + 1;
+        end_idx = min(b * BATCH_SIZE, selected_B);
+        current_n = end_idx - start_idx + 1;
+
+        % Generate bit-identical chunked indices independent of BATCH_SIZE / num_workers.
+        indices = HERA.run.draw_chunked_indices(s, stream_offset, n_data, start_idx, current_n, rng_chunk_size);
+        results_cell{b} = median(vals_clean(indices), 1); %#ok<PFBNS> Single-entry parfor: 1D vector needed for resampling
+    end
+
+    bootstat = [results_cell{:}];
+    thr_val = quantile(bootstat, alpha_level / 2);
 end

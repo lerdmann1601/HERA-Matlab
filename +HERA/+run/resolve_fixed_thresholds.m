@@ -101,48 +101,29 @@ function vec = parse_threshold_vector(raw_val, num_metrics, min_bound, max_bound
         return;
     end
 
-    if iscell(raw_val)
-        % Handles mixed JSON arrays such as [0.2, null, 0.15] decoded as cell arrays,
-        % as well as Python lists containing None sentinels.
-        n_elem = numel(raw_val);
-        if n_elem ~= 1 && n_elem ~= num_metrics
-            error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_length', ...
-                'Invalid "%s": expected empty, scalar, or %d element(s) matching metric_names, got %d.'), ...
-                field_name, num_metrics, n_elem);
+    if iscell(raw_val) || (isstring(raw_val) && ~isscalar(raw_val) && isvector(raw_val))
+        % Handles mixed JSON arrays such as [0.2, null, 0.15] and string vectors uniformly
+        if isstring(raw_val)
+            entries = cellstr(raw_val(:)');
+        else
+            entries = raw_val;
         end
+        n_elem = numel(entries);
+        validate_threshold_length(n_elem, num_metrics, field_name, lang);
         parsed = NaN(1, n_elem);
         for k = 1:n_elem
-            parsed(k) = parse_single_entry(raw_val{k}, field_name, lang);
+            parsed(k) = parse_single_entry(entries{k}, field_name, lang);
         end
     elseif isnumeric(raw_val)
-        if ~isvector(raw_val)
+        if ~isvector(raw_val) || ~isreal(raw_val)
             error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_type', ...
                 'Invalid "%s": expected a numeric scalar, vector, or cell array.'), field_name);
         end
         n_elem = numel(raw_val);
-        if n_elem ~= 1 && n_elem ~= num_metrics
-            error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_length', ...
-                'Invalid "%s": expected empty, scalar, or %d element(s) matching metric_names, got %d.'), ...
-                field_name, num_metrics, n_elem);
-        end
-        if ~isreal(raw_val)
-            error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_type', ...
-                'Invalid "%s": expected a numeric scalar, vector, or cell array.'), field_name);
-        end
+        validate_threshold_length(n_elem, num_metrics, field_name, lang);
         parsed = reshape(double(raw_val), 1, n_elem);
     elseif ischar(raw_val) || (isstring(raw_val) && isscalar(raw_val))
         parsed = parse_single_entry(raw_val, field_name, lang);
-    elseif isstring(raw_val) && isvector(raw_val)
-        n_elem = numel(raw_val);
-        if n_elem ~= 1 && n_elem ~= num_metrics
-            error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_length', ...
-                'Invalid "%s": expected empty, scalar, or %d element(s) matching metric_names, got %d.'), ...
-                field_name, num_metrics, n_elem);
-        end
-        parsed = NaN(1, n_elem);
-        for k = 1:n_elem
-            parsed(k) = parse_single_entry(raw_val(k), field_name, lang);
-        end
     else
         error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_type', ...
             'Invalid "%s": expected a numeric scalar, vector, or cell array.'), field_name);
@@ -172,6 +153,15 @@ function vec = parse_threshold_vector(raw_val, num_metrics, min_bound, max_bound
                     field_name, v, k, min_bound);
             end
         end
+    end
+end
+
+function validate_threshold_length(n_elem, num_metrics, field_name, lang)
+% VALIDATE_THRESHOLD_LENGTH - Ensures threshold vector length is scalar or matches num_metrics.
+    if n_elem ~= 1 && n_elem ~= num_metrics
+        error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_length', ...
+            'Invalid "%s": expected empty, scalar, or %d element(s) matching metric_names, got %d.'), ...
+            field_name, num_metrics, n_elem);
     end
 end
 

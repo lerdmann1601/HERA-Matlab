@@ -1,8 +1,8 @@
-function analysis_results = execute_analysis(all_data, num_probanden, dataset_names, ~, userInput, setupData, styles)
+function analysis_results = execute_analysis(all_data, num_subjects, dataset_names, ~, userInput, setupData, styles)
 % EXECUTE_ANALYSIS - Perform statistical analysis and ranking.
 %
 % Syntax:
-%   analysis_results = execute_analysis(all_data, num_probanden, dataset_names, pair_idx_all, userInput, setupData, styles)
+%   analysis_results = execute_analysis(all_data, num_subjects, dataset_names, pair_idx_all, userInput, setupData, styles)
 %
 % Description:
 %   This function handles Steps 6-10 of the ranking analysis:
@@ -14,7 +14,7 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
 %
 % Inputs:
 %   all_data       - Cell array of data matrices.
-%   num_probanden  - Number of subjects.
+%   num_subjects   - Number of subjects.
 %   dataset_names  - Cell array of dataset names.
 %   ~              - (Unused, kept for backward compatibility; pair_idx_all is computed by calculate_thresholds).
 %   userInput      - User input structure (for ranking_mode, sensitivity flags).
@@ -53,14 +53,14 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
     fprintf(['\n' lang.run_ranking.calc_thresholds '\n']);
     [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_vals_all, pair_idx_all, selected_B, stability_data_thr, ...
         h_fig_thr_global, h_fig_thr_detailed, h_fig_hist_thr, h_fig_hist_raw] = ...
-         calculate_thresholds(all_data, num_probanden, config, graphics_dir, config.manual_B_thr, s_thr, styles, lang);
+         calculate_thresholds(all_data, num_subjects, config, graphics_dir, config.manual_B_thr, s_thr, styles, lang);
 
     % Calculate the Bias-Corrected and accelerated (BCa) confidence intervals.
     fprintf(['\n' lang.run_ranking.calc_bca '\n']);
     [selected_B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stability_data_ci, h_fig_bca_global, h_fig_bca_detailed, ...
         h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths] = ...
         calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, ...
-            num_probanden, config, metric_names, graphics_dir, csv_dir, config.manual_B_ci, s_bca, styles, lang, base_name);
+            num_subjects, config, metric_names, graphics_dir, csv_dir, config.manual_B_ci, s_bca, styles, lang, base_name);
 
     % Bundle results into structs for clean passing to other functions.
     thr_spec = HERA.run.resolve_fixed_thresholds(config, numel(all_data), lang);
@@ -86,44 +86,33 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
     final_order = []; final_rank = []; all_sig_matrices = []; all_alpha_matrices = []; all_p_value_matrices = []; 
     swap_details = []; intermediate_orders = [];
 
-    for p = 1:num_permutations
-        % Define the primary hierarchy from the first permutation entry.
-        primary_hierarchy_indices = userInput.selected_permutations(1, :);
-        % Get the current metric order for this iteration.
-        current_permutation = userInput.selected_permutations(p, :);
+    primary_hierarchy_indices = userInput.selected_permutations(1, :);
+    perm_sep = ' -> ';
+    if strcmp(userInput.ranking_mode, 'M1_POOLED'), perm_sep = ', '; end
 
-        % Find the mapping from the current permutation back to the primary order.
-        [~, local_indices] = ismember(current_permutation, primary_hierarchy_indices);
-        
-        % Reorder all necessary data and configurations for the current ranking run.
-        perm_metric_names = metric_names(local_indices);
-        perm_all_data = all_data(local_indices);
-        perm_d_vals = d_vals_all(:, local_indices);
-        perm_rel_vals = rel_vals_all(:, local_indices);
-        perm_d_thresh = d_thresh(local_indices);
-        perm_rel_thresh = rel_thresh(local_indices);
-        perm_config = config;
-        perm_config.alphas = config.alphas(local_indices);
-        perm_config.ranking_mode = userInput.ranking_mode; 
-        
-        perm_sep = ' -> ';
-        if strcmp(userInput.ranking_mode, 'M1_POOLED'), perm_sep = ', '; end
-        fprintf([' -> ' lang.run_ranking.permutation_progress '\n'], p, num_permutations, strjoin(perm_metric_names, perm_sep));
-        
-        % Prepare the reordered data structs for the ranking function.
-        perm_effect_sizes = struct('d_vals_all', perm_d_vals, 'rel_vals_all', perm_rel_vals);
-        perm_thresholds = struct('d_thresh', perm_d_thresh, 'rel_thresh', perm_rel_thresh);
-        
-        % The first permutation (p=1) is the primary hierarchy; calculate and store its detailed results directly.
+    for p = 1:num_permutations
         if p == 1
-             % Call with the original (primary) data and config (which now includes ranking_mode)
-             [final_order, final_rank, all_sig_matrices, all_alpha_matrices, all_p_value_matrices, swap_details, intermediate_orders] = ...
-                 calculate_ranking(all_data, effect_sizes, thresholds, config, dataset_names, pair_idx_all, lang);
-             all_permutation_ranks(:, p) = final_rank;
+            fprintf([' -> ' lang.run_ranking.permutation_progress '\n'], p, num_permutations, strjoin(metric_names, perm_sep));
+            [final_order, final_rank, all_sig_matrices, all_alpha_matrices, all_p_value_matrices, swap_details, intermediate_orders] = ...
+                calculate_ranking(all_data, effect_sizes, thresholds, config, dataset_names, pair_idx_all, lang);
+            all_permutation_ranks(:, p) = final_rank;
         else
-             % Calculate the ranking for the current permutation and store the result.
-             [~, single_run_rank] = calculate_ranking(perm_all_data, perm_effect_sizes, perm_thresholds, perm_config, dataset_names, pair_idx_all, lang);
-             all_permutation_ranks(:, p) = single_run_rank;
+            current_permutation = userInput.selected_permutations(p, :);
+            [~, local_indices] = ismember(current_permutation, primary_hierarchy_indices);
+
+            perm_metric_names = metric_names(local_indices);
+            perm_all_data = all_data(local_indices);
+            perm_effect_sizes = struct('d_vals_all', d_vals_all(:, local_indices), ...
+                                       'rel_vals_all', rel_vals_all(:, local_indices));
+            perm_thresholds = struct('d_thresh', d_thresh(local_indices), ...
+                                     'rel_thresh', rel_thresh(local_indices));
+            perm_config = config;
+            perm_config.alphas = config.alphas(local_indices);
+            perm_config.ranking_mode = userInput.ranking_mode;
+
+            fprintf([' -> ' lang.run_ranking.permutation_progress '\n'], p, num_permutations, strjoin(perm_metric_names, perm_sep));
+            [~, single_run_rank] = calculate_ranking(perm_all_data, perm_effect_sizes, perm_thresholds, perm_config, dataset_names, pair_idx_all, lang);
+            all_permutation_ranks(:, p) = single_run_rank;
         end
     end
 
@@ -140,14 +129,14 @@ function analysis_results = execute_analysis(all_data, num_probanden, dataset_na
     % Assess the stability of the primary ranking using a cluster bootstrap.
     fprintf(['\n' lang.run_ranking.bootstrap_ranks '\n']);
     [final_bootstrap_ranks, selected_B_rank, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank] = ...
-        bootstrap_ranking(all_data, thresholds, config, dataset_names, final_rank, pair_idx_all, num_probanden, graphics_dir, csv_dir,...
+        bootstrap_ranking(all_data, thresholds, config, dataset_names, final_rank, pair_idx_all, num_subjects, graphics_dir, csv_dir,...
         config.manual_B_rank, s_rank, styles, lang, base_name);
 
     %% 10. Power Analysis
     % If enabled, perform a post-hoc, non-parametric power analysis.
     if userInput.run_power_analysis
         fprintf(['\n' lang.run_ranking.calc_power '\n']);
-        power_results = power_analysis(all_data, config, thresholds, num_probanden, userInput.power_simulations, pair_idx_all, s_power, lang);
+        power_results = power_analysis(all_data, config, thresholds, num_subjects, userInput.power_simulations, pair_idx_all, s_power, lang);
     else
         power_results = []; % Set to empty if not performed.
     end

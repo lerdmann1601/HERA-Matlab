@@ -142,7 +142,7 @@ function results = run_ranking(userInput)
     %% 5. Load and Validate Data
     % Call the data loading function to import and validate the metric data.
     % This function is dynamic and handles 1, 2, or 3 metrics.
-    [is_data_valid, all_data, dataset_names, num_probanden, num_datasets, pair_idx_all] = load_data(userInput, setupData.lang);
+    [is_data_valid, all_data, dataset_names, num_subjects, num_datasets, pair_idx_all] = load_data(userInput, setupData.lang);
     
     % Abort if data validation fails (preserve any pre-existing parallel pool).
     if ~is_data_valid
@@ -155,11 +155,11 @@ function results = run_ranking(userInput)
 
     %% 6-10. Statistical Analysis and Ranking
     % Call submodule for Steps 6-10
-    analysis_results = HERA.run.execute_analysis(all_data, num_probanden, dataset_names, pair_idx_all, userInput, setupData, styles);
+    analysis_results = HERA.run.execute_analysis(all_data, num_subjects, dataset_names, pair_idx_all, userInput, setupData, styles);
 
     %% 11-12. Results and Export
     % Call submodule for Steps 11-12
-    results = HERA.run.export_results(analysis_results, all_data, dataset_names, num_probanden, num_datasets, userInput, setupData, styles);
+    results = HERA.run.export_results(analysis_results, all_data, dataset_names, num_subjects, num_datasets, userInput, setupData, styles);
 
     %% 13. Finalize
     % Stop the timer and display the total execution time.
@@ -167,7 +167,11 @@ function results = run_ranking(userInput)
     total_duration_seconds = toc;
     minutes = floor(total_duration_seconds / 60);
     seconds = rem(total_duration_seconds, 60);
-    fprintf('\nTotal execution time: %d minutes and %.2f seconds.\n', minutes, seconds);
+    time_fmt = 'Total execution time: %d minutes and %.2f seconds.';
+    if isfield(setupData.lang, 'run_ranking') && isfield(setupData.lang.run_ranking, 'total_execution_time')
+        time_fmt = setupData.lang.run_ranking.total_execution_time;
+    end
+    fprintf(['\n' time_fmt '\n'], minutes, seconds);
 
     if isfield(setupData.lang, 'run_ranking') && isfield(setupData.lang.run_ranking, 'cite_request')
         if iscell(setupData.lang.run_ranking.cite_request)

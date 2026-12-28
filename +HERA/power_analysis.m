@@ -1,8 +1,8 @@
-function power_results = power_analysis(all_data, config, thresholds, num_probanden, num_simulations, pair_idx_all, s, lang)
+function power_results = power_analysis(all_data, config, thresholds, num_subjects, num_simulations, pair_idx_all, s, lang)
 % POWER_ANALYSIS - Performs a non-parametric post-hoc power analysis.
 %
 % Syntax:
-%   power_results = power_analysis(all_data, config, thresholds, num_probanden, num_simulations, pair_idx_all, s, lang)
+%   power_results = power_analysis(all_data, config, thresholds, num_subjects, num_simulations, pair_idx_all, s, lang)
 %
 % Description:
 %   This function estimates the two-sided empirical statistical power for each pairwise
@@ -26,7 +26,7 @@ function power_results = power_analysis(all_data, config, thresholds, num_proban
 %   all_data           - Original data matrices.
 %   config             - Configuration struct (contains alphas).
 %   thresholds         - Effect size thresholds.
-%   num_probanden      - Number of subjects.
+%   num_subjects       - Number of subjects.
 %   num_simulations    - Number of bootstrap repetitions for the estimation.
 %   pair_idx_all       - Indices of all pairwise comparisons.
 %   s                  - RNG stream for reproducibility.
@@ -41,7 +41,7 @@ arguments
     all_data (1,:) cell
     config (1,1) struct
     thresholds (1,1) struct
-    num_probanden (1,1) double
+    num_subjects (1,1) double
     num_simulations (1,1) double
     pair_idx_all (:,2) double
     s
@@ -89,7 +89,7 @@ end
             s_worker.Substream = sim;
             
             % 1. Draw Bootstrap Sample and gather all dataset columns once
-            boot_indices = randi(s_worker, num_probanden, [num_probanden, 1]);
+            boot_indices = randi(s_worker, num_subjects, [num_subjects, 1]);
             boot_data = data_metric(boot_indices, :); %#ok<PFBNS> Single-entry parfor: broadcast once per worker
             
             % 2. Calculate P-Values for all pairs in this sample (required jointly for Holm-Bonferroni)
@@ -98,7 +98,7 @@ end
             current_p_values = NaN(num_pairs, 1);
             
             if ~has_nans_metric
-                if num_probanden >= 2
+                if num_subjects >= 2
                     for k = 1:num_pairs
                         idx1 = pair_idx_all(k, 1); %#ok<PFBNS> Single-entry parfor: all pairs required for Holm-Bonferroni
                         idx2 = pair_idx_all(k, 2);

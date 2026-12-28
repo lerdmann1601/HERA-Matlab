@@ -1,10 +1,10 @@
 function [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank] = bootstrap_ranking(all_data, ...
-    thresholds, config, dataset_names, final_rank, pair_idx_all, num_probanden, graphics_dir, csv_dir, manual_B, s, styles, lang, ~)
+    thresholds, config, dataset_names, final_rank, pair_idx_all, num_subjects, graphics_dir, csv_dir, manual_B, s, styles, lang, ~)
 % BOOTSTRAP_RANKING - Performs a cluster bootstrap analysis to determine rank confidence intervals.
 %
 % Syntax:
 %   [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank] = bootstrap_ranking(all_data, ...
-%    thresholds, config, dataset_names, final_rank, pair_idx_all, num_probanden, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
+%    thresholds, config, dataset_names, final_rank, pair_idx_all, num_subjects, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
 %
 % Description:
 %   This function evaluates the stability of the dataset ranking using a cluster bootstrap approach.
@@ -46,7 +46,7 @@ function [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_r
 %   dataset_names   - Cell array of strings with the names of the datasets (required for the 'calculate_ranking' function).
 %   final_rank      - Vector of the primary ranking (used for sorting the console output).
 %   pair_idx_all    - Matrix of indices for all pairwise comparisons between datasets.
-%   num_probanden   - Scalar, the total number of subjects (clusters) in the study.
+%   num_subjects    - Scalar, the total number of subjects (clusters) in the study.
 %   graphics_dir    - Path to the directory where generated plots will be saved.
 %   csv_dir         - Path to the directory where CSV outputs will be saved.
 %   manual_B        - (Optional) A manually specified number of bootstrap repetitions (B). If provided, the dynamic search is skipped.
@@ -74,7 +74,7 @@ arguments
     dataset_names (1,:) cell
     final_rank
     pair_idx_all
-    num_probanden (1,1) double
+    num_subjects (1,1) double
     graphics_dir (1,1) string
     csv_dir (1,1) string
     manual_B
@@ -117,8 +117,17 @@ if ~isfield(config, 'create_csvs'), write_csv = ~quiet_mode; end
 % Initialization of local variables from input parameters.
 ts = config.timestamp;
 num_datasets_b = size(all_data{1}, 2);
-n_subj_b = num_probanden;
+n_subj_b = num_subjects;
 num_metrics = numel(all_data); % Get dynamic number of metrics
+
+% Check NaN status once upfront (reused across both stability and final bootstrap phases)
+has_nans_all = false;
+for mid = 1:num_metrics
+    if any(isnan(all_data{mid}), 'all')
+        has_nans_all = true;
+        break;
+    end
+end
 
 % Determine user-configured confidence interval bounds (default: 0.95 -> [0.025, 0.975]).
 if isfield(config, 'ci_level') && ~isempty(config.ci_level)
@@ -169,17 +178,6 @@ else
     % When config.num_workers is set, limits the parfor to that many workers.
     parfor_limit = HERA.run.get_parfor_limit(config);
     n_trials_int = double(int32(round(cfg_rank.n_trials)));
-
-    % Check NaN status once before the parallel loop (checking original data once is enough)
-    has_nans_all = false;
-    for col = 1:num_datasets_b
-        for mid = 1:num_metrics
-            if any(isnan(all_data{mid}(:, col)))
-                has_nans_all = true; break;
-            end
-        end
-        if has_nans_all, break; end
-    end
 
     % Guarded parallel.pool.Constant for large datasets (> 5 MB) across multiple B iterations:
     % Only created on the client with an active multi-worker pool (never inside parfeval workers or serial runs).
@@ -366,17 +364,6 @@ end
 %   - OFFSET_BOOTSTRAP = base_offset + max(1000, n_trials + 10) guarantees zero overlap
 %     with Phase 1 (substreams 1..n_trials) and hardware-independent bit-identity.
 
-% Check for NaNs to decide on calculation strategy (Once before batch sizing and parfor)
-has_nans_all = false;
-for col = 1:num_datasets_b
-    for mid = 1:num_metrics
-        if any(isnan(all_data{mid}(:, col)))
-            has_nans_all = true; break;
-        end
-    end
-    if has_nans_all, break; end
-end
-
 % Estimate total memory needed per iteration (including 3D cliffs_delta footprint on clean data).
 bytes_per_double = 8;
 bytes_per_int = 4;
@@ -424,51 +411,8 @@ parfor (b_idx = 1:num_batches, eff_parfor_limit_final)
     % Generate hardware-independent chunked bootstrap indices [N x BatchSize].
     boot_indices_block = HERA.run.draw_chunked_indices(s, OFFSET_BOOTSTRAP, n_subj_b, start_idx, current_batch_size, rng_chunk_size);
 
-    % Calculate effect sizes for this batch.
-    num_pairs = size(pair_idx_all, 1);
-
-    d_vals_3d = zeros(num_pairs, num_metrics, current_batch_size);
-    rel_vals_3d = zeros(num_pairs, num_metrics, current_batch_size);
-
-    if ~has_nans_all
-        % Fast path: Vectorized calculation.
-        for p_idx = 1:num_pairs
-            i = pair_idx_all(p_idx, 1);
-            j = pair_idx_all(p_idx, 2);
-            for metric_idx = 1:num_metrics
-                data_i = all_data{metric_idx}(:, i); %#ok<PFBNS> Single-entry parfor: broadcast once per worker
-                data_j = all_data{metric_idx}(:, j);
-                x_mat = data_i(boot_indices_block);
-                y_mat = data_j(boot_indices_block);
-
-                d_vals_3d(p_idx, metric_idx, :) = HERA.stats.cliffs_delta(x_mat, y_mat, delta_mat_limit);
-                rel_vals_3d(p_idx, metric_idx, :) = HERA.stats.relative_difference(x_mat, y_mat);
-            end
-        end
-    else
-        % Robust path: Loop-based calculation for data with NaNs.
-        for k = 1:current_batch_size
-            current_indices = boot_indices_block(:, k);
-            for p_idx = 1:num_pairs
-                i = pair_idx_all(p_idx, 1);
-                j = pair_idx_all(p_idx, 2);
-                for metric_idx = 1:num_metrics
-                    col_i = all_data{metric_idx}(current_indices, i);
-                    col_j = all_data{metric_idx}(current_indices, j);
-                    valid = ~isnan(col_i) & ~isnan(col_j);
-                    x = col_i(valid); y = col_j(valid);
-
-                    if ~isempty(x)
-                        d_vals_3d(p_idx, metric_idx, k) = HERA.stats.cliffs_delta(x, y, delta_mat_limit);
-                        rel_vals_3d(p_idx, metric_idx, k) = HERA.stats.relative_difference(x, y);
-                    else
-                        d_vals_3d(p_idx, metric_idx, k) = NaN;
-                        rel_vals_3d(p_idx, metric_idx, k) = NaN;
-                    end
-                end
-            end
-        end
-    end
+    [d_vals_3d, rel_vals_3d] = compute_batch_effect_sizes( ...
+        all_data, boot_indices_block, pair_idx_all, num_metrics, current_batch_size, has_nans_all, delta_mat_limit);
 
     % Calculate ranking for each bootstrap iteration.
     batch_ranks = zeros(num_datasets_b, current_batch_size);
@@ -529,7 +473,6 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
     s_worker = s;
     s_worker.Substream = t_b;
     rank_tmp_b = zeros(num_datasets_b, Br_b);
-    num_pairs = size(pair_idx_all, 1);
 
     for b_loc = 1:num_batches_par
         start_idx_loc = (b_loc - 1) * BATCH_SIZE_PAR + 1;
@@ -537,52 +480,9 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
         current_n_loc = end_idx_loc - start_idx_loc + 1;
 
         % Inner loop: Vectorized Bootstrap + Ranking (Chunked)
-        % Generate all bootstrap samples at once [N x B]
         boot_indices_block = randi(s_worker, n_subj_b, [n_subj_b, current_n_loc], 'int32');
-
-        % Pre-allocate 3D arrays for effect sizes [Pairs x Metrics x B]
-        d_vals_3d = zeros(num_pairs, num_metrics, current_n_loc);
-        rel_vals_3d = zeros(num_pairs, num_metrics, current_n_loc);
-
-        if ~has_nans_all
-            % Fast path: Vectorized calculation
-            for p_idx = 1:num_pairs
-                i = pair_idx_all(p_idx, 1);
-                j = pair_idx_all(p_idx, 2);
-                for metric_idx = 1:num_metrics
-                    data_i = trial_all_data{metric_idx}(:, i);
-                    data_j = trial_all_data{metric_idx}(:, j);
-                    x_mat = data_i(boot_indices_block);
-                    y_mat = data_j(boot_indices_block);
-
-                    d_vals_3d(p_idx, metric_idx, :) = HERA.stats.cliffs_delta(x_mat, y_mat, delta_mat_limit);
-                    rel_vals_3d(p_idx, metric_idx, :) = HERA.stats.relative_difference(x_mat, y_mat);
-                end
-            end
-        else
-            % Robust path: Loop-based calculation for NaNs
-            for k = 1:current_n_loc
-                current_indices = boot_indices_block(:, k);
-                for p_idx = 1:num_pairs
-                    i = pair_idx_all(p_idx, 1);
-                    j = pair_idx_all(p_idx, 2);
-                    for metric_idx = 1:num_metrics
-                        col_i = trial_all_data{metric_idx}(current_indices, i);
-                        col_j = trial_all_data{metric_idx}(current_indices, j);
-                        valid = ~isnan(col_i) & ~isnan(col_j);
-                        x = col_i(valid); y = col_j(valid);
-
-                        if ~isempty(x)
-                            d_vals_3d(p_idx, metric_idx, k) = HERA.stats.cliffs_delta(x, y, delta_mat_limit);
-                            rel_vals_3d(p_idx, metric_idx, k) = HERA.stats.relative_difference(x, y);
-                        else
-                            d_vals_3d(p_idx, metric_idx, k) = NaN;
-                            rel_vals_3d(p_idx, metric_idx, k) = NaN;
-                        end
-                    end
-                end
-            end
-        end
+        [d_vals_3d, rel_vals_3d] = compute_batch_effect_sizes( ...
+            trial_all_data, boot_indices_block, pair_idx_all, num_metrics, current_n_loc, has_nans_all, delta_mat_limit);
 
         % Calculate Ranking for each B
         for bb_b = 1:current_n_loc
@@ -601,4 +501,52 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
     % After Br_b iterations, calculate the width of the confidence interval of the ranks for this one trial.
     ci_bounds_b = quantile(rank_tmp_b, [ci_lower_bound, ci_upper_bound], 2);
     ci_width_row = (ci_bounds_b(:, 2) - ci_bounds_b(:, 1))';
+end
+
+function [d_vals_3d, rel_vals_3d] = compute_batch_effect_sizes(data_source, boot_indices_block, pair_idx_all, num_metrics, batch_size, has_nans_all, delta_mat_limit)
+% COMPUTE_BATCH_EFFECT_SIZES - Computes Cliff's Delta and RelDiff across a bootstrap batch.
+    num_pairs = size(pair_idx_all, 1);
+    d_vals_3d = zeros(num_pairs, num_metrics, batch_size);
+    rel_vals_3d = zeros(num_pairs, num_metrics, batch_size);
+
+    if ~has_nans_all
+        % Fast path: Vectorized calculation across all pairs and metrics.
+        for p_idx = 1:num_pairs
+            i = pair_idx_all(p_idx, 1);
+            j = pair_idx_all(p_idx, 2);
+            for metric_idx = 1:num_metrics
+                data_i = data_source{metric_idx}(:, i);
+                data_j = data_source{metric_idx}(:, j);
+                x_mat = data_i(boot_indices_block);
+                y_mat = data_j(boot_indices_block);
+
+                d_vals_3d(p_idx, metric_idx, :) = HERA.stats.cliffs_delta(x_mat, y_mat, delta_mat_limit);
+                rel_vals_3d(p_idx, metric_idx, :) = HERA.stats.relative_difference(x_mat, y_mat);
+            end
+        end
+    else
+        % Robust path: Loop-based calculation with pairwise NaN exclusion.
+        for k = 1:batch_size
+            current_indices = boot_indices_block(:, k);
+            for p_idx = 1:num_pairs
+                i = pair_idx_all(p_idx, 1);
+                j = pair_idx_all(p_idx, 2);
+                for metric_idx = 1:num_metrics
+                    col_i = data_source{metric_idx}(current_indices, i);
+                    col_j = data_source{metric_idx}(current_indices, j);
+                    valid = ~isnan(col_i) & ~isnan(col_j);
+                    x = col_i(valid);
+                    y = col_j(valid);
+
+                    if ~isempty(x)
+                        d_vals_3d(p_idx, metric_idx, k) = HERA.stats.cliffs_delta(x, y, delta_mat_limit);
+                        rel_vals_3d(p_idx, metric_idx, k) = HERA.stats.relative_difference(x, y);
+                    else
+                        d_vals_3d(p_idx, metric_idx, k) = NaN;
+                        rel_vals_3d(p_idx, metric_idx, k) = NaN;
+                    end
+                end
+            end
+        end
+    end
 end

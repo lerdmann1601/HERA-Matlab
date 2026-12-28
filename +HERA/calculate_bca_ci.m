@@ -1,13 +1,13 @@
 function [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stability_data_ci, h_fig_bca_global, h_fig_bca_detailed, ...
     h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths] = ...
-    calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_probanden, ...
+    calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_subjects, ...
     config, metric_names, graphics_dir, csv_dir, manual_B, s, styles, lang, ~)
 % CALCULATE_BCA_CI - Dynamically finds optimal B and calculates BCa CIs for effect sizes.
 %
 % Syntax:
 %   [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stability_data_ci, ...
 %    h_fig_bca_global, h_fig_bca_detailed, h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths] = ...
-%   calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_probanden, ...
+%   calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_subjects, ...
 %   config, metric_names, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
 %
 % Description:
@@ -46,7 +46,7 @@ function [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stabil
 %   d_vals_all    - Matrix of the original Cliff's Delta effect sizes.
 %   rel_vals_all  - Matrix of the original relative differences.
 %   pair_idx_all  - Matrix of the indices for all pairwise comparisons.
-%   num_probanden - Number of subjects.
+%   num_subjects  - Number of subjects.
 %   config        - Struct containing configuration parameters (esp. config.bootstrap_ci
 %                   and optional config.system limits/RAM settings).
 %   metric_names  - Cell array with the names of the metrics (1, 2, or 3 names).
@@ -78,7 +78,7 @@ arguments
     d_vals_all
     rel_vals_all
     pair_idx_all
-    num_probanden (1,1) double
+    num_subjects (1,1) double
     config (1,1) struct
     metric_names (1,:) cell
     graphics_dir (1,1) string
@@ -105,6 +105,14 @@ if ~isempty(delta_mat_limit) && isnumeric(delta_mat_limit) && isscalar(delta_mat
     eff_delta_mat_limit = double(delta_mat_limit);
 else
     eff_delta_mat_limit = 30000;
+end
+
+% Empirical benchmark (M1 MBP, Dec 2025) determined N ~ 300-400 as the crossover point
+% where parallel Jackknife execution beats serial execution on typical systems.
+if isfield(config, 'system') && isfield(config.system, 'jack_parfor_thr')
+    MIN_N_FOR_PARFOR = config.system.jack_parfor_thr;
+else
+    MIN_N_FOR_PARFOR = 300;
 end
 
 % Extract quiet_mode and write_csv flags safely with defaults for backward compatibility.
@@ -198,108 +206,45 @@ else
     % Dimensions: [num_pairs, num_metrics * 2] (Delta 1..M, Rel 1..M)
     precalc_a = zeros(num_pairs, num_metrics * 2);
 
-    % --- Optimization for Jackknife Calculation ---
-    % Empirical benchmark (M1 MBP,Dec 2025) determined N ~ 300-400 as the crossover point
-    % where parallel execution becomes faster than serial execution on typical systems.
-    % Setting a conservative threshold to ensure overhead does not degrade performance
-    % on low-core machines.
-    if isfield(config, 'system') && isfield(config.system, 'jack_parfor_thr')
-        MIN_N_FOR_PARFOR = config.system.jack_parfor_thr;
-    else
-        MIN_N_FOR_PARFOR = 300;
-    end
-
     % --- Pre-compute data and Jackknife for all pairs ---
     % Hybrid Parallelization Strategy:
     % - N > MIN_N_FOR_PARFOR: Use parfor (Compute bound, parallelism wins)
     % - N <= MIN_N_FOR_PARFOR: Use for (Overhead bound, serial wins)
     parfor_limit_pre = HERA.run.get_parfor_limit(config);
-    if num_probanden > MIN_N_FOR_PARFOR
+    if num_subjects > MIN_N_FOR_PARFOR
         % --- Parallel Execution (High Scaling) ---
         % Slice metric matrices directly by m_pre (zero-copy CoW on client) so each worker receives only its matrix.
         pre_metric_data = [p_all_data, p_all_data];
         parfor (m_pre = 1:(num_metrics * 2), parfor_limit_pre)
             is_delta_pre = m_pre <= num_metrics;
             metric_mat_pre = pre_metric_data{m_pre};
-
-            % Check for NaNs once for this metric
             has_nans_metric = any(isnan(metric_mat_pre), 'all');
-
             col_a = zeros(num_pairs, 1);
 
             for k_pre = 1:num_pairs
                 idx1 = p_pair_idx_all(k_pre, 1); %#ok<PFBNS> Small pair index matrix needed by all tasks
                 idx2 = p_pair_idx_all(k_pre, 2);
-                data_x = metric_mat_pre(:, idx1);
-                data_y = metric_mat_pre(:, idx2);
-
-                % Pairwise NaN exclusion.
-                if has_nans_metric
-                    valid = ~isnan(data_x) & ~isnan(data_y);
-                    data_x_clean = data_x(valid);
-                    data_y_clean = data_y(valid);
-                    n_valid = sum(valid);
-                else
-                    data_x_clean = data_x;
-                    data_y_clean = data_y;
-                    n_valid = num_probanden;
-                end
-
-                if n_valid < 3
-                    col_a(k_pre) = 0;
-                    continue;
-                end
-
-                % Pre-compute Jackknife + Acceleration.
-                if is_delta_pre
-                    [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'delta', jack_vec_limit, delta_mat_limit);
-                else
-                    [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'rel', jack_vec_limit, delta_mat_limit);
-                end
-                col_a(k_pre) = a_val;
+                [data_x_clean, data_y_clean, n_valid] = extract_clean_pair( ...
+                    metric_mat_pre, idx1, idx2, has_nans_metric, num_subjects);
+                col_a(k_pre) = compute_pair_jackknife_a( ...
+                    data_x_clean, data_y_clean, n_valid, 3, is_delta_pre, jack_vec_limit, delta_mat_limit);
             end
             precalc_a(:, m_pre) = col_a;
         end
-
     else
         % --- Serial Execution (Low Overhead) ---
         for m_pre = 1:(num_metrics * 2)
             is_delta_pre = m_pre <= num_metrics;
-            actual_metric_pre = mod(m_pre-1, num_metrics) + 1;
-
-            % Check for NaNs once for this metric
-            has_nans_metric = any(isnan(p_all_data{actual_metric_pre}), 'all');
+            metric_mat_pre = p_all_data{mod(m_pre - 1, num_metrics) + 1};
+            has_nans_metric = any(isnan(metric_mat_pre), 'all');
 
             for k_pre = 1:num_pairs
                 idx1 = p_pair_idx_all(k_pre, 1);
                 idx2 = p_pair_idx_all(k_pre, 2);
-                data_x = p_all_data{actual_metric_pre}(:, idx1);
-                data_y = p_all_data{actual_metric_pre}(:, idx2);
-
-                % Pairwise NaN exclusion.
-                if has_nans_metric
-                    valid = ~isnan(data_x) & ~isnan(data_y);
-                    data_x_clean = data_x(valid);
-                    data_y_clean = data_y(valid);
-                    n_valid = sum(valid);
-                else
-                    data_x_clean = data_x;
-                    data_y_clean = data_y;
-                    n_valid = num_probanden;
-                end
-
-                if n_valid < 3
-                    precalc_a(k_pre, m_pre) = 0;
-                    continue;
-                end
-
-                % Pre-compute Jackknife + Acceleration (using updated API).
-                if is_delta_pre
-                    [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'delta', jack_vec_limit, delta_mat_limit);
-                else
-                    [~, a_val] = HERA.stats.jackknife(data_x_clean, data_y_clean, 'rel', jack_vec_limit, delta_mat_limit);
-                end
-                precalc_a(k_pre, m_pre) = a_val;
+                [data_x_clean, data_y_clean, n_valid] = extract_clean_pair( ...
+                    metric_mat_pre, idx1, idx2, has_nans_metric, num_subjects);
+                precalc_a(k_pre, m_pre) = compute_pair_jackknife_a( ...
+                    data_x_clean, data_y_clean, n_valid, 3, is_delta_pre, jack_vec_limit, delta_mat_limit);
             end
         end
     end
@@ -324,7 +269,7 @@ else
     has_nans_metric_p1 = false(1, num_metrics);
     p1_clean_x = cell(num_pairs, num_metrics);
     p1_clean_y = cell(num_pairs, num_metrics);
-    p1_n_boot = repmat(num_probanden, num_pairs, num_metrics);
+    p1_n_boot = repmat(num_subjects, num_pairs, num_metrics);
     for mid = 1:num_metrics
         mat_mid = p_all_data{mid};
         has_nans_metric_p1(mid) = any(isnan(mat_mid), 'all');
@@ -332,13 +277,8 @@ else
             for k_p1 = 1:num_pairs
                 idx1 = p_pair_idx_all(k_p1, 1);
                 idx2 = p_pair_idx_all(k_p1, 2);
-                dx = mat_mid(:, idx1);
-                dy = mat_mid(:, idx2);
-                % Pairwise pre-filtering before resampling (consistent with Phase 3)
-                valid_mask = ~isnan(dx) & ~isnan(dy);
-                p1_clean_x{k_p1, mid} = dx(valid_mask);
-                p1_clean_y{k_p1, mid} = dy(valid_mask);
-                p1_n_boot(k_p1, mid) = sum(valid_mask);
+                [p1_clean_x{k_p1, mid}, p1_clean_y{k_p1, mid}, p1_n_boot(k_p1, mid)] = ...
+                    extract_clean_pair(mat_mid, idx1, idx2, true, num_subjects);
             end
         end
     end
@@ -382,18 +322,18 @@ else
         % Dynamic batch sizing (accounts for 3D matrix footprint in cliffs_delta when n^2 < delta_mat_limit)
         bytes_per_double = 8;
         bytes_per_int = 4;
-        if num_probanden * num_probanden < eff_delta_mat_limit
-            delta_3d_bytes_clean = 2 * num_probanden * num_probanden; % Two logical (n x n x B) arrays in cliffs_delta
+        if num_subjects * num_subjects < eff_delta_mat_limit
+            delta_3d_bytes_clean = 2 * num_subjects * num_subjects; % Two logical (n x n x B) arrays in cliffs_delta
         else
             delta_3d_bytes_clean = 0;
         end
-        bytes_per_sample_delta_clean = (num_probanden * bytes_per_int) + ... % Bootstrap indices
-            (num_probanden * 2 * bytes_per_double) + ...                     % Temp boot_x/boot_y
-            delta_3d_bytes_clean + ...                                       % 3D cliffs_delta workspace
-            bytes_per_double;                                                % boot_stats result
-        bytes_per_sample_rel_clean = (num_probanden * bytes_per_int) + ...   % Bootstrap indices
-            (num_probanden * 2 * bytes_per_double) + ...                     % Temp boot_x/boot_y
-            bytes_per_double;                                                % boot_stats result
+        bytes_per_sample_delta_clean = (num_subjects * bytes_per_int) + ... % Bootstrap indices
+            (num_subjects * 2 * bytes_per_double) + ...                     % Temp boot_x/boot_y
+            delta_3d_bytes_clean + ...                                      % 3D cliffs_delta workspace
+            bytes_per_double;                                               % boot_stats result
+        bytes_per_sample_rel_clean = (num_subjects * bytes_per_int) + ...   % Bootstrap indices
+            (num_subjects * 2 * bytes_per_double) + ...                     % Temp boot_x/boot_y
+            bytes_per_double;                                               % boot_stats result
 
         % Use helper to determine batch size
         [batch_sz_delta_clean, num_batches_delta_clean] = HERA.run.get_batch_config(config, B_ci_current, bytes_per_sample_delta_clean);
@@ -408,7 +348,7 @@ else
                 ci_widths_tasks(:, task_idx) = run_bca_stability_task( ...
                     all_data_const_p1.Value, p_pair_idx_all, p1_theta_hat, precalc_a, ...
                     has_nans_metric_p1, p1_clean_x, p1_clean_y, p1_n_boot, ...
-                    num_probanden, num_metrics, num_pairs, n_trials_int, trial_stride, ...
+                    num_subjects, num_metrics, num_pairs, n_trials_int, trial_stride, ...
                     B_ci_current, batch_sz_delta_clean, num_batches_delta_clean, ...
                     batch_sz_rel_clean, num_batches_rel_clean, ...
                     config, eff_delta_mat_limit, delta_mat_limit, ...
@@ -419,7 +359,7 @@ else
                 ci_widths_tasks(:, task_idx) = run_bca_stability_task( ...
                     p_all_data, p_pair_idx_all, p1_theta_hat, precalc_a, ...
                     has_nans_metric_p1, p1_clean_x, p1_clean_y, p1_n_boot, ...
-                    num_probanden, num_metrics, num_pairs, n_trials_int, trial_stride, ...
+                    num_subjects, num_metrics, num_pairs, n_trials_int, trial_stride, ...
                     B_ci_current, batch_sz_delta_clean, num_batches_delta_clean, ...
                     batch_sz_rel_clean, num_batches_rel_clean, ...
                     config, eff_delta_mat_limit, delta_mat_limit, ...
@@ -598,17 +538,6 @@ phase1_span_ci = 2 * num_metrics * max(1000, round(n_trials_ci) + 10);
 chunk_stride_ci = 100000;
 [parfor_limit_final, active_workers_final] = HERA.run.get_parfor_limit(config);
 
-% --- Optimization for Jackknife Calculation ---
-% Empirical benchmark (M1 MBP,Dec 2025) determined N ~ 300-400 as the crossover point
-% where parallel execution becomes faster than serial execution on typical systems.
-% Setting a conservative threshold to ensure overhead does not degrade performance
-% on low-core machines.
-if isfield(config, 'system') && isfield(config.system, 'jack_parfor_thr')
-    MIN_N_FOR_PARFOR = config.system.jack_parfor_thr;
-else
-    MIN_N_FOR_PARFOR = 300;
-end
-
 % Loop over the metrics for the final calculation.
 for metric_idx = 1:num_metrics
     if ~quiet_mode
@@ -644,64 +573,35 @@ for metric_idx = 1:num_metrics
         sliced_precalc_a_r = precalc_a(:, metric_idx + num_metrics);
 
         for k = 1:num_pairs
-            i = sliced_pair_idx(k, 1);
-            j = sliced_pair_idx(k, 2);
-            data_x_orig = sliced_all_data(:, i);
-            data_y_orig = sliced_all_data(:, j);
-
-            % Pairwise NaN exclusion.
-            if has_nans_metric
-                valid_mask = ~isnan(data_x_orig) & ~isnan(data_y_orig);
-                pair_data_x{k} = data_x_orig(valid_mask);
-                pair_data_y{k} = data_y_orig(valid_mask);
-                pair_n_valid(k) = sum(valid_mask);
-            else
-                pair_data_x{k} = data_x_orig;
-                pair_data_y{k} = data_y_orig;
-                pair_n_valid(k) = num_probanden;
-            end
+            [pair_data_x{k}, pair_data_y{k}, pair_n_valid(k)] = extract_clean_pair( ...
+                sliced_all_data, sliced_pair_idx(k, 1), sliced_pair_idx(k, 2), has_nans_metric, num_subjects);
 
             if pair_n_valid(k) >= 3
-                % Reuse pre-computed acceleration factor 'a' directly.
                 pair_a_d(k) = sliced_precalc_a_d(k);
                 pair_a_r(k) = sliced_precalc_a_r(k);
                 pair_theta_hat_d(k) = sliced_d_vals(k);
                 pair_theta_hat_r(k) = sliced_rel_vals(k);
             elseif pair_n_valid(k) == 2
                 % Fallback for edge case n_valid == 2 (skipped in Section 1).
-                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit, delta_mat_limit);
-                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit, delta_mat_limit);
+                pair_a_d(k) = compute_pair_jackknife_a(pair_data_x{k}, pair_data_y{k}, 2, 2, true, jack_vec_limit, delta_mat_limit);
+                pair_a_r(k) = compute_pair_jackknife_a(pair_data_x{k}, pair_data_y{k}, 2, 2, false, jack_vec_limit, delta_mat_limit);
                 pair_theta_hat_d(k) = sliced_d_vals(k);
                 pair_theta_hat_r(k) = sliced_rel_vals(k);
             end
         end
-    elseif num_probanden > MIN_N_FOR_PARFOR
+    elseif num_subjects > MIN_N_FOR_PARFOR
         % --- Parallel Execution (High Scaling, Manual B Mode) ---
         parfor (k = 1:num_pairs, parfor_limit_final)
             pair_k = sliced_pair_idx(k, :);
-            i = pair_k(1);
-            j = pair_k(2);
-            data_x_orig = sliced_all_data(:, i); %#ok<PFBNS> Single-entry parfor: arbitrary columns accessed per pair
-            data_y_orig = sliced_all_data(:, j);
+            [dx, dy, n_val] = extract_clean_pair( ...
+                sliced_all_data, pair_k(1), pair_k(2), has_nans_metric, num_subjects);
+            pair_data_x{k} = dx;
+            pair_data_y{k} = dy;
+            pair_n_valid(k) = n_val;
 
-            % Pairwise NaN exclusion.
-            if has_nans_metric
-                valid_mask = ~isnan(data_x_orig) & ~isnan(data_y_orig);
-                pair_data_x{k} = data_x_orig(valid_mask);
-                pair_data_y{k} = data_y_orig(valid_mask);
-                pair_n_valid(k) = sum(valid_mask);
-            else
-                pair_data_x{k} = data_x_orig;
-                pair_data_y{k} = data_y_orig;
-                pair_n_valid(k) = num_probanden;
-            end
-
-            if pair_n_valid(k) >= 2
-                % Pre-compute Jackknife + Acceleration (using updated API).
-                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit, delta_mat_limit);
-                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit, delta_mat_limit);
-
-                % Store original effect sizes.
+            if n_val >= 2
+                pair_a_d(k) = compute_pair_jackknife_a(dx, dy, n_val, 2, true, jack_vec_limit, delta_mat_limit);
+                pair_a_r(k) = compute_pair_jackknife_a(dx, dy, n_val, 2, false, jack_vec_limit, delta_mat_limit);
                 pair_theta_hat_d(k) = sliced_d_vals(k);
                 pair_theta_hat_r(k) = sliced_rel_vals(k);
             end
@@ -709,29 +609,15 @@ for metric_idx = 1:num_metrics
     else
         % --- Serial Execution (Low Overhead, Manual B Mode) ---
         for k = 1:num_pairs
-            i = sliced_pair_idx(k, 1);
-            j = sliced_pair_idx(k, 2);
-            data_x_orig = sliced_all_data(:, i);
-            data_y_orig = sliced_all_data(:, j);
+            [dx, dy, n_val] = extract_clean_pair( ...
+                sliced_all_data, sliced_pair_idx(k, 1), sliced_pair_idx(k, 2), has_nans_metric, num_subjects);
+            pair_data_x{k} = dx;
+            pair_data_y{k} = dy;
+            pair_n_valid(k) = n_val;
 
-            % Pairwise NaN exclusion.
-            if has_nans_metric
-                valid_mask = ~isnan(data_x_orig) & ~isnan(data_y_orig);
-                pair_data_x{k} = data_x_orig(valid_mask);
-                pair_data_y{k} = data_y_orig(valid_mask);
-                pair_n_valid(k) = sum(valid_mask);
-            else
-                pair_data_x{k} = data_x_orig;
-                pair_data_y{k} = data_y_orig;
-                pair_n_valid(k) = num_probanden;
-            end
-
-            if pair_n_valid(k) >= 2
-                % Pre-compute Jackknife + Acceleration (using updated API).
-                [~, pair_a_d(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'delta', jack_vec_limit, delta_mat_limit);
-                [~, pair_a_r(k)] = HERA.stats.jackknife(pair_data_x{k}, pair_data_y{k}, 'rel', jack_vec_limit, delta_mat_limit);
-
-                % Store original effect sizes.
+            if n_val >= 2
+                pair_a_d(k) = compute_pair_jackknife_a(dx, dy, n_val, 2, true, jack_vec_limit, delta_mat_limit);
+                pair_a_r(k) = compute_pair_jackknife_a(dx, dy, n_val, 2, false, jack_vec_limit, delta_mat_limit);
                 pair_theta_hat_d(k) = sliced_d_vals(k);
                 pair_theta_hat_r(k) = sliced_rel_vals(k);
             end
@@ -841,73 +727,17 @@ for metric_idx = 1:num_metrics
             continue;
         end
 
-        boot_d = boot_d_all{k};
-        boot_r = boot_r_all{k};
-        theta_hat_d = pair_theta_hat_d(k);
-        theta_hat_r = pair_theta_hat_r(k);
-        a_d = pair_a_d(k);
-        a_r = pair_a_r(k);
-
-        % --- BCa for Cliff's Delta ---
-        % If z0 is non-finite, set z0 = 0 (disables bias correction).
-        z0_d = norminv(sum(boot_d < theta_hat_d) / B_ci);
-        if ~isfinite(z0_d), z0_d = 0; end
-
-        denom1_d = 1 - a_d * (z0_d + z1);
-        denom2_d = 1 - a_d * (z0_d + z2);
-        if denom1_d <= 0 || ~isfinite(denom1_d)
-            a1_d = alpha_level / 2;
-        else
-            a1_d = normcdf(z0_d + (z0_d + z1) / denom1_d);
-        end
-        if denom2_d <= 0 || ~isfinite(denom2_d)
-            a2_d = 1 - alpha_level / 2;
-        else
-            a2_d = normcdf(z0_d + (z0_d + z2) / denom2_d);
-        end
-
-        % If a1_d/a2_d are NaN or inverted -> Fallback to standard percentiles.
-        if isnan(a1_d) || isnan(a2_d) || a1_d > a2_d
-            a1_d = alpha_level / 2;
-            a2_d = 1 - alpha_level / 2;
-        end
-
-        sorted_d = sort(boot_d);
-        idx_lo_d = min(B_ci, max(1, floor(B_ci * a1_d)));
-        idx_hi_d = min(B_ci, max(1, ceil(B_ci * a2_d)));
-        temp_ci_d(k, :) = [sorted_d(idx_lo_d), sorted_d(idx_hi_d)];
+        [lo_d, hi_d, z0_d] = compute_bca_interval( ...
+            boot_d_all{k}, pair_theta_hat_d(k), pair_a_d(k), B_ci, alpha_level, z1, z2);
+        temp_ci_d(k, :) = [lo_d, hi_d];
         temp_z0_d(k) = z0_d;
-        temp_a_d(k) = a_d;
+        temp_a_d(k) = pair_a_d(k);
 
-        % --- BCa for Relative Difference ---
-        % If z0 is non-finite, set z0 = 0 (disables bias correction).
-        z0_r = norminv(sum(boot_r < theta_hat_r) / B_ci);
-        if ~isfinite(z0_r), z0_r = 0; end
-
-        denom1_r = 1 - a_r * (z0_r + z1);
-        denom2_r = 1 - a_r * (z0_r + z2);
-        if denom1_r <= 0 || ~isfinite(denom1_r)
-            a1_r = alpha_level / 2;
-        else
-            a1_r = normcdf(z0_r + (z0_r + z1) / denom1_r);
-        end
-        if denom2_r <= 0 || ~isfinite(denom2_r)
-            a2_r = 1 - alpha_level / 2;
-        else
-            a2_r = normcdf(z0_r + (z0_r + z2) / denom2_r);
-        end
-
-        % If a1_r/a2_r are NaN or inverted -> Fallback to standard percentiles.
-        if isnan(a1_r) || isnan(a2_r) || a1_r > a2_r
-            a1_r = alpha_level / 2;
-            a2_r = 1 - alpha_level / 2;
-        end
-        sorted_r = sort(boot_r);
-        idx_lo_r = min(B_ci, max(1, floor(B_ci * a1_r)));
-        idx_hi_r = min(B_ci, max(1, ceil(B_ci * a2_r)));
-        temp_ci_r(k, :) = [sorted_r(idx_lo_r), sorted_r(idx_hi_r)];
+        [lo_r, hi_r, z0_r] = compute_bca_interval( ...
+            boot_r_all{k}, pair_theta_hat_r(k), pair_a_r(k), B_ci, alpha_level, z1, z2);
+        temp_ci_r(k, :) = [lo_r, hi_r];
         temp_z0_r(k) = z0_r;
-        temp_a_r(k) = a_r;
+        temp_a_r(k) = pair_a_r(k);
     end
 
     % Transfer the results from the temporary variables to the final output matrices.
@@ -939,7 +769,7 @@ end
 
 function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_theta_hat, precalc_a, ...
     has_nans_metric_p1, p1_clean_x, p1_clean_y, p1_n_boot, ...
-    num_probanden, num_metrics, num_pairs, n_trials_int, trial_stride, ...
+    num_subjects, num_metrics, num_pairs, n_trials_int, trial_stride, ...
     B_ci_current, batch_sz_delta_clean, num_batches_delta_clean, ...
     batch_sz_rel_clean, num_batches_rel_clean, ...
     config, eff_delta_mat_limit, delta_mat_limit, ...
@@ -960,9 +790,9 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
 
     if ~has_nans_metric_p1(actual_metric_idx)
         % --- Clean-Metric Fast Path ---
-        % All pairs share identical n_boot == num_probanden and identical substream_id,
+        % All pairs share identical n_boot == num_subjects and identical substream_id,
         % so boot_indices can be drawn once and reused across all pairs (bit-identical).
-        if num_probanden < 2
+        if num_subjects < 2
             return;
         end
 
@@ -980,7 +810,7 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
             s_worker = s;
             s_worker.Substream = substream_id;
             % Generate bootstrap indices for all pairs [n_boot x B]
-            boot_indices = randi(s_worker, num_probanden, [num_probanden, B_ci_current], 'int32');
+            boot_indices = randi(s_worker, num_subjects, [num_subjects, B_ci_current], 'int32');
 
             for k = 1:num_pairs
                 theta_hat = theta_hat_vec(k);
@@ -1013,7 +843,7 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
                 current_n_loc = end_idx_loc - start_idx_loc + 1;
 
                 % Generate bootstrap indices for this batch [n_boot x Batch]
-                boot_indices = randi(s_worker, num_probanden, [num_probanden, current_n_loc], 'int32');
+                boot_indices = randi(s_worker, num_subjects, [num_subjects, current_n_loc], 'int32');
                 for k = 1:num_pairs
                     if isnan(theta_hat_vec(k)), continue; end
 
@@ -1060,7 +890,7 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
                     current_n_loc = end_idx_loc - start_idx_loc + 1;
 
                     % Generate bootstrap indices for this batch [n_boot x Batch]
-                    boot_indices = randi(s_worker, num_probanden, [num_probanden, current_n_loc], 'int32');
+                    boot_indices = randi(s_worker, num_subjects, [num_subjects, current_n_loc], 'int32');
                     % Direct indexing on pairwise-clean data (bit-identical fast path)
                     boot_x = col_x(boot_indices);
                     boot_y = col_y(boot_indices);
@@ -1130,15 +960,40 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
     end
 end
 
-function ci_width = compute_bca_ci_width(boot_stats, theta_hat, a, B_ci_current, alpha_level, z1, z2)
-% COMPUTE_BCA_CI_WIDTH - Computes BCa confidence interval width from bootstrap distribution.
-    % Calculate BCa correction factors (z0 for bias):
+function [dx, dy, n_valid] = extract_clean_pair(metric_mat, idx1, idx2, has_nans_metric, num_subjects)
+% EXTRACT_CLEAN_PAIR - Extracts a pair of columns with pairwise NaN exclusion when needed.
+    dx = metric_mat(:, idx1);
+    dy = metric_mat(:, idx2);
+    if has_nans_metric
+        valid = ~isnan(dx) & ~isnan(dy);
+        dx = dx(valid);
+        dy = dy(valid);
+        n_valid = sum(valid);
+    else
+        n_valid = num_subjects;
+    end
+end
+
+function a_val = compute_pair_jackknife_a(dx, dy, n_valid, min_n, is_delta, jack_vec_limit, delta_mat_limit)
+% COMPUTE_PAIR_JACKKNIFE_A - Computes BCa acceleration factor 'a' with minimum sample guard.
+    if n_valid < min_n
+        a_val = 0;
+        return;
+    end
+    if is_delta
+        [~, a_val] = HERA.stats.jackknife(dx, dy, 'delta', jack_vec_limit, delta_mat_limit);
+    else
+        [~, a_val] = HERA.stats.jackknife(dx, dy, 'rel', jack_vec_limit, delta_mat_limit);
+    end
+end
+
+function [ci_lo, ci_hi, z0] = compute_bca_interval(boot_stats, theta_hat, a, B_ci, alpha_level, z1, z2)
+% COMPUTE_BCA_INTERVAL - Computes BCa confidence bounds and bias-correction factor z0 with fallbacks.
     % If z0 is non-finite (e.g., all samples on one side of theta_hat),
-    % we set z0 = 0 to disable bias correction but retain acceleration (a).
-    z0 = norminv(sum(boot_stats < theta_hat) / B_ci_current);
+    % set z0 = 0 to disable bias correction while retaining acceleration (a).
+    z0 = norminv(sum(boot_stats < theta_hat) / B_ci);
     if ~isfinite(z0), z0 = 0; end
 
-    % Calculate BCa correction factors (a for acceleration):
     % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite
     % values, or inverted quantiles by falling back to standard percentiles.
     denom1 = 1 - a * (z0 + z1);
@@ -1158,11 +1013,17 @@ function ci_width = compute_bca_ci_width(boot_stats, theta_hat, a, B_ci_current,
         a2 = 1 - alpha_level / 2;
     end
 
-    % Read confidence interval from the sorted bootstrap distribution and return the width.
     sorted_boots = sort(boot_stats);
-    idx_lo = min(B_ci_current, max(1, floor(B_ci_current * a1)));
-    idx_hi = min(B_ci_current, max(1, ceil(B_ci_current * a2)));
-    ci_width = sorted_boots(idx_hi) - sorted_boots(idx_lo);
+    idx_lo = min(B_ci, max(1, floor(B_ci * a1)));
+    idx_hi = min(B_ci, max(1, ceil(B_ci * a2)));
+    ci_lo = sorted_boots(idx_lo);
+    ci_hi = sorted_boots(idx_hi);
+end
+
+function ci_width = compute_bca_ci_width(boot_stats, theta_hat, a, B_ci_current, alpha_level, z1, z2)
+% COMPUTE_BCA_CI_WIDTH - Computes BCa confidence interval width from bootstrap distribution.
+    [ci_lo, ci_hi] = compute_bca_interval(boot_stats, theta_hat, a, B_ci_current, alpha_level, z1, z2);
+    ci_width = ci_hi - ci_lo;
 end
 
 

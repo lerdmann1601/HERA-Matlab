@@ -1,8 +1,8 @@
-function results = export_results(analysis_results, all_data, dataset_names, num_probanden, num_datasets, userInput, setupData, styles)
+function results = export_results(analysis_results, all_data, dataset_names, num_subjects, num_datasets, userInput, setupData, styles)
 % EXPORT_RESULTS - Aggregate results and generate outputs.
 %
 % Syntax:
-%   results = export_results(analysis_results, all_data, dataset_names, num_probanden, num_datasets, userInput, setupData, styles)
+%   results = export_results(analysis_results, all_data, dataset_names, num_subjects, num_datasets, userInput, setupData, styles)
 %
 % Description:
 %   This function handles Steps 11-12 of the ranking analysis:
@@ -13,7 +13,7 @@ function results = export_results(analysis_results, all_data, dataset_names, num
 %   analysis_results - Struct from execute_analysis containing calculation results.
 %   all_data         - Raw metric data.
 %   dataset_names    - Names of datasets.
-%   num_probanden    - Number of subjects.
+%   num_subjects     - Number of subjects.
 %   num_datasets     - Number of datasets.
 %   userInput        - Original user input.
 %   setupData        - Environment setup data.
@@ -92,15 +92,8 @@ function results = export_results(analysis_results, all_data, dataset_names, num
         tmp_config = rmfield(tmp_config, 'custom_data');
     end
     if isfield(tmp_config, 'system')
-         sys = tmp_config.system;
-         % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
-         fields_to_remove = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
-                             'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
-                             'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
-         for f = fields_to_remove
-             if isfield(sys, f{1}), sys = rmfield(sys, f{1}); end
-         end
-         tmp_config.system = sys;
+        % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
+        tmp_config.system = HERA.start.Utils.strip_system_heuristics(tmp_config.system);
     end
     results.config = tmp_config;
     
@@ -109,7 +102,7 @@ function results = export_results(analysis_results, all_data, dataset_names, num
 
     % Add comprehensive metadata directly to results for Python/MATLAB
     results.meta = struct();
-    results.meta.n_subjects = num_probanden;
+    results.meta.n_subjects = num_subjects;
     results.meta.n_datasets = num_datasets;
     results.meta.version = hera_version; 
     results.meta.timestamp = base_name;
@@ -147,7 +140,8 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     
     shared_info.metric_names = metric_names;
     shared_info.num_datasets = num_datasets;
-    shared_info.num_probanden = num_probanden;
+    shared_info.num_subjects = num_subjects;
+    shared_info.num_probanden = num_subjects; % Backward-compatible alias for external callers
     shared_info.pair_idx_all = analysis_results.pair_idx_all;
     shared_info.all_data = all_data;
     shared_info.mean_metrics = mean_metrics;
@@ -187,9 +181,8 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     if userInput.create_reports
         generate_plots(results, analysis_results.thresholds, shared_info, styles);
     else
-        %If reports are disabled, generate_plots is not called (which closes figures).
-        % We must close them manually here to prevent RAM leaks in batch mode.
-        handles = analysis_results.handles;
+        % If reports are disabled, generate_plots is not called (which closes figures).
+        % Close them manually here to prevent RAM leaks in batch mode.
         all_handles = [handles.h_fig_thr_global, handles.h_fig_thr_detailed, ...
                        handles.h_fig_bca_global, handles.h_fig_bca_detailed, ...
                        handles.h_fig_hist_thr, handles.h_fig_hist_raw, ...
@@ -210,33 +203,10 @@ function results = export_results(analysis_results, all_data, dataset_names, num
         % dataset_names: Contains index of dataset names
         json_export_data.dataset_names = shared_info.dataset_names;
         
-        % config: Contains all initial settings (reuse cleaned config from results)
+        % config, meta, and stats reuse the canonical structs already assembled on 'results'
         json_export_data.config = results.config;
-        
-        % meta: Contains key execution parameters
-        json_export_data.meta = struct();
-        json_export_data.meta.n_subjects = shared_info.num_probanden;
-        json_export_data.meta.n_datasets = shared_info.num_datasets;
-        json_export_data.meta.version = hera_version; 
-        json_export_data.meta.timestamp = shared_info.log_basename;
-        
-        json_export_data.meta.pair_indices = shared_info.pair_idx_all;
-        json_export_data.meta.metric_list = shared_info.metric_names;
-        
-        % bootstrap_B
-        json_export_data.meta.stability_analysis = struct();
-        json_export_data.meta.stability_analysis.thresholds = analysis_results.stability_data_thr;
-        json_export_data.meta.stability_analysis.ci = analysis_results.stability_data_ci;
-        json_export_data.meta.stability_analysis.ranks = analysis_results.stability_data_rank;
-        json_export_data.meta.bootstrap_B = struct();
-        json_export_data.meta.bootstrap_B.thresholds = shared_info.selected_B_thresholds;
-        json_export_data.meta.bootstrap_B.ci = shared_info.selected_B_ci;
-        json_export_data.meta.bootstrap_B.ranks = shared_info.selected_B_rank;
-    
-        % stats
-        json_export_data.stats = struct();
-        json_export_data.stats.mean = shared_info.mean_metrics;
-        json_export_data.stats.std = shared_info.std_metrics;
+        json_export_data.meta = results.meta;
+        json_export_data.stats = results.stats;
     
         % thresholds
         json_export_data.thresholds = analysis_results.thresholds;
