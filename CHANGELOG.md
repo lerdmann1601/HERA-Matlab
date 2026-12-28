@@ -9,6 +9,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+* **Convergence Diagnostics & Console Output Consistency:** Fixed the sign of reported relative stability changes in robust convergence mode when stability diverges to infinity (reporting `-100%` worsening consistently with simple mode), aligned Stage 1 `NaN` tie-break reporting in logic-step summaries with the core ranking logic, and corrected malformed error formatting on invalid non-numeric configuration strings as well as escaped quotes and dynamic version display in convergence analysis output.
+* **Localization, Deployed Runtime Lookup & Threshold Configs:** Localized remaining console and plot labels, removed stray debug output during language loading, unified deployed runtime language-file lookup with clearer error reporting, and extended fixed/automatic effect-size threshold parsing to accept MATLAB string arrays alongside cell arrays.
+
+---
+
 ## [1.6.0] - 2026-12-28
 
 ### Added
