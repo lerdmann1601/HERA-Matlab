@@ -32,7 +32,7 @@ class HeraRuntimeHandle:
         **kwargs: Any,
     ) -> None:
         """
-        Runs HERA in batch/configFile, unit-test, or convergence-analysis mode.
+        Runs HERA in batch/configFile, unit-test, convergence-analysis, or data-preparation mode.
 
         MATLAB name-value pairs must be passed positionally, e.g.:
             ``hera.start_ranking('configFile', 'path/to/config.json', nargout=0)``
@@ -63,7 +63,7 @@ class HeraRuntimeHandle:
         *,
         nargout: int = ...,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """
         Prepares M >= 2 metrics into a single weight-free, ratio-calibrated composite
         matrix ready for HERA Stage 1 ('M1') ranking (File Mode, JSON Config, or In-Memory Mode).

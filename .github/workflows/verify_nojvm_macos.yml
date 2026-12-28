@@ -448,7 +448,7 @@ jobs:
           python3 -m venv /tmp/hera_venv
           source /tmp/hera_venv/bin/activate
           pip install --upgrade pip
-          pip install "/tmp/hera_matlab-${VERSION}-py3-none-any.whl"
+          pip install numpy "/tmp/hera_matlab-${VERSION}-py3-none-any.whl"
 
           python -m hera_matlab.install_runtime
 
@@ -545,6 +545,100 @@ jobs:
             echo "| Negative control (\`hera-python --with-jvm\`) | Failed as expected without Java |"
             echo "| Positive test (\`hera-python\` default \`-nojvm\`) | Pass (${PDF_COUNT} PDF, ${PNG_COUNT} PNG, ${CSV_COUNT} CSV) |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify new v1.6 features — prepare_data, M1_POOLED & fixed thresholds
+        run: |
+          set -euo pipefail
+          unset JAVA_HOME MATLAB_JAVA
+          source /tmp/hera_venv/bin/activate
+
+          echo "=== SMOKE TEST: prepare_data (nargout=1 & nargout=0), M1 fixed thresholds, M1_POOLED mixed thresholds ==="
+          hera-python - << 'PYEOF'
+          import numpy as np
+          import hera_matlab
+
+          rng = np.random.default_rng(42)
+          mats = [rng.normal(loc=base, scale=1.0, size=(12, 3)) for base in (10.0, 20.0, 5.0, 15.0)]
+          mats[0][:, 2] += 3.0
+          mats[1][:, 1] += 2.5
+          mats[2][:, 0] -= 3.0  # lower is better (inverted via directions=-1)
+
+          with hera_matlab.initialize() as hera:
+              # 1. prepare_data in-memory (nargout=1)
+              prep = hera.prepare_data(
+                  {
+                      "custom_data": mats,
+                      "metric_names": ["M1", "M2", "M3", "M4"],
+                      "dataset_names": ["A", "B", "C"],
+                      "directions": [1, 1, -1, 1],
+                      "quiet": True,
+                  },
+                  nargout=1,
+              )
+              comp = np.asarray(prep["composite_matrix"], dtype=float)
+              assert comp.shape == (12, 3), f"Unexpected composite_matrix shape: {comp.shape}"
+              assert np.all(np.isfinite(comp)), "composite_matrix contains non-finite values"
+              assert "spearman_matrix" in prep["diagnostics"], "Missing diagnostics['spearman_matrix']"
+              assert "output_files" in prep, "Missing output_files"
+
+              # 2. prepare_data with nargout=0 must return None cleanly
+              ret_none = hera.prepare_data(
+                  {
+                      "custom_data": mats,
+                      "metric_names": ["M1", "M2", "M3", "M4"],
+                      "directions": [1, 1, -1, 1],
+                      "quiet": True,
+                  },
+                  nargout=0,
+              )
+              assert ret_none is None, f"Expected None for nargout=0, got {type(ret_none)}"
+
+              # 3. Feed composite_matrix into Stage 1 'M1' with fixed thresholds
+              res_m1 = hera.run_ranking(
+                  {
+                      "custom_data": [comp],
+                      "metric_names": ["Composite"],
+                      "dataset_names": ["A", "B", "C"],
+                      "ranking_mode": "M1",
+                      "fixed_d_thresh": 0.15,
+                      "fixed_rel_thresh": 0.05,
+                      "create_reports": False,
+                      "create_csvs": False,
+                      "run_power_analysis": False,
+                      "manual_B_ci": 50,
+                      "manual_B_rank": 50,
+                      "quiet_mode": True,
+                  },
+                  nargout=1,
+              )
+              rank_m1 = np.asarray(res_m1["final_rank"]).ravel()
+              assert rank_m1.size == 3, f"Unexpected M1 final_rank size: {rank_m1.size}"
+
+              # 4. M1_POOLED with mixed fixed/dynamic thresholds
+              res_pooled = hera.run_ranking(
+                  {
+                      "custom_data": mats[:3],
+                      "metric_names": ["M1", "M2", "M3"],
+                      "dataset_names": ["A", "B", "C"],
+                      "ranking_mode": "M1_POOLED",
+                      "fixed_d_thresh": [0.15, None, 0.15],
+                      "manual_B_thr": 50,
+                      "manual_B_ci": 50,
+                      "manual_B_rank": 50,
+                      "create_reports": False,
+                      "create_csvs": False,
+                      "run_power_analysis": False,
+                      "quiet_mode": True,
+                  },
+                  nargout=1,
+              )
+              rank_pooled = np.asarray(res_pooled["final_rank"]).ravel()
+              assert rank_pooled.size == 3, f"Unexpected M1_POOLED final_rank size: {rank_pooled.size}"
+
+          print(f"HERA_PYTHON_V16_SMOKE_OK | M1={rank_m1.tolist()} | M1_POOLED={rank_pooled.tolist()}")
+          PYEOF
+
+          echo "| New v1.6 smoke test (\`prepare_data\`, fixed thresholds, \`M1_POOLED\`) | Pass |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Python Verification Artifacts
         if: always()
