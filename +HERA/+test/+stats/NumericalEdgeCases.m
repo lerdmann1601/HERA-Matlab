@@ -40,6 +40,46 @@ classdef NumericalEdgeCases
                              'convergence_streak_needed', 1);
             [is_conv_1, ~] = HERA.stats.check_convergence(0.5, cfg_min);
             testCase.verifyFalse(is_conv_1, 'Single-point history cannot converge');
+
+            %% 3. Edge Transitions in Simple & Robust Modes (0, Inf, Inf->Inf, Inf->Finite)
+            cfg_s = struct('min_steps_for_convergence_check', 2, 'convergence_tolerance', 0.05);
+            [conv_00, st_00] = HERA.stats.check_convergence([0, 0], cfg_s);
+            testCase.verifyTrue(conv_00);
+            testCase.verifyEqual(st_00.improvement, 0, 'AbsTol', 1e-12);
+
+            [conv_0p, st_0p] = HERA.stats.check_convergence([0, 0.2], cfg_s);
+            testCase.verifyFalse(conv_0p);
+            testCase.verifyEqual(st_0p.improvement, -1.0, 'AbsTol', 1e-12);
+
+            [conv_if, st_if] = HERA.stats.check_convergence([Inf, 0.2], cfg_s);
+            testCase.verifyFalse(conv_if);
+            testCase.verifyEqual(st_if.improvement, 1.0, 'AbsTol', 1e-12);
+
+            [conv_fi, st_fi] = HERA.stats.check_convergence([0.2, Inf], cfg_s);
+            testCase.verifyFalse(conv_fi);
+            testCase.verifyEqual(st_fi.improvement, -1.0, 'AbsTol', 1e-12);
+
+            [conv_ii, st_ii] = HERA.stats.check_convergence([Inf, Inf], cfg_s);
+            testCase.verifyFalse(conv_ii);
+            testCase.verifyEqual(st_ii.improvement, -1.0, 'AbsTol', 1e-12);
+
+            [conv_nan_s, st_nan_s] = HERA.stats.check_convergence([0.2, NaN], cfg_s);
+            testCase.verifyFalse(conv_nan_s);
+            testCase.verifyEqual(st_nan_s.improvement, 1.0, 'AbsTol', 1e-12);
+
+            % Robust mode zero-to-zero and zero-to-nonzero transitions
+            [conv_r00, st_r00] = HERA.stats.check_convergence([0, 0, 0, 0, 0], cfg);
+            testCase.verifyTrue(conv_r00);
+            testCase.verifyEqual(st_r00.improvement, 0, 'AbsTol', 1e-12);
+
+            [conv_r0p, st_r0p] = HERA.stats.check_convergence([0, 0, 0, 0, 0.5], cfg);
+            testCase.verifyFalse(conv_r0p);
+            testCase.verifyEqual(st_r0p.improvement, -1.0, 'AbsTol', 1e-12);
+
+            % Robust mode steady convergence with streak counting
+            [conv_r_ok, st_r_ok] = HERA.stats.check_convergence([1.0, 1.0, 1.0, 1.0, 1.0], cfg);
+            testCase.verifyTrue(conv_r_ok);
+            testCase.verifyGreaterThanOrEqual(st_r_ok.streak, cfg.convergence_streak_needed);
         end
 
         function test_jackknife_n2(testCase)
@@ -105,6 +145,79 @@ classdef NumericalEdgeCases
             [sel_B_one, idx_one] = HERA.stats.find_elbow_point(100, [0.1, 0.2, 0.3, 0.4]);
             testCase.verifyEqual(sel_B_one, 100);
             testCase.verifyEqual(idx_one, [1, 1, 1, 1]);
+
+            %% 4. Cell-Array Input, Transposed Matrix, Flat Curve & Empty Guard
+            c1 = [1.0; 0.3; 0.15; 0.12; 0.10];
+            c2 = [0.5; 0.5; 0.5; 0.5; 0.5]; % Flat curve -> index 1
+            [sel_B_cell, idx_cell] = HERA.stats.find_elbow_point(x, {c1, c2});
+            testCase.verifyEqual(idx_cell(2), 1, 'Flat curve elbow must default to index 1');
+            testCase.verifyGreaterThan(idx_cell(1), 1);
+            testCase.verifyEqual(sel_B_cell, x(max(idx_cell)));
+
+            testCase.verifyError(@() HERA.stats.find_elbow_point(x, {c1, [1; 2]}), ...
+                'HERA:Elbow:DimensionMismatch');
+
+            % Transposed [M x N] orientation must match [N x M]
+            [~, idx_t] = HERA.stats.find_elbow_point(x, [c1, c2]');
+            testCase.verifyEqual(idx_t, idx_cell);
+
+            % Empty input guard
+            [sel_B_emp, idx_emp] = HERA.stats.find_elbow_point([], []);
+            testCase.verifyTrue(isnan(sel_B_emp));
+            testCase.verifyEmpty(idx_emp);
+        end
+
+        function test_cliffs_delta_and_reldiff_vectorized_and_edge_cases(testCase)
+            % Case: Vectorized Matrix Mode, Broadcasting & Edge Guards for Cliff's Delta and RelDiff
+            % Description: Verifies exact equivalence between vectorized [n x B] matrix mode,
+            %              1-vs-B broadcasting, large-sample fallback, and scalar calls, plus
+            %              empty/NaN/zero-sum/dimension-mismatch guards.
+
+            rng(321);
+            n = 15;
+            B = 6;
+            X = randn(n, B) + (1:B) * 0.3;
+            Y = randn(n, B);
+
+            %% 1. Cliff's Delta Vectorized Equivalence, Broadcasting & Guards
+            d_ref = arrayfun(@(b) HERA.stats.cliffs_delta(X(:, b), Y(:, b)), 1:B);
+            d_vec = HERA.stats.cliffs_delta(X, Y);
+            testCase.verifyEqual(d_vec, d_ref, 'AbsTol', 1e-12, ...
+                'Vectorized cliffs_delta must match column-by-column scalar computation');
+
+            % Large-sample vectorized fallback (mat_limit < n*n)
+            d_vec_rank = HERA.stats.cliffs_delta(X, Y, 10);
+            testCase.verifyEqual(d_vec_rank, d_ref, 'AbsTol', 1e-12, ...
+                'Large-sample vectorized cliffs_delta fallback must match matrix mode');
+
+            % 1-vs-B and B-vs-1 broadcasting
+            x1 = X(:, 1);
+            y1 = Y(:, 1);
+            d_1vB_ref = arrayfun(@(b) HERA.stats.cliffs_delta(x1, Y(:, b)), 1:B);
+            d_Bv1_ref = arrayfun(@(b) HERA.stats.cliffs_delta(X(:, b), y1), 1:B);
+            testCase.verifyEqual(HERA.stats.cliffs_delta(x1, Y), d_1vB_ref, 'AbsTol', 1e-12);
+            testCase.verifyEqual(HERA.stats.cliffs_delta(X, y1), d_Bv1_ref, 'AbsTol', 1e-12);
+
+            % Empty & dimension-mismatch guards
+            testCase.verifyTrue(isnan(HERA.stats.cliffs_delta([], [])));
+            d_emp = HERA.stats.cliffs_delta(zeros(0, 3), zeros(0, 3));
+            testCase.verifyEqual(size(d_emp), [1, 3]);
+            testCase.verifyTrue(all(isnan(d_emp)));
+            testCase.verifyError(@() HERA.stats.cliffs_delta(X(:, 1:2), Y(:, 1:3)), ...
+                'HERA:Stats:DimensionMismatch');
+
+            %% 2. Relative Difference Zero-Sum Guard, Vectorization & NaN Propagation
+            r_ref = arrayfun(@(b) HERA.stats.relative_difference(X(:, b) + 10, Y(:, b) + 10), 1:B);
+            r_vec = HERA.stats.relative_difference(X + 10, Y + 10);
+            testCase.verifyEqual(r_vec, r_ref, 'AbsTol', 1e-12, ...
+                'Vectorized relative_difference must match column-wise scalar computation');
+
+            % Zero-centered opposite means (mean(x) + mean(y) == 0) must safely return 0
+            testCase.verifyEqual(HERA.stats.relative_difference([-2; -1; 0], [0; 1; 2]), 0, 'AbsTol', 1e-12);
+            % Row-vector parity & NaN propagation
+            testCase.verifyEqual(HERA.stats.relative_difference([10, 12], [8, 10]), ...
+                HERA.stats.relative_difference([10; 12], [8; 10]), 'AbsTol', 1e-12);
+            testCase.verifyTrue(isnan(HERA.stats.relative_difference([1; NaN], [1; 2])));
         end
 
         function test_bca_pole_and_nan_safety(testCase, tempDir, styles, lang)

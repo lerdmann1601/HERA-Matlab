@@ -12,7 +12,7 @@ classdef StatsTests < matlab.unittest.TestCase
     %   - Delegates internal logic to 4 modules under +HERA/+test/+stats/*.m:
     %       * HybridSwitching         : jackknife/cliffs_delta limits, parfor switch & defaults fallback
     %       * BatchingAndRng          : bit-identical batching (thresholds, BCa, ranking) & chunked RNG
-    %       * NumericalEdgeCases      : NaN convergence, N=2 jackknife, empty RelDiff, Inf elbow, BCa poles
+    %       * NumericalEdgeCases      : NaN/zero/Inf convergence, N=2 jackknife, vectorized Cliff's d/RelDiff, elbow & BCa poles
     %       * RankingKernelInvariants : zero-delta guard, cycle rollback, power NaN parity, hot-path & order invariance
     %   - Organizes methods with TestTags for selective suite execution
     %
@@ -116,6 +116,11 @@ classdef StatsTests < matlab.unittest.TestCase
         function test_bca_pole_and_nan_safety(testCase)
             import HERA.test.stats.NumericalEdgeCases
             NumericalEdgeCases.test_bca_pole_and_nan_safety(testCase, testCase.tempDir, testCase.styles, testCase.lang);
+        end
+
+        function test_cliffs_delta_and_reldiff_vectorized_and_edge_cases(testCase)
+            import HERA.test.stats.NumericalEdgeCases
+            NumericalEdgeCases.test_cliffs_delta_and_reldiff_vectorized_and_edge_cases(testCase);
         end
 
     end

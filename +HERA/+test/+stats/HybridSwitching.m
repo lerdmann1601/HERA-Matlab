@@ -84,6 +84,9 @@ classdef HybridSwitching
             %% 2. Config A: Force Parallel (Limit = 0 < N)
             cfg_par = HERA.default();
             cfg_par.timestamp = '20250101_000000';
+            cfg_par.create_reports = false;
+            cfg_par.create_csvs = false;
+            cfg_par.quiet_mode = true;
             % Hardcode numeric memory because this test calls calculate_bca_ci directly,
             % bypassing 'setup_environment' where the string "auto" is resolved to a number.
             cfg_par.system.target_memory = 2000;
@@ -132,11 +135,17 @@ classdef HybridSwitching
             % (removes 'jack_parfor_thr', 'jack_vec_limit', etc.).
             cfg_fallback = HERA.default();
             cfg_fallback.timestamp = '20250101_000000';
+            cfg_fallback.create_reports = false;
+            cfg_fallback.create_csvs = false;
+            cfg_fallback.quiet_mode = true;
             cfg_fallback.system = struct('target_memory', 1000);
 
             % Reference configuration with all explicit default system thresholds
             cfg_ref = HERA.default();
             cfg_ref.timestamp = '20250101_000000';
+            cfg_ref.create_reports = false;
+            cfg_ref.create_csvs = false;
+            cfg_ref.quiet_mode = true;
             cfg_ref.system.target_memory = 1000;
 
             % Should NOT error; should use internal default (300) for parfor threshold (N=10 -> serial).
