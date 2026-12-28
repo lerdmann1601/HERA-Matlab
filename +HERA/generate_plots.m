@@ -268,48 +268,31 @@ ranking_report_handles = ranking_report_handles(isgraphics(ranking_report_handle
 all_handles_to_close = unique([ranking_report_handles, final_report, convergence_report_handles, bootstrap_report_handles]);
 all_handles_to_close = all_handles_to_close(isgraphics(all_handles_to_close));
 
-% Define a local helper function to save an array of figures to a single PDF.
-save_pdf_report = @(handles, filename) ...
-    arrayfun(@(i) exportgraphics(handles(i), filename, 'ContentType', 'vector', 'Append', i > 1, 'BackgroundColor', styles.colors.background, 'Padding', 30), 1:numel(handles));
-
-% Generate Convergence_Report.pdf.
-[~, fName, fExt] = fileparts(lang.files.convergence_report);
-pdf_filename_conv = fullfile(pdf_dir, [fName, '_', ts, fExt]);
-if exist(pdf_filename_conv, 'file'), delete(pdf_filename_conv); end % Delete old file if it exists.
-if ~isempty(convergence_report_handles)
-    save_pdf_report(convergence_report_handles, pdf_filename_conv);
-    fprintf(['  ' lang.plots.log_messages.pdf_saved '\n'], pdf_filename_conv);
-end
-
-% Generate Bootstrap_Report.pdf.
-[~, fName, fExt] = fileparts(lang.files.bootstrap_report);
-pdf_filename_boot = fullfile(pdf_dir, [fName, '_', ts, fExt]);
-if exist(pdf_filename_boot, 'file'), delete(pdf_filename_boot); end
-if ~isempty(bootstrap_report_handles)
-    save_pdf_report(bootstrap_report_handles, pdf_filename_boot);
-    fprintf(['  ' lang.plots.log_messages.pdf_saved '\n'], pdf_filename_boot);
-end
-
-% Generate Ranking_Report.pdf.
-[~, fName, fExt] = fileparts(lang.files.ranking_report);
-pdf_filename_rank = fullfile(pdf_dir, [fName, '_', ts, fExt]);
-if exist(pdf_filename_rank, 'file'), delete(pdf_filename_rank); end
-if ~isempty(ranking_report_handles)
-    save_pdf_report(ranking_report_handles, pdf_filename_rank);
-    fprintf(['  ' lang.plots.log_messages.pdf_saved '\n'], pdf_filename_rank);
-end
-
-% Generate Final_Report.pdf.
-[~, fName, fExt] = fileparts(lang.files.final_report);
-pdf_filename_final = fullfile(output_dir, [fName, '_', ts, fExt]);
-if exist(pdf_filename_final, 'file'), delete(pdf_filename_final); end
-if ~isempty(final_report)
-    save_pdf_report(final_report, pdf_filename_final);
-    fprintf(['  ' lang.plots.log_messages.pdf_saved '\n'], pdf_filename_final);
-end
+% Export grouped PDF reports via local helper
+export_pdf_report(convergence_report_handles, pdf_dir, lang.files.convergence_report, ts, styles, lang);
+export_pdf_report(bootstrap_report_handles,   pdf_dir, lang.files.bootstrap_report,   ts, styles, lang);
+export_pdf_report(ranking_report_handles,     pdf_dir, lang.files.ranking_report,     ts, styles, lang);
+export_pdf_report(final_report,               output_dir, lang.files.final_report,  ts, styles, lang);
 
 % Close all generated figures to free up memory.
 close(all_handles_to_close);
 
 fprintf([lang.plots.log_messages.creation_finished '\n']);
+end
+
+function export_pdf_report(handles, target_dir, file_tpl, ts, styles, lang)
+% EXPORT_PDF_REPORT - Deletes any stale PDF and appends each valid figure handle as a vector page.
+    [~, fName, fExt] = fileparts(file_tpl);
+    pdf_filename = fullfile(target_dir, [fName, '_', ts, fExt]);
+    if exist(pdf_filename, 'file')
+        delete(pdf_filename);
+    end
+    if isempty(handles)
+        return;
+    end
+    for i = 1:numel(handles)
+        exportgraphics(handles(i), pdf_filename, 'ContentType', 'vector', ...
+            'Append', i > 1, 'BackgroundColor', styles.colors.background, 'Padding', 30);
+    end
+    fprintf(['  ' lang.plots.log_messages.pdf_saved '\n'], pdf_filename);
 end

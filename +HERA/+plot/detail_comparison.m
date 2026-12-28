@@ -210,58 +210,24 @@ for page = 1:num_pages
     plot(ax3, [rel_thresh(metric_idx) rel_thresh(metric_idx)], [0.5, num_current_items + 0.5], styles.line.threshold{:});
     hold(ax3, 'off');
 
-    % Configure Subplot 1 (p-values)
-    % Set Y-axis to reverse (Rank 1 at top), X-axis to log scale.
-    set(ax1, 'YDir', 'reverse', 'XScale', 'log', 'YTick', 1:num_current_items, 'YTickLabel', page_data.labels, ...
-        'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text, 'TickLabelInterpreter', 'none');
-    % Set Y-axis limits to tightly fit the bars.
-    ylim(ax1, [0.5, num_current_items + 0.5]);
-    % Define fixed ticks for the log scale for consistency.
+    % Configure Subplot 1 (p-values): reverse Y-axis (Rank 1 at top), log X-axis with fixed ticks
     p_ticks_fixed = [1e-4, 1e-3, 1e-2, 1e-1, 1];
-    lower_lim_fixed = 1e-5;
-    xticks(ax1, p_ticks_fixed);
-    xticklabels(ax1, cellstr(num2str(p_ticks_fixed(:))));
-    xlim(ax1, [lower_lim_fixed, 1.1]); % Set X-limits.
-    % Set labels and title from the language pack.
-    xlabel(ax1, {lang.plots.xlabels.p_value_log, lang.plots.xlabels.holm_threshold}, 'FontSize', styles.font.label, ...
-        'Color', styles.colors.text, 'Interpreter', 'none');
-    title(ax1, sprintf([lang.plots.titles.stat_significance '\n']), 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
-    % Apply grid and box styles.
-    grid(ax1, 'on'); box(ax1, 'on');
-    ax1.GridLineStyle = styles.line.grid;
+    configure_detail_axes(ax1, num_current_items, page_data.labels, ...
+        [1e-5, 1.1], p_ticks_fixed, cellstr(num2str(p_ticks_fixed(:))), ...
+        {lang.plots.xlabels.p_value_log, lang.plots.xlabels.holm_threshold}, ...
+        sprintf([lang.plots.titles.stat_significance '\n']), styles, 'log');
 
     % Configure Subplot 2 (Cliff's Delta)
-    % Set Y-axis to reverse and apply labels.
-    set(ax2, 'YDir', 'reverse', 'YTick', 1:num_current_items, 'YTickLabel', page_data.labels, 'FontSize', styles.font.tick, ...
-        'XColor', styles.colors.text, 'YColor', styles.colors.text, 'TickLabelInterpreter', 'none');
-    % Set Y-axis limits.
-    ylim(ax2, [0.5, num_current_items + 0.5]);
-    % Set X-axis limits from -1.1 to 1.1 for full range with buffer.
-    xlim(ax2, [-1.1, 1.1]);
-    % Set labels and title.
-    xlabel(ax2, {sprintf(lang.plots.xlabels.cliffs_delta_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, 'FontSize', styles.font.label, ...
-        'Color', styles.colors.text, 'Interpreter', 'none');
-    title(ax2, sprintf([lang.plots.titles.effect_size_delta '\n']), 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
-    % Apply grid and box styles.
-    grid(ax2, 'on'); box(ax2, 'on');
-    ax2.GridLineStyle = styles.line.grid;
-    
+    configure_detail_axes(ax2, num_current_items, page_data.labels, ...
+        [-1.1, 1.1], [], [], ...
+        {sprintf(lang.plots.xlabels.cliffs_delta_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, ...
+        sprintf([lang.plots.titles.effect_size_delta '\n']), styles, 'linear');
+
     % Configure Subplot 3 (Relative Difference)
-    % Set Y-axis to reverse and apply labels.
-    set(ax3, 'YDir', 'reverse', 'YTick', 1:num_current_items, 'YTickLabel', page_data.labels, 'FontSize', styles.font.tick, ...
-        'XColor', styles.colors.text, 'YColor', styles.colors.text, 'TickLabelInterpreter', 'none');
-    % Set Y-axis limits.
-    ylim(ax3, [0.5, num_current_items + 0.5]);
-    % Set X-axis limits with buffer and define clear ticks.
-    xlim(ax3, [0.0, 2.1]);
-    xticks(ax3, [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2.0]); 
-    % Set labels and title.
-    xlabel(ax3, {sprintf(lang.plots.xlabels.rel_mean_diff_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, 'FontSize', styles.font.label, ...
-        'Color', styles.colors.text, 'Interpreter', 'none');
-    title(ax3, sprintf([lang.plots.titles.rel_mean_diff '\n']), 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
-    % Apply grid and box styles.
-    grid(ax3, 'on'); box(ax3, 'on');
-    ax3.GridLineStyle = styles.line.grid;
+    configure_detail_axes(ax3, num_current_items, page_data.labels, ...
+        [0.0, 2.1], [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2.0], [], ...
+        {sprintf(lang.plots.xlabels.rel_mean_diff_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, ...
+        sprintf([lang.plots.titles.rel_mean_diff '\n']), styles, 'linear');
 
     % Set the main title for the entire figure.
     % Add a page indicator if there are multiple pages.
@@ -292,4 +258,24 @@ for page = 1:num_pages
     fprintf(['  ' lang.plots.log_messages.graphic_saved '\n'], filename);
 end 
 
+end
+
+function configure_detail_axes(ax, num_items, y_labels, x_lim, x_ticks, x_tick_labels, x_label, title_str, styles, x_scale)
+% CONFIGURE_DETAIL_AXES - Applies uniform styling, labels, limits, and grid to one detail-comparison panel.
+    set(ax, 'YDir', 'reverse', 'XScale', x_scale, 'YTick', 1:num_items, 'YTickLabel', y_labels, ...
+        'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
+        'TickLabelInterpreter', 'none');
+    ylim(ax, [0.5, num_items + 0.5]);
+    if ~isempty(x_ticks)
+        xticks(ax, x_ticks);
+    end
+    if ~isempty(x_tick_labels)
+        xticklabels(ax, x_tick_labels);
+    end
+    xlim(ax, x_lim);
+    xlabel(ax, x_label, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
+    title(ax, title_str, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
+    grid(ax, 'on');
+    box(ax, 'on');
+    ax.GridLineStyle = styles.line.grid;
 end

@@ -24,16 +24,7 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
 %
 % Author: Lukas von Erdmannsdorff
 
-    % Save current global font defaults and restore them automatically on exit.
-    orig_axes_font = get(0, 'DefaultAxesFontName');
-    orig_text_font = get(0, 'DefaultTextFontName');
-    cleanup_defaults = onCleanup(@() set(0, ...
-        'DefaultAxesFontName', orig_axes_font, ...
-        'DefaultTextFontName', orig_text_font));
-
-    % Set global default font properties for the plot.
-    set(0, 'DefaultAxesFontName', 'Arial');
-    set(0, 'DefaultTextFontName', 'Arial');
+    cleanup_defaults = set_arial_font_defaults(); %#ok<NASGU> Active until function exit
     
     % Create the figure for the histograms.
     num_datasets_plot = size(final_bootstrap_ranks, 1);

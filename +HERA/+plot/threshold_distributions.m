@@ -53,16 +53,7 @@ end
 
 ts = config.timestamp;
 
-% Save current global font defaults and restore them automatically on exit.
-orig_axes_font = get(0, 'DefaultAxesFontName');
-orig_text_font = get(0, 'DefaultTextFontName');
-cleanup_defaults = onCleanup(@() set(0, ...
-    'DefaultAxesFontName', orig_axes_font, ...
-    'DefaultTextFontName', orig_text_font));
-
-% Use the passed global styles.
-set(0, 'DefaultAxesFontName', 'Arial');
-set(0, 'DefaultTextFontName', 'Arial');
+cleanup_defaults = set_arial_font_defaults(); %#ok<NASGU> Active until function exit
 
 num_metrics = numel(metric_names);
 effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
@@ -208,7 +199,7 @@ for metric_idx = 1:num_metrics
     title(ax, sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{1}), 'FontSize', styles.font.label, ...
         'Color', styles.colors.text, 'Interpreter', 'none');
     ylabel(ax, lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text);
-    xlabel(ax, '|Cliff''s Delta|', 'FontSize', styles.font.label, 'Color', styles.colors.text);
+    xlabel(ax, lang.plots.xlabels.raw_abs_delta, 'FontSize', styles.font.label, 'Color', styles.colors.text);
 end
 
 % Loop for the bottom row (Relative Difference).
@@ -245,7 +236,7 @@ for metric_idx = 1:num_metrics
     % Final axis properties.
     title(ax, sprintf('%s - %s', metric_names{metric_idx}, effect_type_names{2}), ...
         'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
-    xlabel(ax, 'Relative Difference', 'FontSize', styles.font.label, 'Color', styles.colors.text);
+    xlabel(ax, lang.plots.xlabels.raw_rel_diff, 'FontSize', styles.font.label, 'Color', styles.colors.text);
     ylabel(ax, lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text);
 end
 
@@ -271,20 +262,6 @@ function overlay_threshold_line(ax, x_val, label_str, line_color, styles, font_w
         'HorizontalAlignment', 'right', 'Rotation', 90, ...
         'FontSize', styles.font.tick, 'FontWeight', font_weight);
     hold(ax, 'off');
-end
-
-function render_fixed_placeholder(ax, msg_str, styles)
-% RENDER_FIXED_PLACEHOLDER - Renders a clean themed placeholder panel for fixed tiles in mixed-mode plots.
-    xlim(ax, [0, 1]);
-    ylim(ax, [0, 1]);
-    xticks(ax, []);
-    yticks(ax, []);
-    text(ax, 0.5, 0.5, msg_str, ...
-        'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
-        'FontSize', styles.font.label, 'Color', styles.colors.text);
-    box(ax, 'on');
-    set(ax, 'Color', styles.colors.background, 'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
-        'FontSize', styles.font.tick);
 end
 
 function plot_domain_histogram(ax, data_clean, face_color, styles, domain_bounds, const_bin_width, extra_points)
@@ -360,19 +337,7 @@ else
     max_val = max(all_pts);
     data_range = max_val - min_val;
 
-    num_bins_target = 5;
-    raw_step = data_range / num_bins_target;
-    power = 10^floor(log10(raw_step));
-    norm_step = raw_step / power;
-    if norm_step < 1.5
-        nice_step = 1 * power;
-    elseif norm_step < 3.5
-        nice_step = 2 * power;
-    elseif norm_step < 7
-        nice_step = 5 * power;
-    else
-        nice_step = 10 * power;
-    end
+    nice_step = compute_nice_step(data_range, 5);
 
     % Align bin boundaries to clean multiples of nice_step while respecting domain bounds
     % whenever the data stays inside [domain_min, domain_max].
