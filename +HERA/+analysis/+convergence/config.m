@@ -163,8 +163,10 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     % Apply Selection
     sc_defs = sc_defs(selected_idx);
 
-    scenarios = struct();
-    for i = 1:length(sc_defs)
+    n_scen = length(sc_defs);
+    scenarios = repmat(struct('id', 0, 'name', '', 'n', 0, 'Dist', '', 'Base', NaN, ...
+        'Step', NaN, 'End', NaN, 'Base2', NaN, 'SD', NaN, 'rho', 0.0, 'nan_rate', 0.0, 'DataSummary', ''), 1, n_scen);
+    for i = 1:n_scen
         def = sc_defs(i);
         
         % Robustness Check for n (Sample size)
@@ -276,28 +278,27 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
         fprintf('Error in RAM detection. Using fallback: %d MB.\n', target_mem);
     end
     % Support customConfig.system.target_memory or top-level target_memory (fallback)
+    val_mem = [];
+    mem_src = '';
     if isfield(customConfig, 'system') && isstruct(customConfig.system) ...
             && isfield(customConfig.system, 'target_memory') && ~isempty(customConfig.system.target_memory)
         val_mem = customConfig.system.target_memory;
-        is_auto_mem = (ischar(val_mem) && strcmpi(strtrim(val_mem), 'auto')) || ...
-                      (isstring(val_mem) && strcmpi(strtrim(val_mem), "auto"));
-        if ~is_auto_mem
-            if ~isnumeric(val_mem) || ~isscalar(val_mem) || val_mem <= 0
-                error('HERA:Analysis:InvalidConfig', 'system.target_memory must be numeric.');
-            end
-            target_mem = val_mem;
-            fprintf('Overriding memory via Config (system): %d MB.\n', target_mem);
-        end
+        mem_src = ' (system)';
     elseif isfield(customConfig, 'target_memory') && ~isempty(customConfig.target_memory)
         val_mem = customConfig.target_memory;
+    end
+    if ~isempty(val_mem)
         is_auto_mem = (ischar(val_mem) && strcmpi(strtrim(val_mem), 'auto')) || ...
                       (isstring(val_mem) && strcmpi(strtrim(val_mem), "auto"));
         if ~is_auto_mem
             if ~isnumeric(val_mem) || ~isscalar(val_mem) || val_mem <= 0
+                if ~isempty(mem_src)
+                    error('HERA:Analysis:InvalidConfig', 'system.target_memory must be numeric.');
+                end
                 error('HERA:Analysis:InvalidConfig', 'target_memory must be numeric.');
             end
             target_mem = val_mem;
-            fprintf('Overriding memory via Config: %d MB.\n', target_mem);
+            fprintf('Overriding memory via Config%s: %d MB.\n', mem_src, target_mem);
         end
     end
     cfg_base.system.target_memory = target_mem;

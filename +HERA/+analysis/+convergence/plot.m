@@ -311,13 +311,7 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     pdf_config = ''; % Initialize for later use
     
     % Page 1: Scenarios
-    f1 = figure('Name', 'Study Config: Scenarios', 'Color', 'w', 'Position', [100, 100, 1200, 950], 'Visible', 'off');
-    
-    % Set paper size for consistent PDF export BEFORE any plotting or export
-    set(f1, 'PaperUnits', 'inches');
-    set(f1, 'PaperSize', [12, 9.5]);
-    set(f1, 'PaperPosition', [0, 0, 12, 9.5]);
-    
+    f1 = init_convergence_figure('Study Config: Scenarios', [100, 100, 1200, 950]);
     cleanF1 = onCleanup(@() close_if_valid(f1)); % Ensure f1 is closed even on error
     
     axes('Position', [0 0 1 1], 'Visible', 'off'); hold on; xlim([0 1]); ylim([0 1]);
@@ -351,13 +345,7 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     close(f1); clear cleanF1;
     
     % Page 2: Methods
-    f2 = figure('Name', 'Study Config: Methods', 'Color', 'w', 'Position', [150, 150, 1200, 950], 'Visible', 'off');
-    
-    % Set paper size for consistent PDF export BEFORE any plotting or export
-    set(f2, 'PaperUnits', 'inches');
-    set(f2, 'PaperSize', [12, 9.5]);
-    set(f2, 'PaperPosition', [0, 0, 12, 9.5]);
-    
+    f2 = init_convergence_figure('Study Config: Methods', [150, 150, 1200, 950]);
     cleanF2 = onCleanup(@() close_if_valid(f2)); % Ensure f2 is closed even on error
     
     axes('Position', [0 0 1 1], 'Visible', 'off'); hold on; xlim([0 1]); ylim([0 1]);
@@ -537,17 +525,7 @@ function y_next = draw_param_section_clean(title_str, p, y, x, lbl_w, val_w)
         text(x + 0.02, y_text, lbls{r}, 'FontSize', 10, 'Color', 'k', 'FontName', font_name);
         num_p = numel(p);
         for m = 1:num_p
-            val = p{m};
-            if strcmp(fields{r}, 'range')
-                str = sprintf('[%d-%d]', val.start, val.end);
-            else
-                v = val.(fields{r});
-                if abs(v) < 1 && v > 0
-                     str = sprintf('%.3f', v);
-                else
-                     str = sprintf('%d', v);
-                end
-            end
+            str = format_param_value(p{m}, fields{r});
             text(x + lbl_w + (m-1)*val_w + val_w/2, y_text, str, 'HorizontalAlignment', 'center', 'FontSize', 10, 'Color', 'k', 'FontName', font_name);
         end
         plot([x, x + total_w], [y-0.012, y-0.012], 'Color', [0.85 0.85 0.85], 'LineWidth', 0.5);
@@ -560,21 +538,16 @@ function l = check_param_struct_len(p_cell)
     l = 0;
     fields = {'n', 'sm', 'st', 'tol', 'step', 'range'};
     for m = 1:length(p_cell)
-        val = p_cell{m};
         for f = 1:length(fields)
-             if strcmp(fields{f}, 'range')
-                str = sprintf('[%d-%d]', val.start, val.end);
-            else
-                v = val.(fields{f});
-                if abs(v) < 1 && v > 0
-                     str = sprintf('%.3f', v);
-                else
-                     str = sprintf('%d', v);
-                end
-            end
-            l = max(l, length(str));
+            l = max(l, length(format_param_value(p_cell{m}, fields{f})));
         end
     end
+end
+
+function f = init_convergence_figure(fig_name, pos)
+% INIT_CONVERGENCE_FIGURE - Creates a standardized off-screen 12 x 9.5 in PDF-ready figure.
+    f = figure('Name', fig_name, 'Color', 'w', 'Position', pos, 'Visible', 'off');
+    set(f, 'PaperUnits', 'inches', 'PaperSize', [12, 9.5], 'PaperPosition', [0, 0, 12, 9.5]);
 end
 
 function close_if_valid(fig)

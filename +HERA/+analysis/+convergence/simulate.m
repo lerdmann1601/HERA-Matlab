@@ -155,7 +155,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
         
         % --- DRAS (Dynamic Resource-Aware Scaling) ---
         % Determine how many simulations we can safely process in parallel.
-        % We prioritze filling the scenario (e.g. 50 sims) to eliminate the tail effect,
+        % We prioritize filling the scenario (e.g. 50 sims) to eliminate the tail effect,
         % as long as the memory per worker is respected for the *active* tasks.
         if (bytes_per_task / 1024^2) <= effective_memory_mb
             % Standard case: Each task's peak RAM (bootstrap matrix) fits in a worker's slice.
@@ -201,10 +201,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
             % saturate the worker pool with individual tasks much longer than for Refs. 
             % Threshold: Only use Tail Mode (Strategy B) if the total number of sub-tasks 
             % in the batch is smaller than the available worker pool.
-            num_selected = 0;
-            if isfield(params, 'thr'), num_selected = num_selected + 1; end
-            if isfield(params, 'bca'), num_selected = num_selected + 1; end
-            if isfield(params, 'rnk'), num_selected = num_selected + 1; end
+            num_selected = num_selected_global;
             total_batch_tests = num_in_batch * num_selected * num_modes;
             use_parallel_tests = (total_batch_tests >= num_workers);
             
@@ -251,8 +248,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
-                            % Minimize IPC overhead: Strip unused variables prior to parfeval
-                            task_sd = rmfield(sim_data_batch{i}, {'ref_thr_struct', 'ds_names', 'base_rank', 'ref_thr_d', 'ref_rnk_mean'});
+                            task_sd = strip_sim_payload(sim_data_batch{i}, 2);
                             pp = map_params(params.bca{m});
                             f_idx = f_idx + 1;
                             futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
@@ -266,8 +262,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
-                            % Minimize IPC overhead: Strip large matrices not needed for ranking
-                            task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'ref_thr_d', 'ref_bca_width'});
+                            task_sd = strip_sim_payload(sim_data_batch{i}, 3);
                             pp = map_params(params.rnk{m});
                             f_idx = f_idx + 1;
                             futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
@@ -281,8 +276,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
-                            % Minimize IPC overhead: Retain core data only for thresholds
-                            task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'p_idx', 'ds_names', 'base_rank', 'ref_thr_struct', 'ref_bca_width', 'ref_rnk_mean'});
+                            task_sd = strip_sim_payload(sim_data_batch{i}, 1);
                             pp = map_params(params.thr{m});
                             f_idx = f_idx + 1;
                             futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
@@ -326,8 +320,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
-                            % Minimize IPC overhead: Strip unused variables prior to parfeval
-                            task_sd = rmfield(sim_data_batch{i}, {'ref_thr_struct', 'ds_names', 'base_rank', 'ref_thr_d', 'ref_rnk_mean'});
+                            task_sd = strip_sim_payload(sim_data_batch{i}, 2);
                             pp = map_params(params.bca{m});
                             [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                             scenario_res = assign_result(scenario_res, sc_idx, 2, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
@@ -343,8 +336,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
-                            % Minimize IPC overhead: Strip large matrices not needed for ranking
-                            task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'ref_thr_d', 'ref_bca_width'});
+                            task_sd = strip_sim_payload(sim_data_batch{i}, 3);
                             pp = map_params(params.rnk{m});
                             [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                             scenario_res = assign_result(scenario_res, sc_idx, 3, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
@@ -360,8 +352,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
-                            % Minimize IPC overhead: Retain core data only for thresholds
-                            task_sd = rmfield(sim_data_batch{i}, {'d_vals_all', 'rel_vals_all', 'p_idx', 'ds_names', 'base_rank', 'ref_thr_struct', 'ref_bca_width', 'ref_rnk_mean'});
+                            task_sd = strip_sim_payload(sim_data_batch{i}, 1);
                             pp = map_params(params.thr{m});
                             [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
                             scenario_res = assign_result(scenario_res, sc_idx, 1, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
@@ -420,13 +411,7 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
     stream = RandStream('mlfg6331_64', 'Seed', worker_sim_seed);
     
     % Create isolated temporary directories for file I/O safety across parallel workers (only if reports or CSVs enabled)
-    worker_tmp = '';
-    if (isfield(cfg, 'create_reports') && cfg.create_reports) || (isfield(cfg, 'create_csvs') && cfg.create_csvs)
-        t_obj = getCurrentTask();
-        worker_id = 0; if ~isempty(t_obj), worker_id = t_obj.ID; end
-        worker_tmp = fullfile(tmp, sprintf('worker_%d', worker_id));
-        if ~exist(worker_tmp, 'dir'), mkdir(worker_tmp); end
-    end
+    worker_tmp = ensure_worker_temp_dir(cfg, tmp);
 
     res_val = 0; res_cost = 0; res_fail = false;
     
@@ -524,47 +509,37 @@ function d_all = generate_data_vectorized(sc, stream, N)
         nan_rate = min(max(double(sc.nan_rate), 0.0), 0.80);
     end
 
-    % Draw standard normal matrix (optionally incorporating shared subject random effect)
-    function r_mat = draw_std_normal()
-        if rho > 0
-            z_subj = randn(stream, sc.n, 1);
-            r_mat = sqrt(rho) * z_subj + sqrt(1 - rho) * randn(stream, sc.n, N);
-        else
-            r_mat = randn(stream, sc.n, N);
-        end
-    end
-
     d_all = zeros(sc.n, N);
     switch sc.Dist
         case 'Normal'
             % Medium Effect (Calibrated for Cliff's Delta ~ 0.40)
             % Median Pairwise Difference approx 1.50 / SD 2.0 (Step 0.75)
             means = sc.Base + (0:N-1) * sc.Step;
-            d_all = means + sc.SD * draw_std_normal();
+            d_all = means + sc.SD * draw_std_normal(stream, sc.n, N, rho);
         case 'Null'
             % Pure null scenario (identical population means across all candidates)
-            d_all = sc.Base + sc.SD * draw_std_normal();
+            d_all = sc.Base + sc.SD * draw_std_normal(stream, sc.n, N, rho);
         case 'Small Effect'
             % Small Effect (Calibrated for Cliff's Delta ~ 0.15)
             % Median Pairwise Difference approx 0.54 / SD 2.0 (Step 0.27)
             means = sc.Base + (0:N-1) * sc.Step;
-            d_all = means + sc.SD * draw_std_normal();
+            d_all = means + sc.SD * draw_std_normal(stream, sc.n, N, rho);
         case 'Large Effect'
             % Large Effect (Calibrated for Cliff's Delta ~ 0.70)
             % Median Pairwise Difference approx 3.00 / SD 2.0 (Step 1.50)
             means = sc.Base + (0:N-1) * sc.Step;
-            d_all = means + sc.SD * draw_std_normal();
+            d_all = means + sc.SD * draw_std_normal(stream, sc.n, N, rho);
         case 'Skewed'
             means = sc.Base + (0:N-1) * sc.Step;
-            d_all = exp(means + sc.SD * draw_std_normal());
+            d_all = exp(means + sc.SD * draw_std_normal(stream, sc.n, N, rho));
         case 'Likert'
             centers = linspace(sc.Base, sc.End, N);
-            raw = centers + sc.SD * draw_std_normal();
+            raw = centers + sc.SD * draw_std_normal(stream, sc.n, N, rho);
             d_all = min(7, max(1, round(raw)));
         case 'Bimodal'
             if rho > 0
                 % Incorporate shared subject random effect across candidates when paired correlation is enabled
-                z_noise = draw_std_normal();
+                z_noise = draw_std_normal(stream, sc.n, N, rho);
                 for k = 1:N
                     is_mode2 = rand(stream, sc.n, 1) > 0.5;
                     mode_means = sc.Base + double(is_mode2) * (sc.Base2 - sc.Base);
@@ -602,17 +577,7 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
     s_idx = batch_sims(i);
     
     % Create a unique temp dir for this worker to prevent collisions (only if reports or CSVs enabled).
-    worker_temp_dir = '';
-    if (isfield(cfg_base, 'create_reports') && cfg_base.create_reports) || (isfield(cfg_base, 'create_csvs') && cfg_base.create_csvs)
-        t_obj = getCurrentTask();
-        if isempty(t_obj)
-            worker_id = 0; % Client/serial execution
-        else
-            worker_id = t_obj.ID;
-        end
-        worker_temp_dir = fullfile(temp_dir, sprintf('worker_%d', worker_id));
-        if ~exist(worker_temp_dir, 'dir'), mkdir(worker_temp_dir); end
-    end
+    worker_temp_dir = ensure_worker_temp_dir(cfg_base, temp_dir);
     
     % Bit-Perfect Seeding Constraint (decoupled from subset position via stable scenario ID)
     sc_seed_idx = sc_idx;
@@ -755,5 +720,45 @@ function update_progress(hWait, scenarios, sc, sc_idx, batch_start, batch_end, t
         sims_done_in_scenario, n_sims_per_cond, ...
         tests_done_in_scenario, total_tests_in_scenario, ...
         global_pct * 100));
+end
+
+function task_sd = strip_sim_payload(sd, method_id)
+% STRIP_SIM_PAYLOAD - Drops fields unneeded by the target method to minimize parfeval IPC overhead.
+    switch method_id
+        case 1 % Thresholds
+            task_sd = rmfield(sd, {'d_vals_all', 'rel_vals_all', 'p_idx', 'ds_names', 'base_rank', 'ref_thr_struct', 'ref_bca_width', 'ref_rnk_mean'});
+        case 2 % BCa
+            task_sd = rmfield(sd, {'ref_thr_struct', 'ds_names', 'base_rank', 'ref_thr_d', 'ref_rnk_mean'});
+        case 3 % Ranking
+            task_sd = rmfield(sd, {'d_vals_all', 'rel_vals_all', 'ref_thr_d', 'ref_bca_width'});
+        otherwise
+            task_sd = sd;
+    end
+end
+
+function worker_dir = ensure_worker_temp_dir(cfg, base_tmp)
+% ENSURE_WORKER_TEMP_DIR - Creates an isolated per-worker temp directory when file output is enabled.
+    worker_dir = '';
+    if (isfield(cfg, 'create_reports') && cfg.create_reports) || (isfield(cfg, 'create_csvs') && cfg.create_csvs)
+        t_obj = getCurrentTask();
+        worker_id = 0;
+        if ~isempty(t_obj)
+            worker_id = t_obj.ID;
+        end
+        worker_dir = fullfile(base_tmp, sprintf('worker_%d', worker_id));
+        if ~exist(worker_dir, 'dir')
+            mkdir(worker_dir);
+        end
+    end
+end
+
+function r_mat = draw_std_normal(stream, n_subj, n_cand, rho)
+% DRAW_STD_NORMAL - Draws standard normal matrix with optional shared subject random effect.
+    if rho > 0
+        z_subj = randn(stream, n_subj, 1);
+        r_mat = sqrt(rho) * z_subj + sqrt(1 - rho) * randn(stream, n_subj, n_cand);
+    else
+        r_mat = randn(stream, n_subj, n_cand);
+    end
 end
 

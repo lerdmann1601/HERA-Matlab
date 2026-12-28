@@ -249,12 +249,10 @@ try
 
     % Scientific Parameters (Data Scenarios & Methods)
     cfg_out.N = N;
-    if exist('customConfig', 'var')
-        if isfield(customConfig, 'selected_scenarios')
-            cfg_out.selected_scenarios = customConfig.selected_scenarios;
-        elseif isfield(customConfig, 'num_scenarios')
-            cfg_out.num_scenarios = customConfig.num_scenarios;
-        end
+    if isfield(customConfig, 'selected_scenarios')
+        cfg_out.selected_scenarios = customConfig.selected_scenarios;
+    elseif isfield(customConfig, 'num_scenarios')
+        cfg_out.num_scenarios = customConfig.num_scenarios;
     end
     cfg_out.selected_methods = cfg_base.system.selected_methods;
     cfg_out.selected_modes = modes;
@@ -279,15 +277,13 @@ try
     end
     cfg_out.modes = cfg_out_modes;
 
-    if exist('customConfig', 'var') && isstruct(customConfig)
-        % Copy only extra custom fields without overwriting resolved effective config fields
-        fnames = fieldnames(customConfig);
-        for i=1:length(fnames)
-            if isfield(cfg_out, fnames{i}) || ismember(fnames{i}, {'selected_modes', 'modes', 'params', 'system', 'num_workers', 'target_memory', 'selected_scenarios', 'num_scenarios'})
-                continue; % Prevent overwriting resolved scenarios, refs, modes, or system parameters
-            end
-            cfg_out.(fnames{i}) = customConfig.(fnames{i});
+    % Copy only extra custom fields without overwriting resolved effective config fields
+    fnames = fieldnames(customConfig);
+    for i = 1:length(fnames)
+        if isfield(cfg_out, fnames{i}) || ismember(fnames{i}, {'selected_modes', 'modes', 'params', 'system', 'num_workers', 'target_memory', 'selected_scenarios', 'num_scenarios'})
+            continue;
         end
+        cfg_out.(fnames{i}) = customConfig.(fnames{i});
     end
 
     json_text = jsonencode(cfg_out, 'PrettyPrint', true);
@@ -297,10 +293,7 @@ catch ME
 end
 
 % Clear variables used only for preliminary setup
-clear json_text;
-if exist('customConfig', 'var'), clear customConfig; end
-if exist('fnames', 'var'), clear fnames; end
-if exist('cfg_out', 'var'), clear cfg_out; end
+clear json_text customConfig fnames cfg_out;
 
 try
     %% 4. Simulation
@@ -308,7 +301,7 @@ try
     if usejava('desktop')
         hWait = waitbar(0, 'Running Robustness Study...');
 
-        % Resize waitbar: Sligthly wider for 2-line text, and slightly taller
+        % Resize waitbar: Slightly wider for 2-line text, and slightly taller
         pos = hWait.Position;
         width_increase = 5;
         height_increase = 15;
@@ -373,7 +366,7 @@ try
     % Optional: Clean up parallel pool to free memory
     POOL = gcp('nocreate');
     if ~isempty(POOL)
-        fprintf('Parallel pool active (%d workers). Run \"delete(gcp)\" to free memory.\n', POOL.NumWorkers);
+        fprintf('Parallel pool active (%d workers). Run "delete(gcp)" to free memory.\n', POOL.NumWorkers);
     end
 
     % --- Final Summary of Saved Files ---
@@ -395,7 +388,8 @@ try
     fprintf('\nIf you use this software and find it helpful, please cite:\n');
     fprintf('von Erdmannsdorff, L. (2026). HERA: Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm.\n');
     fprintf('Preprint (Under Review): https://doi.org/10.2139/ssrn.7227474\n');
-    fprintf('Software (Version 1.6.0): https://doi.org/10.5281/zenodo.18274870\n');
+    ver_num = regexprep(HERA.get_version(), '^[vV]', '');
+    fprintf('Software (Version %s): https://doi.org/10.5281/zenodo.18274870\n', ver_num);
 catch ME
     % Note: diary is automatically closed by cleanupDiary (onCleanup)
     fprintf('\nError occurred during study: %s\n', ME.message);
