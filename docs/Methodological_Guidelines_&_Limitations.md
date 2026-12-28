@@ -127,7 +127,10 @@ maintain methodological robustness, interpretability, and visual legibility:
     closely related aspects of the same underlying property). In sequential modes,
     these correlates can distort downstream stages; in the non-hierarchical
     `M1_POOLED` mode, strongly correlated metrics directly double-count the same
-    underlying advantage in the pooled net-win score.
+    underlying advantage in the pooled net-win score—before running `M1_POOLED`,
+    it is therefore good practice to briefly inspect pairwise Spearman correlations
+    between metrics (e.g., via the diagnostics of `HERA.prepare_data` or a standalone
+    correlation matrix) to avoid unnoticed double-counting of highly collinear criteria.
 * **Functional Saturation**: The hierarchical-compensatory logic is fully saturated
     by three levels (Sorting, Correction, Finalization). Adding a fourth metric
     yields diminishing margins of utility, as the probability of meaningful rank
@@ -162,10 +165,14 @@ maintain methodological robustness, interpretability, and visual legibility:
 >    introducing subjective weights. Keep its methodological boundaries in mind:
 >    (i) it performs *subject-level* compensation with soft-veto (so adding pure
 >    noise metrics dilutes signal-to-noise, unlike `M1_POOLED`), (ii) it is
->    strictly weight-free, and (iii) the downstream Stage 1 bootstrap operates
+>    strictly weight-free, (iii) the downstream Stage 1 bootstrap operates
 >    conditionally on the global sample ECDF across all $n \cdot N$ observations
 >    per metric (practically negligible for $n \cdot N \ge 60$, and logged in the
->    preparation report).
+>    preparation report), and (iv) **candidate-set dependence (IIA)**: because the
+>    global pooled ECDF mid-rank scaling is computed across all $n \cdot N$ cells,
+>    the transformed ranks—as in all global rank-based aggregations—depend on the
+>    specific candidate set, so adding or removing extreme reference methods can
+>    slightly shift empirical ranks.
 > 2. **Collinearity Screening / Latent Factor Reduction ($M \le 3$)**:
 >    Inspect inter-metric correlations first (e.g., via a Spearman correlation
 >    matrix) and either drop redundant criteria or aggregate strongly correlated

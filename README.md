@@ -316,7 +316,7 @@ comprising **109 test cases** organized into four suites:
     validation/defaults (including fail-fast `ranking_mode`, convergence, and
     data-preparation validation), lexicographic semiorder (`M1_M3B`/`M1_M3B_M3B`),
     non-hierarchical pooled (`M1_POOLED`), and multi-metric
-    `aggregate_metrics`/`prepare_data` axioms & edge cases, `.xlsx`/CSV data
+    `aggregate_metrics`/`prepare_data` axioms & edge cases, `.xlsx`/`.csv` data
     loading and error guards, log/console output across all modes, theme
     palettes, visual plot invariants (including pooled barplot, Sankey
     single-stage guard, BCa, and rank convergence plots), and Borda edge cases

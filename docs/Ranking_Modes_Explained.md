@@ -105,6 +105,17 @@ HERA's **core framework** (`M1`, `M1_M2`, `M1_M3A`, `M1_M2_M3`) introduces a seq
 
 ![Flexible Configuration options for Ranking Logic](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/paper/images/features.png)
 
+> [!IMPORTANT]
+> **A Priori Mode Selection Guide**: To avoid unintended "mode-shopping" (researcher degrees of freedom), select the ranking mode *before* inspecting the results according to your study's metric structure:
+>
+> 1. **1 metric** $\rightarrow$ `M1`
+> 2. **2–3 equally important metrics (no priority order)** $\rightarrow$ `M1_POOLED` (*Test-then-Aggregate*; pure noise metrics exert zero influence)
+> 3. **2–3 metrics with strict, unbreakable priority (established $M_1$ wins must never be overturned)** $\rightarrow$ `M1_M3A` (single $\pm 1$ adjacent swap only) or `M1_M3B` / `M1_M3B_M3B` (full iterative resolution of neutral clusters)
+> 4. **2–3 metrics with compensatory rank correction ($M_2$ may override $M_1$ upon a statistically significant and practically relevant advantage)** $\rightarrow$ `M1_M2` or `M1_M2_M3`
+> 5. **$> 3$ metrics (or *Aggregate-then-Rank* preferred)** $\rightarrow$ `HERA.prepare_data` $\rightarrow$ `M1`
+>
+> **Key distinction (`M1_M2` vs. `M1_M3B`)**: In `M1_M2` (HERA Core), a statistically significant and practically relevant advantage in $M_2$ actively overrides $M_1$, whereas in `M1_M3B` (Optional Classical), established $M_1$ wins remain a hard barrier and $M_2$ only resolves $M_1$-neutral clusters.
+
 | Mode | Category | Metrics | Stage Progression | Logical Focus | Recommended Use Case |
 | :--- | :---: | :---: | :--- | :--- | :--- |
 | **`M1`** | **HERA Core** | 1 | Stage 1 only | **Single-Metric** | Evaluating a single primary performance metric (also the target for `HERA.prepare_data`). |
