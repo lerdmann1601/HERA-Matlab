@@ -45,16 +45,21 @@ _DIARY_GLOB_PATTERNS: Tuple[str, ...] = (
 
 class _TeeStringIO(io.StringIO):
     """
-    ``io.StringIO`` subclass accepted by MATLAB Compiler SDK's ``stdout`` kwarg.
+    ``io.StringIO`` subclass accepted by MATLAB Compiler SDK's ``stdout``/``stderr`` kwargs.
 
-    Mirrors MATLAB console output to Python's active ``sys.stdout`` while keeping
-    an in-memory buffer so empty MATLAB ``diary`` files created under ``matlab_pysdk``
-    can be backfilled on disk once the call finishes.
+    Mirrors MATLAB console output/warnings to Python's active ``sys.stdout`` or
+    ``sys.stderr`` (including Jupyter notebook cells) while keeping an in-memory buffer
+    so empty MATLAB ``diary`` files created under ``matlab_pysdk`` can be backfilled
+    on disk once the call finishes.
     """
+
+    def __init__(self, target_stream_name: str = "stdout") -> None:
+        super().__init__()
+        self._target_stream_name = target_stream_name
 
     def write(self, s: str) -> int:
         written = super().write(s)
-        target = sys.stdout
+        target = getattr(sys, self._target_stream_name, None)
         if target is not None and target is not self:
             try:
                 target.write(s)
@@ -298,7 +303,7 @@ class HeraSmartWrapper:
         converted_args: List[Any] = []
         for arg in args:
             if isinstance(arg, Path):
-                converted_args.append(str(arg))
+                converted_args.append(str(arg.expanduser()))
             elif isinstance(arg, dict):
                 converted_args.append(self._convert_numpy_to_matlab(arg))
             elif HAS_NUMPY and isinstance(arg, np.generic):
@@ -313,9 +318,11 @@ class HeraSmartWrapper:
         base_dirs: List[Path] = []
 
         if "stdout" not in call_kwargs and not is_async:
-            tee = _TeeStringIO()
+            tee = _TeeStringIO("stdout")
             call_kwargs["stdout"] = tee
             base_dirs = _collect_base_dirs_from_start_args(args)
+        if "stderr" not in call_kwargs and not is_async:
+            call_kwargs["stderr"] = _TeeStringIO("stderr")
 
         try:
             return self._hera.start_ranking(*converted_args, **call_kwargs)
@@ -356,18 +363,20 @@ class HeraSmartWrapper:
         base_dirs: List[Path] = []
 
         if "stdout" not in call_kwargs and not is_async:
-            tee = _TeeStringIO()
+            tee = _TeeStringIO("stdout")
             call_kwargs["stdout"] = tee
             raw_out = userInput.get("output_dir") if isinstance(userInput, dict) else None
             if isinstance(raw_out, (str, Path)) and str(raw_out).strip():
                 base_dirs.append(Path(raw_out).expanduser())
             base_dirs.append(Path.cwd())
+        if "stderr" not in call_kwargs and not is_async:
+            call_kwargs["stderr"] = _TeeStringIO("stderr")
 
         result: Any = None
         try:
             result = self._hera.run_ranking(converted_input, **call_kwargs)
             # Convert MATLAB arrays back to NumPy (only when both libraries are available)
-            if HAS_NUMPY and HAS_MATLAB:
+            if result is not None and HAS_NUMPY and HAS_MATLAB:
                 result = self._convert_matlab_to_python(result)
             return result
         finally:
@@ -386,7 +395,9 @@ class HeraSmartWrapper:
 
         Accepts either a configuration dictionary (File Mode with ``folderPath``/``metric_names``
         or In-Memory Mode with ``custom_data`` containing NumPy/Pandas/numeric arrays) or a path
-        to a preparation JSON config file. Converts MATLAB outputs back to NumPy arrays.
+        to a preparation JSON config file. Tees MATLAB console output and warnings to
+        ``sys.stdout``/``sys.stderr`` so diagnostics appear inline in Jupyter notebooks, and
+        converts MATLAB outputs back to NumPy arrays.
 
         Args:
             inputConfig: Preparation configuration dictionary or path to a JSON config file.
@@ -395,17 +406,25 @@ class HeraSmartWrapper:
         Returns:
             Dictionary with keys ``composite_matrix`` (NumPy 2D float64 array),
             ``diagnostics`` (dict with Spearman matrix, flags, thresholds), and
-            ``output_files`` (dict of exported CSV/XLSX and report paths).
+            ``output_files`` (dict of exported CSV/XLSX and report paths), or ``None``
+            when invoked with ``nargout=0``.
         """
         if isinstance(inputConfig, Path):
-            converted_input: Any = str(inputConfig)
+            converted_input: Any = str(inputConfig.expanduser())
         elif isinstance(inputConfig, dict):
             converted_input = self._convert_numpy_to_matlab(inputConfig)
         else:
             converted_input = inputConfig
 
-        result = self._hera.prepare_data(converted_input, **kwargs)
-        if HAS_NUMPY and HAS_MATLAB:
+        call_kwargs = dict(kwargs)
+        is_async = bool(call_kwargs.get("background") or call_kwargs.get("async"))
+        if "stdout" not in call_kwargs and not is_async:
+            call_kwargs["stdout"] = _TeeStringIO("stdout")
+        if "stderr" not in call_kwargs and not is_async:
+            call_kwargs["stderr"] = _TeeStringIO("stderr")
+
+        result = self._hera.prepare_data(converted_input, **call_kwargs)
+        if result is not None and HAS_NUMPY and HAS_MATLAB:
             result = self._convert_matlab_to_python(result)
         return result
 
@@ -439,7 +458,7 @@ class HeraSmartWrapper:
             return matlab.double([]) if HAS_MATLAB else []
 
         if isinstance(data, Path):
-            return str(data)
+            return str(data.expanduser())
 
         if isinstance(data, dict):
             return {k: self._convert_numpy_to_matlab(v, key=k) for k, v in data.items()}
@@ -463,9 +482,18 @@ class HeraSmartWrapper:
                     pass
             return [self._convert_numpy_to_matlab(v) for v in data]
 
-        # Handle Pandas Types (including nullable Int64/Float64 with pd.NA)
-        if HAS_PANDAS and isinstance(data, (pd.DataFrame, pd.Series)):
+        # Handle Pandas Types (DataFrame, Series, Index — numeric and string labels)
+        if HAS_PANDAS and isinstance(data, (pd.DataFrame, pd.Series, pd.Index)):
+            if isinstance(data, pd.Index):
+                if pd.api.types.is_numeric_dtype(data.dtype) and not pd.api.types.is_bool_dtype(data.dtype):
+                    arr_idx = data.to_numpy(dtype=np.float64, na_value=np.nan)
+                    return self._convert_numpy_to_matlab(arr_idx, key=key)
+                return [self._convert_numpy_to_matlab(v) for v in data.tolist()]
             try:
+                if isinstance(data, pd.Series) and not (
+                    pd.api.types.is_numeric_dtype(data.dtype) or pd.api.types.is_bool_dtype(data.dtype)
+                ):
+                    return [("" if pd.isna(v) else self._convert_numpy_to_matlab(v)) for v in data.tolist()]
                 arr = data.to_numpy(dtype=np.float64, na_value=np.nan)
             except (TypeError, ValueError):
                 arr = data.to_numpy()
@@ -493,6 +521,12 @@ class HeraSmartWrapper:
                     except Exception:
                         # Fallback or pass through if conversion fails
                         return data
+            # Non-numeric NumPy arrays (e.g., string labels, object arrays, booleans) must be
+            # converted to plain Python lists so matlab_pysdk does not reject raw ndarray objects.
+            if data.dtype.kind in ("U", "S", "O"):
+                return [self._convert_numpy_to_matlab(v) for v in data.tolist()]
+            if np.issubdtype(data.dtype, np.bool_):
+                return data.tolist()
             return data
 
         return data

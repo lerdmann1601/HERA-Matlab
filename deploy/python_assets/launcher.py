@@ -292,6 +292,29 @@ def _parse_python_target(py_args: Sequence[str]) -> Tuple[Dict[str, Any], Dict[s
             val = tok[2:]
             extra_env["PYTHONWARNINGS"] = f"{prev_w},{val}" if prev_w else val
             idx += 1
+        elif tok == "-X" or (tok.startswith("-X") and len(tok) > 2):
+            if tok == "-X":
+                if idx + 1 >= n:
+                    raise ValueError("Argument expected for the -X option.")
+                x_opt = py_args[idx + 1]
+                idx += 2
+            else:
+                x_opt = tok[2:]
+                idx += 1
+            x_key, _, x_val = x_opt.partition("=")
+            if x_key == "utf8":
+                extra_env["PYTHONUTF8"] = x_val if x_val in ("0", "1") else "1"
+            elif x_key == "dev":
+                extra_env["PYTHONDEVMODE"] = "1"
+            elif x_key == "faulthandler":
+                extra_env["PYTHONFAULTHANDLER"] = "1"
+            elif x_key == "warn_default_encoding":
+                extra_env["PYTHONWARNDEFAULTENCODING"] = "1"
+            elif x_key == "frozen_modules":
+                # Benign debugger flag (e.g., debugpy/VS Code) — safe to ignore under mwpython
+                pass
+            else:
+                raise ValueError(f"Unsupported -X option '{x_opt}' under macOS mwpython.")
         elif tok == "-c":
             if idx + 1 >= n:
                 raise ValueError("Argument expected for the -c option.")
@@ -591,12 +614,17 @@ def install_jupyter_kernel(
     kernel_dir.mkdir(parents=True, exist_ok=True)
     kernel_json_path = kernel_dir / "kernel.json"
 
-    spec = {
+    spec: Dict[str, Any] = {
         "argv": argv,
         "display_name": display_name,
         "language": "python",
         "metadata": {"debugger": True},
     }
+    # Persist HERA_MATLAB_RUNTIME in kernel.json when --runtime is not explicitly pinned so
+    # GUI-launched JupyterLab / VS Code kernels inherit custom runtime installations.
+    env_rt = eff_env.get("HERA_MATLAB_RUNTIME", "").strip()
+    if not runtime_root and env_rt:
+        spec["env"] = {"HERA_MATLAB_RUNTIME": str(Path(env_rt).expanduser())}
     kernel_json_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     return kernel_json_path
 
@@ -639,6 +667,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
+
+        if opts["runtime"]:
+            try:
+                find_runtime_root(system, explicit_root=opts["runtime"], machine=machine)
+            except FileNotFoundError as exc:
+                print(f"Warning: {exc}", file=sys.stderr)
+                print("         The kernel spec was still written; verify the path before launching a notebook.", file=sys.stderr)
 
         print(f"Installed Jupyter kernel '{opts['display_name']}' at:")
         print(f"  {kernel_path}")

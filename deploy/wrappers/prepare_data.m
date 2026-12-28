@@ -24,12 +24,16 @@ function prepared = prepare_data(varargin)
              'or a path to a JSON preparation configuration file.']);
     end
 
-    [composite_matrix, diagnostics, output_files] = HERA.prepare_data(varargin{1});
+    if nargout > 0
+        [composite_matrix, diagnostics, output_files] = HERA.prepare_data(varargin{1});
 
-    prepared = struct();
-    prepared.composite_matrix = composite_matrix;
-    prepared.diagnostics = sanitize_for_python(diagnostics);
-    prepared.output_files = output_files;
+        prepared = struct();
+        prepared.composite_matrix = composite_matrix;
+        prepared.diagnostics = sanitize_for_python(diagnostics);
+        prepared.output_files = output_files;
+    else
+        HERA.prepare_data(varargin{1});
+    end
 end
 
 function val = sanitize_for_python(val)
