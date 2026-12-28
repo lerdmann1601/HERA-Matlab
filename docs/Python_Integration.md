@@ -304,7 +304,7 @@ You can also pass a JSON configuration file directly—either `prepared = hera.p
 
 * **MATLAB** with the **MATLAB Compiler SDK** (which provides `compiler.build.pythonPackage`).
 * **Python 3.9+** with `pip` and the `venv` module installed locally (Python 3.9–3.12 officially supported by MATLAB Runtime; Python 3.13+ emits a compatibility warning).
-* A clean Git working directory with the appropriate release tag checked out (e.g., `v1.5.0`).
+* A clean Git working directory with the appropriate release tag checked out (e.g., `v1.6.0`).
 
 ### Step 1: Build Distribution Artifacts
 
@@ -326,7 +326,7 @@ The repository includes an automated build helper script that compiles the MATLA
 ### Step 2: Upload to GitHub Release
 
 1. On GitHub, navigate to **Releases** -> **Draft a new release**.
-2. Select or create the release tag corresponding to your build (e.g., `v1.5.0`).
+2. Select or create the release tag corresponding to your build (e.g., `v1.6.0`).
 3. Upload the `.whl` and `.tar.gz` files from `deploy/dist/` as release assets.
 4. Publish the release.
 
@@ -337,7 +337,7 @@ Since GitHub Actions runners cannot build MATLAB packages without a cloud compil
 1. Publishing a full (non-prerelease) GitHub Release automatically triggers **Release Verification & Publish to PyPI** (`publish_pypi.yml`).
 2. The pipeline runs the MATLAB validation suite (with native Code Coverage & `codeIssues` gate), the Python unit tests (`mypy` + `unittest`), and the Java-free macOS Apple Silicon verification in parallel.
 3. Only if all three suites pass does `publish-to-pypi` download the pre-built `.whl` and `.tar.gz` assets from the GitHub Release and upload them securely to PyPI.
-4. *(Manual retry fallback)*: You can also trigger the workflow manually under **Actions → Release Verification & Publish to PyPI → Run workflow**, enter your **Release Tag** (e.g., `v1.5.0`), and choose whether to re-run the test suites (`run_tests`).
+4. *(Manual retry fallback)*: You can also trigger the workflow manually under **Actions → Release Verification & Publish to PyPI → Run workflow**, enter your **Release Tag** (e.g., `v1.6.0`), and choose whether to re-run the test suites (`run_tests`).
 
 For further details on CI/CD architecture, see [Automated Build (GitHub Actions)](Automated_Build.md#publishing-to-pypi).
 

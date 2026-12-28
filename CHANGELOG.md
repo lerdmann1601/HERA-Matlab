@@ -4,12 +4,12 @@ All notable changes to this project will be documented in this file.
 
 > [!WARNING]
 > For the time being, only the latest version is actively supported.
-> Previous versions (including all versions prior to 1.5.0) are considered legacy.
+> Previous versions (including all versions prior to 1.6.0) are considered legacy.
 > Corresponding GitHub releases may have been removed, but the code remains accessible via Git tags for reproducibility.
 
 ---
 
-## [Unreleased]
+## [1.6.0] - 2026-12-28
 
 ### Added
 
@@ -22,12 +22,12 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 * **Faster Multi-Core Execution & MATLAB R2022a+ Baseline:** Improved parallel bootstrap workload distribution and streamlined ranking and power calculations for noticeably faster runs while preserving identical numerical results; updated the minimum required MATLAB version to **R2022a** (R2025b recommended).
-* **Refined Visualizations & Documentation:** Improved histogram binning for effect sizes and thresholds, updated final summary bubble scaling, rank-ordered win-loss matrices, effect-size-sorted detail comparisons, refreshed dark-mode example figures, redesigned workflow diagrams, and expanded methodological guidelines.
+* **Refined Visualizations & Documentation:** Improved histogram binning for effect sizes and thresholds, updated final summary bubble scaling, rank-ordered win-loss matrices, effect-size-sorted detail comparisons, refreshed dark-mode example figures, redesigned workflow diagrams, expanded methodological guidelines, and modernized the documentation website with quick-start cards, Python/JSON workflow guides, and a clear report/output overview.
 * **Expanded Modular Validation Suite:** Reorganized and expanded automated testing to **109 MATLAB tests** and **50 Python tests** covering mathematical invariants, edge cases, and complete end-to-end analysis pipelines.
 
 ### Fixed
 
-* **Interactive Setup, Input Safety & Error Clarity:** Clarified fixed-threshold and data-preparation prompts and units, prevented interactive-only calls from hanging in non-interactive Python environments, standardized localized warnings and error messages, and corrected small-cohort validation order in convergence analysis.
+* **Interactive Setup, Input Safety & Python/Jupyter Reliability:** Clarified interactive prompts and units for fixed thresholds and data preparation, improved CSV/Excel input validation (catching non-numeric text entries and preserving leading-zero subject IDs), prevented interactive-only calls from hanging in non-interactive Python environments, improved live console and warning output in Jupyter notebooks alongside custom runtime and debugger compatibility, standardized localized warnings and error messages, and corrected small-cohort validation order in convergence analysis.
 * **Release Packaging & Reliability:** Improved automated release validation, fail-fast CI licensing checks, and cross-platform packaging documentation (including macOS 14 Sonoma+ runtime requirements).
 
 ---
@@ -305,7 +305,7 @@ All notable changes to this project will be documented in this file.
 
 * **Initial Release of the HERA MATLAB Runtime for MacOS.**
 
-[Unreleased]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.5.0...HEAD
+[1.6.0]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.11...v1.5.0
 [1.4.11]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.10...v1.4.11
 [1.4.10]: https://github.com/lerdmann1601/HERA-Matlab/compare/v1.4.9...v1.4.10

@@ -35,15 +35,15 @@ on:
   workflow_call:
     inputs:
       release_tag:
-        description: 'Published GitHub release tag to verify (e.g., v1.5.0)'
+        description: 'Published GitHub release tag to verify (e.g., v1.6.0)'
         required: true
         type: string
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Published GitHub release tag to verify (e.g., v1.5.0)'
+        description: 'Published GitHub release tag to verify (e.g., v1.6.0)'
         required: false
-        default: 'v1.5.0'
+        default: 'v1.6.0'
         type: string
 
 # Least-privilege permissions (read-only repository access)
@@ -72,7 +72,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 55
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || 'v1.5.0' }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || 'v1.6.0' }}
 
     steps:
       - name: Checkout repository (Example_1 data & helper scripts)
@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid release_tag format: '${RELEASE_TAG}' (expected semver tag like v1.5.0)."
+            echo "::error::Invalid release_tag format: '${RELEASE_TAG}' (expected semver tag like v1.6.0)."
             exit 1
           fi
           echo "Verified release_tag: ${RELEASE_TAG}"
@@ -360,7 +360,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 55
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || 'v1.5.0' }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || 'v1.6.0' }}
 
     steps:
       - name: Checkout repository (Example_1 data & helper scripts)
@@ -370,7 +370,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid release_tag format: '${RELEASE_TAG}' (expected semver tag like v1.5.0)."
+            echo "::error::Invalid release_tag format: '${RELEASE_TAG}' (expected semver tag like v1.6.0)."
             exit 1
           fi
           echo "Verified release_tag: ${RELEASE_TAG}"
@@ -578,7 +578,7 @@ jobs:
               comp = np.asarray(prep["composite_matrix"], dtype=float)
               assert comp.shape == (12, 3), f"Unexpected composite_matrix shape: {comp.shape}"
               assert np.all(np.isfinite(comp)), "composite_matrix contains non-finite values"
-              assert "spearman_matrix" in prep["diagnostics"], "Missing diagnostics['spearman_matrix']"
+              assert "spearman_corr" in prep["diagnostics"], "Missing diagnostics['spearman_corr']"
               assert "output_files" in prep, "Missing output_files"
 
               # 2. prepare_data with nargout=0 must return None cleanly

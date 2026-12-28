@@ -97,7 +97,7 @@ PyPI publication is automated via a gated release workflow (`publish_pypi.yml`) 
 
 2. **Create GitHub Release & Upload Artifacts**:
    - Go to GitHub -> Releases -> *Draft a new release*.
-   - Push your local tag to GitHub and select it as the release tag (e.g., `v1.5.0`).
+   - Push your local tag to GitHub and select it as the release tag (e.g., `v1.6.0`).
    - Upload the artifacts:
      - The MATLAB Toolbox: `deploy/output/toolbox/HERA_*.mltbx`
      - The Standalone App ZIP: `deploy/output/matlab/HERA_Runtime_*.zip`
@@ -107,4 +107,4 @@ PyPI publication is automated via a gated release workflow (`publish_pypi.yml`) 
 3. **Automated Verification & PyPI Publication**:
    - Publishing a full (non-prerelease) GitHub Release automatically triggers **Release Verification & Publish to PyPI** (`publish_pypi.yml`).
    - It runs all three verification suites in parallel (`manual_test.yml`, `python_tests.yml`, and `verify_nojvm_macos.yml`) and automatically downloads and uploads the pre-built `.whl` and `.tar.gz` assets to PyPI **only if all three suites pass**.
-   - *(Manual fallback)*: You can also trigger **Release Verification & Publish to PyPI** manually via *Actions → Run workflow* with a *Release Tag* (e.g., `v1.5.0`) and an optional `run_tests` toggle.
+   - *(Manual fallback)*: You can also trigger **Release Verification & Publish to PyPI** manually via *Actions → Run workflow* with a *Release Tag* (e.g., `v1.6.0`) and an optional `run_tests` toggle.

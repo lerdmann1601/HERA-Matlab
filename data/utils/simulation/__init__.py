@@ -33,7 +33,7 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 
 from .config import (
     DATA_DIR, TEMP_DIR,
