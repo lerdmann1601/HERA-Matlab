@@ -7,7 +7,9 @@
 #      parallel via reusable workflows (`workflow_call`):
 #        - Testing HERA (109 MATLAB tests + Code Coverage + codeIssues gate)
 #        - Python Interface & Simulation Tests (50 Python tests + mypy)
-#        - Verify JVM-Free Runtime (macOS Apple Silicon standalone & wheel)
+#        - Verify JVM-Free Runtime (macOS Apple Silicon standalone installer/CLI/
+#          launcher & Python wheel end-to-end; omits the redundant 109-test
+#          standalone validation rerun via `run_validation_suite: false`)
 #   2. Automatically publishes pre-built `.whl` and `.tar.gz` release assets
 #      to PyPI ONLY if all three verification suites pass AND the release is
 #      not marked as a pre-release.
@@ -62,6 +64,7 @@ jobs:
     uses: ./.github/workflows/verify_nojvm_macos.yml
     with:
       release_tag: ${{ github.event.release.tag_name || inputs.release_tag }}
+      run_validation_suite: false
 
   publish-to-pypi:
     name: Publish to PyPI

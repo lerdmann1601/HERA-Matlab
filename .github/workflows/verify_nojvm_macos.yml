@@ -13,7 +13,12 @@
 #      - Re-verifies zero Java after runtime installation.
 #      - Runs the documented CLI command (`run_HERA_Runtime.sh ... configFile ...`)
 #        on Example_1 and verifies PDF, PNG, CSV, JSON, and log outputs.
-#      - Runs the full validation suite via `HERA_Launcher.command runtest true`.
+#      - Verifies `HERA_Launcher.command` runtime auto-discovery and standalone
+#        `prepare` JSON batch mode on Example_1 metrics (composite CSV + JSON/TXT).
+#      - Optionally runs the full 109-test validation suite via
+#        `HERA_Launcher.command runtest true` when `run_validation_suite` is true
+#        (default: false in `publish_pypi.yml` release gate since `manual_test.yml`
+#        already runs all 109 MATLAB tests on Linux; default: true on manual dispatch).
 #
 #   2. verify-python-nojvm:
 #      - Purges all preinstalled JDKs/JREs via .github/scripts/purge_java_macos.sh.
@@ -38,6 +43,11 @@ on:
         description: 'Published GitHub release tag to verify (e.g., v1.6.0)'
         required: true
         type: string
+      run_validation_suite:
+        description: 'Run full standalone MATLAB validation suite (slow; already covered on Linux in manual_test.yml)'
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       release_tag:
@@ -45,6 +55,11 @@ on:
         required: false
         default: 'v1.6.0'
         type: string
+      run_validation_suite:
+        description: 'Run full standalone MATLAB validation suite via HERA_Launcher.command (~50 min extra on macOS)'
+        required: false
+        default: true
+        type: boolean
 
 # Least-privilege permissions (read-only repository access)
 permissions:
@@ -316,7 +331,108 @@ jobs:
             echo "| Example_1 CLI (\`run_HERA_Runtime.sh\`) | Pass (${PDF_COUNT} PDF, ${PNG_COUNT} PNG, ${CSV_COUNT} CSV) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify HERA_Launcher.command & standalone prepare CLI (Zero Java)
+        run: |
+          set -euo pipefail
+          unset JAVA_HOME MATLAB_JAVA
+
+          rm -rf /tmp/hera_ci_prepare_out
+          mkdir -p /tmp/hera_ci_prepare_out
+          python3 - << 'PYEOF'
+          import json, os
+
+          ws = os.environ["GITHUB_WORKSPACE"]
+          prep_cfg = {
+              "prepareConfig": {
+                  "folderPath": os.path.join(ws, "data/examples/Example_1"),
+                  "fileType": ".csv",
+                  "metric_names": ["OC", "CNR", "SNR"],
+                  "directions": [1, 1, 1],
+                  "composite_name": "Example1_Composite",
+                  "output_dir": "/tmp/hera_ci_prepare_out",
+                  "save_reports": True,
+                  "quiet": False,
+              }
+          }
+          with open("/tmp/hera_ci_prepare_config.json", "w", encoding="utf-8") as f:
+              json.dump(prep_cfg, f, indent=2)
+          PYEOF
+
+          echo "=== Executing HERA_Launcher.command prepare (Zero Java) ==="
+          python3 - << 'PYEOF'
+          import csv, json, math, os, signal, subprocess, sys
+
+          cmd = [
+              "/tmp/hera_release/HERA_Launcher.command",
+              "prepare",
+              "/tmp/hera_ci_prepare_config.json",
+          ]
+          log_path = "/tmp/hera_ci_prepare_stdout.log"
+          with open(log_path, "w", encoding="utf-8") as logf:
+              proc = subprocess.Popen(
+                  cmd,
+                  stdin=subprocess.DEVNULL,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.STDOUT,
+                  text=True,
+                  start_new_session=True,
+              )
+              try:
+                  out, _ = proc.communicate(timeout=300)
+                  logf.write(out or "")
+                  print(out or "", flush=True)
+                  rc = proc.returncode
+              except subprocess.TimeoutExpired:
+                  os.killpg(proc.pid, signal.SIGKILL)
+                  out, _ = proc.communicate()
+                  logf.write(out or "")
+                  print(out or "", flush=True)
+                  print("::error::HERA_Launcher.command prepare timed out after 300s.", flush=True)
+                  sys.exit(124)
+
+          if rc != 0:
+              tail = (out or "").strip().splitlines()[-15:]
+              print(f"::error::HERA_Launcher.command prepare exited with code {rc}. Tail: {' || '.join(tail)}", flush=True)
+              sys.exit(rc)
+
+          out_dir = "/tmp/hera_ci_prepare_out"
+          csv_path = os.path.join(out_dir, "Example1_Composite.csv")
+          json_path = os.path.join(out_dir, "Example1_Composite_preparation_report.json")
+          txt_path = os.path.join(out_dir, "Example1_Composite_preparation_report.txt")
+
+          for p in (csv_path, json_path, txt_path):
+              if not os.path.isfile(p) or os.path.getsize(p) == 0:
+                  print(f"::error::Expected standalone prepare output missing or empty: {p}", flush=True)
+                  sys.exit(1)
+
+          with open(json_path, "r", encoding="utf-8") as f:
+              report = json.load(f)
+          diag = report.get("diagnostics", {})
+          assert diag.get("num_subjects") == 30, f"Unexpected num_subjects: {diag.get('num_subjects')}"
+          assert diag.get("num_datasets") == 6, f"Unexpected num_datasets: {diag.get('num_datasets')}"
+          assert diag.get("num_metrics") == 3, f"Unexpected num_metrics: {diag.get('num_metrics')}"
+          assert len(diag.get("spearman_corr", [])) == 3, "Missing 3x3 spearman_corr matrix in report JSON"
+
+          lo, hi = math.exp(-0.5), math.exp(0.5)
+          with open(csv_path, "r", encoding="utf-8", newline="") as f:
+              rows = list(csv.reader(f))
+          assert len(rows) == 31, f"Expected 1 header + 30 subject rows, got {len(rows)}"
+          assert rows[0][0] == "Proband" and len(rows[0]) == 7, f"Unexpected composite header: {rows[0]}"
+          for r_idx, row in enumerate(rows[1:], start=1):
+              assert len(row) == 7, f"Row {r_idx} column mismatch: {row}"
+              for val_str in row[1:]:
+                  val = float(val_str)
+                  assert math.isfinite(val) and lo < val < hi, (
+                      f"Composite value {val} out of open (exp(-0.5), exp(0.5)) bounds at row {r_idx}"
+                  )
+
+          print("::notice::HERA_Launcher.command prepare Zero-Java verification passed (30x6 composite CSV + JSON/TXT reports).")
+          PYEOF
+
+          echo "| Launcher & \`prepare\` CLI (\`HERA_Launcher.command\`) | Pass (30×6 composite CSV, JSON & TXT) |" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run Validation Suite via HERA_Launcher.command (Zero Java)
+        if: ${{ inputs.run_validation_suite == true }}
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
@@ -334,7 +450,12 @@ jobs:
             tail -n 60 "$f"
           done
           echo "::notice::Standalone Validation Suite via HERA_Launcher.command passed with ZERO Java."
-          echo "| Validation suite (\`HERA_Launcher.command\`) | Pass (exit code 0) |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Validation suite (\`HERA_Launcher.command runtest\`) | Pass (exit code 0) |" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Note skipped standalone validation suite in summary
+        if: ${{ inputs.run_validation_suite != true }}
+        run: |
+          echo "| Validation suite (\`HERA_Launcher.command runtest\`) | Skipped in release gate (covered by Testing HERA on Linux) |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Standalone Verification Artifacts
         if: always()
@@ -350,6 +471,9 @@ jobs:
             /tmp/hera_cli_stdout.log
             /tmp/hera_ci_config.json
             /tmp/hera_ci_results/
+            /tmp/hera_ci_prepare_config.json
+            /tmp/hera_ci_prepare_stdout.log
+            /tmp/hera_ci_prepare_out/
             /tmp/hera_ci_test_logs/
 
   # ----------------------------------------------------------------------------
