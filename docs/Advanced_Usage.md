@@ -66,7 +66,7 @@ For parameter specifications and templates, see [Configuration & Parameters](Con
 
 ### 3. Verification & Unit Testing
 
-Execute the built-in 109-test validation suite to verify algorithmic integrity:
+Execute the built-in 96-test validation suite to verify algorithmic integrity:
 
 ```matlab
 HERA.start_ranking('runtest', 'true')

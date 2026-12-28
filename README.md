@@ -308,9 +308,9 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
-comprising **109 test cases** organized into four suites:
+comprising **96 test cases** organized into four suites:
 
-1. **Unit Tests** (56 cases across 14 modules in `+HERA/+test/+unit/`): Checks
+1. **Unit Tests** (42 cases across 14 modules in `+HERA/+test/+unit/`): Checks
     individual components, helper functions, execution logic (Run/Start packages),
     RAM-aware batch sizing, fixed/mixed threshold resolution, configuration
     validation/defaults (including fail-fast `ranking_mode`, convergence, and
@@ -321,7 +321,7 @@ comprising **109 test cases** organized into four suites:
     palettes, visual plot invariants (including pooled barplot, Sankey
     single-stage guard, BCa, and rank convergence plots), and Borda edge cases
     to ensure specific parts of the code work correctly.
-2. **Statistical Tests** (16 cases across 4 modules in `+HERA/+test/+stats/`):
+2. **Statistical Tests** (17 cases across 4 modules in `+HERA/+test/+stats/`):
     Verifies the core mathematical functions (e.g., Jackknife, Cliff's Delta,
     Relative Difference, BCa intervals, elbow detection, convergence checks),
     chunked RNG hardware-invariance, column-order invariance, and ensures
@@ -391,7 +391,7 @@ python3 -m unittest discover -s tests/python -v
 
 Whenever a new GitHub Release is published (`release: [published]`), the unified
 **Release Verification & Publish to PyPI** pipeline (`publish_pypi.yml`) runs
-all three verification suites in parallel—**Testing HERA** (109 MATLAB tests +
+all three verification suites in parallel—**Testing HERA** (96 MATLAB tests +
 native Code Coverage + `codeIssues` static analysis gate), **Python Interface &
 Simulation Tests** (50 Python tests + `mypy`), and **Verify JVM-Free Runtime
 (macOS Apple Silicon)**—and automatically publishes the pre-built release wheels
