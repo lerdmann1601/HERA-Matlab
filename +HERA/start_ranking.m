@@ -220,10 +220,7 @@ else
                         error('HERA:StartRanking:IncompleteConfig', '%s', lang.errors.batch_config_incomplete);
                     end
                     try
-                        files_check = dir(fullfile(userInput.folderPath, ['*', char(userInput.fileType)]));
-                        ext_pattern = [regexptranslate('escape', char(userInput.fileType)) '$'];
-                        available_metrics_check = cellfun(@(c) regexprep(c, ext_pattern, '', 'ignorecase'), {files_check.name}, 'UniformOutput', false);
-                        userInput.available_metrics = available_metrics_check;
+                        userInput.available_metrics = Utils.list_metric_files(userInput.folderPath, userInput.fileType);
                     catch ME_term
                         fprintf([lang.errors.metrics_read_error '\n'], userInput.folderPath, ME_term.message);
                         userInput.available_metrics = {}; 
@@ -282,28 +279,15 @@ else
             end
             
             fprintf(['\n' lang.start_ranking.unit_test_complete '\n']);
-            exit_code = 0; % Success
         catch ME
-            % Handle and report any errors during testing
             fprintf(['\n' lang.start_ranking.unit_test_error '\n'], ME.message);
             if ~isempty(ME.stack)
                 fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
             end
             last_error = ME;
-            exit_code = 1; % Error
         end
-        
-        % Determine environment and exit accordingly (never call quit() when hosted by Python)
-        if args.exitOnComplete
-            % In compiled standalone runtime: Quit application with status code
-            quit(exit_code);
-        elseif ~isempty(last_error)
-            % In MATLAB Editor or Python host: Propagate error to caller
-            rethrow(last_error);
-        else
-            % In MATLAB Editor: Just return to prevent running the main app
-            return;
-        end
+        finalize_batch_mode(args, last_error);
+        return;
     end
     
     %% Convergence Analysis Mode
@@ -315,39 +299,28 @@ else
         
         last_error = [];
         try
-            % Call the analysis function.
             % convergence argument can be "true" (default path), "true" + logPath, OR a path to a .json file.
             if endsWith(args.convergence, ".json", "IgnoreCase", true)
-                fprintf('Using JSON configuration from %s\n', args.convergence);
+                conv_msg = 'Using JSON configuration from %s';
+                if isfield(lang.start_ranking, 'convergence_using_json')
+                    conv_msg = lang.start_ranking.convergence_using_json;
+                end
+                fprintf([conv_msg '\n'], args.convergence);
                 HERA.analysis.convergence_analysis(args.convergence);
             else
-                % Original behavior
                 HERA.analysis.convergence_analysis(args.sims, args.logPath);
             end
             
             fprintf(['\n' lang.start_ranking.convergence_complete '\n']);
-            exit_code = 0; % Success
         catch ME
-            % Handle and report any errors during analysis
             fprintf(['\n' lang.start_ranking.convergence_error '\n'], ME.message);
             if ~isempty(ME.stack)
                 fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
             end
             last_error = ME;
-            exit_code = 1; % Error
         end
-        
-        % Determine environment and exit accordingly (never call quit() when hosted by Python)
-        if args.exitOnComplete
-            % In compiled standalone runtime: Quit application with status code
-            quit(exit_code);
-        elseif ~isempty(last_error)
-            % In MATLAB Editor or Python host: Propagate error to caller
-            rethrow(last_error);
-        else
-            % In MATLAB Editor: Just return to prevent running the main app
-            return;
-        end
+        finalize_batch_mode(args, last_error);
+        return;
     end
 
     %% Multi-Metric Data Preparation Mode
@@ -371,23 +344,15 @@ else
                 error('HERA:StartRanking:InvalidPrepareArg', lang.prepare_data.err_invalid_prepare_arg, prep_arg);
             end
             fprintf(['\n' lang.prepare_data.prepare_complete '\n']);
-            exit_code = 0;
         catch ME
             fprintf(['\n' lang.prepare_data.prepare_error '\n'], ME.message);
             if ~isempty(ME.stack)
                 fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
             end
             last_error = ME;
-            exit_code = 1;
         end
-
-        if args.exitOnComplete
-            quit(exit_code);
-        elseif ~isempty(last_error)
-            rethrow(last_error);
-        else
-            return;
-        end
+        finalize_batch_mode(args, last_error);
+        return;
     end
      % Safety catch: If we are here, neither struct, configFile, runtest, convergence, nor prepare was valid.
     if nargin > 0
@@ -467,15 +432,8 @@ while true
                         % Remove internal system heuristics and redundant config struct before saving
                         userInputToSave = userInput;
                         % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
-                        heuristic_fields = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
-                                            'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
-                                            'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
                         if isfield(userInputToSave, 'system')
-                            for hf = heuristic_fields
-                                if isfield(userInputToSave.system, hf{1})
-                                    userInputToSave.system = rmfield(userInputToSave.system, hf{1});
-                                end
-                            end
+                            userInputToSave.system = Utils.strip_system_heuristics(userInputToSave.system);
                         end
                         if isfield(userInputToSave, 'config')
                              userInputToSave = rmfield(userInputToSave, 'config');
@@ -504,26 +462,7 @@ while true
         Summary(userInput, configLoadedFromFile, lang);
     
         %% Final Action
-        % Format the final action prompt strings.
-        start_text = sprintf('[%s]%s', lang.general.start_char, lang.prompts.action_start(2:end));
-        new_text = sprintf('[%s]%s', lang.general.new_char, lang.prompts.action_new(2:end));
-        abort_text = sprintf('[%s]%s', lang.general.abort_char, lang.prompts.action_abort(2:end));
-        % Prompt the user to start, restart, or abort.
-        while true
-            final_prompt = sprintf('\n%s: %s, %s, %s [%s]: ', ...
-                lang.prompts.final_action, start_text, new_text, abort_text, lang.general.start_char);
-            user_input = input(final_prompt, 's');
-            HERA.start.UserInterface.check_exit_command(user_input, lang);
-            
-            [isValid, error_msg, val] = ConfigValidator.validate_final_action(user_input, lang);
-            
-            if isValid
-                final_choice = val;
-                break;
-            else
-                fprintf('%s\n', error_msg);
-            end
-        end
+        final_choice = HERA.start.UserInterface.prompt_final_action(lang);
         
         switch lower(final_choice)
             case lang.general.start_char
@@ -590,6 +529,16 @@ function args = parse_args(lang, options)
         options.sims = double(options.sims);
     end
     args = options;
+end
+
+function finalize_batch_mode(args, last_error)
+% FINALIZE_BATCH_MODE - Exits standalone runtimes or propagates errors to MATLAB/Python callers.
+    exit_code = double(~isempty(last_error));
+    if args.exitOnComplete
+        quit(exit_code);
+    elseif ~isempty(last_error)
+        rethrow(last_error);
+    end
 end
 
 

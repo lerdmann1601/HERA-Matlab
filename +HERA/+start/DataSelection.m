@@ -54,7 +54,7 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
                 return; % clean exit
             end
             
-            [isValid, error_msg, files] = ConfigValidator.validate_folder_content(folderPath, userInput.fileType, lang);
+            [isValid, error_msg, ~] = ConfigValidator.validate_folder_content(folderPath, userInput.fileType, lang);
             
             if isValid
                 userInput.folderPath = folderPath; % Store the valid path.
@@ -63,9 +63,8 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
                 fprintf('%s\n', error_msg);
             end
         end
-        % Extract metric names from the filenames using exact escaped suffix matching.
-        ext_pattern = [regexptranslate('escape', char(userInput.fileType)) '$'];
-        available_metrics = cellfun(@(c) regexprep(c, ext_pattern, '', 'ignorecase'), {files.name}, 'UniformOutput', false);
+        % Extract metric names using centralized temp/hidden-file filter and suffix stripping.
+        available_metrics = HERA.start.Utils.list_metric_files(folderPath, userInput.fileType);
         userInput.available_metrics = available_metrics;
         fprintf('\n%s\n', lang.prompts.found_metrics);
         % Display the available metrics to the user.
@@ -185,15 +184,12 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
         end
         
         if userInput.run_sensitivity_analysis % This is only true if num_metrics > 1
-            % In standard mode, automatically include all possible permutations with primary hierarchy in row 1.
-            if strcmpi(main_choice, lang.general.standard_char) 
-                all_perms = flipud(perms(order_choice));
-                all_perms(ismember(all_perms, order_choice, 'rows'), :) = [];
+            % Build alternative permutations once with primary hierarchy excluded from alternatives.
+            all_perms = flipud(perms(order_choice));
+            all_perms(ismember(all_perms, order_choice, 'rows'), :) = [];
+            if strcmpi(main_choice, lang.general.standard_char)
                 userInput.selected_permutations = [order_choice; all_perms];
             else % In manual mode, let the user select which permutations to test.
-                all_perms = flipud(perms(order_choice));
-                % Exclude the primary hierarchy from the list of alternatives.
-                all_perms(ismember(all_perms, order_choice, 'rows'), :) = [];
                 fprintf('%s\n', lang.prompts.select_permutations);
                 % Display the alternative permutations.
                 for p_idx = 1:size(all_perms, 1)

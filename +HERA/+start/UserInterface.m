@@ -350,5 +350,61 @@ classdef UserInterface
             end
         end
 
+        function output_dir = select_writable_output_folder(lang)
+            % select_writable_output_folder - Prompts for an output folder and verifies write access.
+            %
+            % Syntax:
+            %   output_dir = HERA.start.UserInterface.select_writable_output_folder(lang)
+            %
+            % Returns:
+            %   output_dir - (char) Verified writable folder path, or '' if the user cancelled.
+            output_dir = '';
+            fprintf('%s\n', lang.prompts.select_output_folder);
+            while true
+                candidate = uigetdir(pwd, lang.prompts.output_folder_title);
+                if isequal(candidate, 0)
+                    fprintf('%s\n', lang.errors.selection_cancelled);
+                    return;
+                end
+                test_filename = fullfile(candidate, 'permission_test.tmp');
+                try
+                    fid = fopen(test_filename, 'w');
+                    if fid == -1
+                        error('HERA:Start:NoWritePermission', '%s', lang.errors.no_write_permission);
+                    end
+                    fclose(fid);
+                    delete(test_filename);
+                    fprintf([lang.prompts.output_folder_success '\n'], candidate);
+                    output_dir = candidate;
+                    return;
+                catch
+                    fprintf(['\n' lang.errors.write_permission_denied '\n'], candidate);
+                end
+            end
+        end
+
+        function final_choice = prompt_final_action(lang)
+            % prompt_final_action - Prompts the user to start, restart, or abort configuration.
+            %
+            % Syntax:
+            %   final_choice = HERA.start.UserInterface.prompt_final_action(lang)
+            start_text = sprintf('[%s]%s', lang.general.start_char, lang.prompts.action_start(2:end));
+            new_text = sprintf('[%s]%s', lang.general.new_char, lang.prompts.action_new(2:end));
+            abort_text = sprintf('[%s]%s', lang.general.abort_char, lang.prompts.action_abort(2:end));
+            while true
+                final_prompt = sprintf('\n%s: %s, %s, %s [%s]: ', ...
+                    lang.prompts.final_action, start_text, new_text, abort_text, lang.general.start_char);
+                user_input = input(final_prompt, 's');
+                HERA.start.UserInterface.check_exit_command(user_input, lang);
+                [isValid, error_msg, val] = HERA.start.ConfigValidator.validate_final_action(user_input, lang);
+                if isValid
+                    final_choice = val;
+                    return;
+                else
+                    fprintf('%s\n', error_msg);
+                end
+            end
+        end
+
     end
 end

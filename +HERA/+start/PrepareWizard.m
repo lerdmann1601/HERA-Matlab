@@ -161,15 +161,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                             fprintf(['\n' lang.prompts.loading_config '\n'], full_cfg_path);
                             json_text = fileread(full_cfg_path);
                             raw_cfg = jsondecode(json_text);
-                            if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig)
-                                loaded = raw_cfg.prepareConfig;
-                            elseif isfield(raw_cfg, 'prepare') && isstruct(raw_cfg.prepare)
-                                loaded = raw_cfg.prepare;
-                            elseif isfield(raw_cfg, 'userInput') && isstruct(raw_cfg.userInput)
-                                loaded = raw_cfg.userInput;
-                            else
-                                loaded = raw_cfg;
-                            end
+                            loaded = Utils.unwrap_prepare_struct(raw_cfg, lang);
                             candidate_cfg = Utils.fill_defaults(loaded, prep_defaults);
                             candidate_cfg = Utils.clean_struct(candidate_cfg);
 
@@ -180,7 +172,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                                 continue;
                             end
                             % Validate loaded thresholds, formats, boolean flags, and directions fail-fast
-                            [cfg_ok, cfg_err, candidate_cfg] = validate_loaded_prepare_config(candidate_cfg, prep_defaults, lang);
+                            [cfg_ok, cfg_err, candidate_cfg] = ConfigValidator.validate_prepare_config(candidate_cfg, prep_defaults, lang);
                             if ~cfg_ok
                                 fprintf([lang.prepare_data.err_invalid_loaded_config '\n'], cfg_err);
                                 continue;
@@ -220,13 +212,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                     fprintf('%s\n', lang.errors.selection_cancelled);
                     return;
                 end
-                files = dir(fullfile(folderPath, ['*', prepConfig.fileType]));
-                if ~isempty(files)
-                    keep = ~startsWith({files.name}, {'~$', '._'});
-                    files = files(keep);
-                end
-                ext_pat = [regexptranslate('escape', prepConfig.fileType) '$'];
-                available_metrics = cellfun(@(c) regexprep(c, ext_pat, '', 'ignorecase'), {files.name}, 'UniformOutput', false);
+                available_metrics = Utils.list_metric_files(folderPath, prepConfig.fileType);
                 if numel(available_metrics) >= 2
                     prepConfig.folderPath = folderPath;
                     break;
@@ -282,29 +268,12 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                 if ok, prepConfig.composite_name = cname; break; else, fprintf('%s\n', msg); end
             end
 
-            % Output folder with write-permission verification (matching Statistics.m)
-            fprintf('%s\n', lang.prompts.select_output_folder);
-            while true
-                output_dir = uigetdir(pwd, lang.prompts.output_folder_title);
-                if isequal(output_dir, 0)
-                    fprintf('%s\n', lang.errors.selection_cancelled);
-                    return;
-                end
-                test_filename = fullfile(output_dir, 'permission_test.tmp');
-                try
-                    fid = fopen(test_filename, 'w');
-                    if fid == -1
-                        error('HERA:PrepareWizard:NoWritePermission', '%s', lang.errors.no_write_permission);
-                    end
-                    fclose(fid);
-                    delete(test_filename);
-                    fprintf([lang.prompts.output_folder_success '\n'], output_dir);
-                    prepConfig.output_dir = output_dir;
-                    break;
-                catch
-                    fprintf(['\n' lang.errors.write_permission_denied '\n'], output_dir);
-                end
+            % Output folder with write-permission verification (shared UI helper)
+            output_dir = UserInterface.select_writable_output_folder(lang);
+            if isempty(output_dir)
+                return;
             end
+            prepConfig.output_dir = output_dir;
 
             % Optional save preparation config as JSON
             save_cfg = UserInterface.get_yes_no_input(lang.prepare_data.prompt_save_config, false, lang);
@@ -358,17 +327,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
         fprintf([lang.prepare_data.summary_reports '\n'], rep_sum_str);
 
         % Final action: Start / New / Abort
-        start_text = sprintf('[%s]%s', lang.general.start_char, lang.prompts.action_start(2:end));
-        new_text   = sprintf('[%s]%s', lang.general.new_char,   lang.prompts.action_new(2:end));
-        abort_text = sprintf('[%s]%s', lang.general.abort_char, lang.prompts.action_abort(2:end));
-        while true
-            final_prompt = sprintf('\n%s: %s, %s, %s [%s]: ', ...
-                lang.prompts.final_action, start_text, new_text, abort_text, lang.general.start_char);
-            raw_act = input(final_prompt, 's');
-            UserInterface.check_exit_command(raw_act, lang);
-            [ok, msg, act] = ConfigValidator.validate_final_action(raw_act, lang);
-            if ok, break; else, fprintf('%s\n', msg); end
-        end
+        act = UserInterface.prompt_final_action(lang);
 
         switch lower(act)
             case lang.general.start_char
@@ -400,71 +359,6 @@ function val = prompt_min_valid_metrics(max_m, lang)
         end
         fprintf('%s\n', lang.errors.invalid_input);
     end
-end
-
-function [ok, err_msg, cfg] = validate_loaded_prepare_config(cfg, prep_defaults, lang)
-% VALIDATE_LOADED_PREPARE_CONFIG - Validates fields of a loaded JSON preparation configuration.
-    import HERA.start.ConfigValidator
-    import HERA.start.Utils
-    ok = false;
-    err_msg = '';
-
-    ft = char(cfg.fileType);
-    if ~any(strcmpi(ft, {'.csv', '.xlsx'}))
-        err_msg = sprintf(lang.prepare_data.err_invalid_file_type, ft);
-        return;
-    end
-    cfg.fileType = lower(ft);
-
-    [np_ok, np_err, np_val] = ConfigValidator.validate_nan_policy(cfg.nan_policy, prep_defaults.nan_policy, lang);
-    if ~np_ok
-        err_msg = np_err;
-        return;
-    end
-    cfg.nan_policy = np_val;
-
-    if ~isnumeric(cfg.collinearity_threshold) || ~isscalar(cfg.collinearity_threshold) || ...
-            ~isfinite(cfg.collinearity_threshold) || cfg.collinearity_threshold <= 0 || cfg.collinearity_threshold > 1
-        err_msg = sprintf(lang.prepare_data.err_collinearity_range, double(cfg.collinearity_threshold));
-        return;
-    end
-    if ~isnumeric(cfg.min_data_completeness) || ~isscalar(cfg.min_data_completeness) || ...
-            ~isfinite(cfg.min_data_completeness) || cfg.min_data_completeness < 0 || cfg.min_data_completeness > 1
-        err_msg = sprintf(lang.prepare_data.err_completeness_range, double(cfg.min_data_completeness));
-        return;
-    end
-    if ~isnumeric(cfg.min_pairwise_subjects) || ~isscalar(cfg.min_pairwise_subjects) || ...
-            ~isfinite(cfg.min_pairwise_subjects) || cfg.min_pairwise_subjects < 1 || ...
-            cfg.min_pairwise_subjects ~= floor(cfg.min_pairwise_subjects)
-        err_msg = sprintf(lang.prepare_data.err_pairwise_subjects_range, double(cfg.min_pairwise_subjects));
-        return;
-    end
-    if ~isnumeric(cfg.constant_tol) || ~isscalar(cfg.constant_tol) || ...
-            ~isfinite(cfg.constant_tol) || cfg.constant_tol < 0
-        err_msg = sprintf(lang.prepare_data.err_constant_tol_range, double(cfg.constant_tol));
-        return;
-    end
-
-    [cn_ok, cn_err, cn_val] = ConfigValidator.validate_composite_name(cfg.composite_name, prep_defaults.composite_name, lang);
-    if ~cn_ok
-        err_msg = cn_err;
-        return;
-    end
-    cfg.composite_name = cn_val;
-
-    if ~isempty(cfg.directions) && numel(cfg.directions) ~= numel(cfg.metric_names)
-        err_msg = sprintf(lang.prepare_data.err_direction_length, numel(cfg.directions), numel(cfg.metric_names));
-        return;
-    end
-
-    try
-        cfg.save_reports = Utils.parse_logical_flag(cfg.save_reports, 'save_reports', lang);
-    catch ME
-        err_msg = ME.message;
-        return;
-    end
-
-    ok = true;
 end
 
 function labels = format_polarity_list(raw_dirs, lang)

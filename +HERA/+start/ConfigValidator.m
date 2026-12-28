@@ -11,7 +11,7 @@ classdef ConfigValidator
     %   processed value (converted to the correct data type).
     %
     % Syntax:
-    %   [isValid, error_msg, value] = HERA.ConfigValidator.method_name(input, lang_struct, [options]);
+    %   [isValid, error_msg, value] = HERA.start.ConfigValidator.method_name(input, lang_struct, [options]);
     %
     % Outputs:
     %   isValid   - (logical) True if the input is valid, False otherwise.
@@ -23,7 +23,7 @@ classdef ConfigValidator
     %
     %   while true
     %       user_input = input(prompt, 's');
-    %       [isValid, error_msg, value] = HERA.ConfigValidator.validate_something(user_input, lang);
+    %       [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_something(user_input, lang);
     %       if isValid
     %           config.value = value;
     %           break;
@@ -256,12 +256,7 @@ classdef ConfigValidator
             end
             
             % Check for files matching the mask (excluding Office lock files and macOS AppleDouble files)
-            mask = ['*' fileType];
-            files = dir(fullfile(folderPath, mask));
-            if ~isempty(files)
-                keep = ~startsWith({files.name}, {'~$', '._'});
-                files = files(keep);
-            end
+            [~, files] = HERA.start.Utils.list_metric_files(folderPath, fileType);
             
             if ~isempty(files)
                 isValid = true;
@@ -633,6 +628,101 @@ classdef ConfigValidator
                 isValid = true;
             end
         end
+
+        function [isValid, error_msg, cfg] = validate_prepare_config(cfg, prep_defaults, lang)
+            % validate_prepare_config - Validates fields of a loaded JSON preparation configuration.
+            %
+            % Syntax:
+            %   [isValid, error_msg, cfg] = HERA.start.ConfigValidator.validate_prepare_config(cfg, prep_defaults, lang)
+            %
+            % Description:
+            %   Stateless validator checking file format, NaN policy, diagnostic thresholds,
+            %   composite filename stem, direction-vector length, and boolean flags for
+            %   HERA.prepare_data JSON configurations.
+            %
+            % Inputs:
+            %   cfg           - (struct) Loaded preparation configuration struct.
+            %   prep_defaults - (struct) Defaults from HERA.default().prepare.
+            %   lang          - (struct) Localized string table loaded via HERA.get_language().
+            %
+            % Outputs:
+            %   isValid       - (logical) True if all fields satisfy their contracts.
+            %   error_msg     - (char) Localized validation error message when invalid.
+            %   cfg           - (struct) Normalized configuration struct.
+            %
+            % Author: Lukas von Erdmannsdorff
+
+            import HERA.start.ConfigValidator
+            import HERA.start.Utils
+            isValid = false;
+            error_msg = '';
+
+            ft = char(cfg.fileType);
+            if ~any(strcmpi(ft, {'.csv', '.xlsx'}))
+                error_msg = sprintf(lang.prepare_data.err_invalid_file_type, ft);
+                return;
+            end
+            cfg.fileType = lower(ft);
+
+            [np_ok, np_err, np_val] = ConfigValidator.validate_nan_policy(cfg.nan_policy, prep_defaults.nan_policy, lang);
+            if ~np_ok
+                error_msg = np_err;
+                return;
+            end
+            cfg.nan_policy = np_val;
+
+            if ~isnumeric(cfg.collinearity_threshold) || ~isscalar(cfg.collinearity_threshold) || ...
+                    ~isfinite(cfg.collinearity_threshold) || cfg.collinearity_threshold <= 0 || cfg.collinearity_threshold > 1
+                error_msg = sprintf(lang.prepare_data.err_collinearity_range, safe_scalar_num(cfg.collinearity_threshold));
+                return;
+            end
+            if ~isnumeric(cfg.min_data_completeness) || ~isscalar(cfg.min_data_completeness) || ...
+                    ~isfinite(cfg.min_data_completeness) || cfg.min_data_completeness < 0 || cfg.min_data_completeness > 1
+                error_msg = sprintf(lang.prepare_data.err_completeness_range, safe_scalar_num(cfg.min_data_completeness));
+                return;
+            end
+            if ~isnumeric(cfg.min_pairwise_subjects) || ~isscalar(cfg.min_pairwise_subjects) || ...
+                    ~isfinite(cfg.min_pairwise_subjects) || cfg.min_pairwise_subjects < 1 || ...
+                    cfg.min_pairwise_subjects ~= floor(cfg.min_pairwise_subjects)
+                error_msg = sprintf(lang.prepare_data.err_pairwise_subjects_range, safe_scalar_num(cfg.min_pairwise_subjects));
+                return;
+            end
+            if ~isnumeric(cfg.constant_tol) || ~isscalar(cfg.constant_tol) || ...
+                    ~isfinite(cfg.constant_tol) || cfg.constant_tol < 0
+                error_msg = sprintf(lang.prepare_data.err_constant_tol_range, safe_scalar_num(cfg.constant_tol));
+                return;
+            end
+
+            [cn_ok, cn_err, cn_val] = ConfigValidator.validate_composite_name(cfg.composite_name, prep_defaults.composite_name, lang);
+            if ~cn_ok
+                error_msg = cn_err;
+                return;
+            end
+            cfg.composite_name = cn_val;
+
+            if ~isempty(cfg.directions) && numel(cfg.directions) ~= numel(cfg.metric_names)
+                error_msg = sprintf(lang.prepare_data.err_direction_length, numel(cfg.directions), numel(cfg.metric_names));
+                return;
+            end
+
+            try
+                cfg.save_reports = Utils.parse_logical_flag(cfg.save_reports, 'save_reports', lang);
+            catch ME
+                error_msg = ME.message;
+                return;
+            end
+
+            isValid = true;
+        end
         
+    end
+end
+
+function v = safe_scalar_num(x)
+% SAFE_SCALAR_NUM - Returns scalar double if numeric scalar, otherwise NaN (prevents sprintf char-code expansion).
+    if isnumeric(x) && isscalar(x)
+        v = double(x);
+    else
+        v = NaN;
     end
 end

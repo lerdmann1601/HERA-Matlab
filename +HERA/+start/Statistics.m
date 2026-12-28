@@ -99,11 +99,8 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
         %% Report Generation and Graphics Style
         userInput.create_reports = UserInterface.get_yes_no_input(lang.prompts.create_reports, defaults.create_reports, lang);
         
-        % Only ask for Theme when graphic reports and plots are enabled (create_reports == false skips all plots)
-        ask_for_theme = userInput.create_reports;
-
         userInput.plot_theme = 'light'; % Default theme.
-        if ask_for_theme
+        if userInput.create_reports
             fprintf('%s\n', lang.prompts.graphics_theme);
             while true
                 % Prompt for theme choice.
@@ -126,28 +123,11 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
     
     %% Set Path for Saving
     if ~configLoadedFromFile
-        fprintf('%s\n', lang.prompts.select_output_folder);
-        
-        % Loop until a valid output directory with write permissions is selected.
-        while true
-            output_dir = uigetdir(pwd, lang.prompts.output_folder_title); % Open folder selection dialog.
-            if isequal(output_dir, 0), fprintf('%s\n', lang.errors.selection_cancelled); return; 
-            end % Exit if cancelled.
-            % Test for write permissions by creating and deleting a temporary file.
-            test_filename = fullfile(output_dir, 'permission_test.tmp');
-            try
-                fid = fopen(test_filename, 'w');
-                if fid == -1, error('HERA:Start:NoWritePermission', '%s', lang.errors.no_write_permission); end % Check if file could be opened.
-                fclose(fid);
-                delete(test_filename); % Clean up the temporary file.
-                fprintf([lang.prompts.output_folder_success '\n'], output_dir);
-                userInput.output_dir = output_dir; % Store the valid path.
-                break; % Exit the loop.
-            catch ME
-                % Inform user if write access is denied.
-                fprintf(['\n' lang.errors.write_permission_denied '\n'], output_dir);
-            end
+        output_dir = UserInterface.select_writable_output_folder(lang);
+        if isempty(output_dir)
+            return;
         end
+        userInput.output_dir = output_dir;
     end
     
     % Ensure config stays perfectly in sync with userInput
