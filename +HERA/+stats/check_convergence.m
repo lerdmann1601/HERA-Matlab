@@ -46,16 +46,15 @@ function [is_converged, stats] = check_convergence(stability_history, config)
     stats = struct('improvement', NaN, 'streak', 0, 'smoothed_value', NaN);
 
     n = length(stability_history);
-    cfg = config;
     
     % Determine if robust convergence logic (w/ smoothing) is requested based on config fields
-    use_robust = isfield(cfg, 'smoothing_window') && ~isempty(cfg.smoothing_window) && ...
-                 isfield(cfg, 'convergence_streak_needed') && ~isempty(cfg.convergence_streak_needed);
+    use_robust = isfield(config, 'smoothing_window') && ~isempty(config.smoothing_window) && ...
+                 isfield(config, 'convergence_streak_needed') && ~isempty(config.convergence_streak_needed);
 
     if use_robust
-        warmup = cfg.min_steps_for_convergence_check;
-        window = cfg.smoothing_window;
-        streak_needed = cfg.convergence_streak_needed;
+        warmup = config.min_steps_for_convergence_check;
+        window = config.smoothing_window;
+        streak_needed = config.convergence_streak_needed;
         
         % Only proceed if enough data points exist (at least 2 points and Warmup + Window)
         min_check_idx = max(2, warmup + window);
@@ -67,7 +66,7 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             % We use a specific Trailing Moving Average [window-1, 0].
             % This ensures that the smoothed value at index 'i' acts purely on
             % past data (i-(w-1) to i). This is crucial for:
-            % -> Kausal integrity (no influence from future data).
+            % -> Causal integrity (no influence from future data).
             % -> Invariance (historical stability does not change with new data).
             
             % 1. Apply efficient vectorized smoothing to the entire history.
@@ -110,15 +109,16 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             % Standard case
             rel_imps(mask_valid) = (prev_vals(mask_valid) - curr_vals(mask_valid)) ./ prev_vals(mask_valid);
             
-            % Edge cases (simplified for speed, matching helper logic broadly)
+            % Edge cases (vectorized equivalent of calculate_relative_improvement)
             % If prev=0 and curr=0 -> 0 change. If prev=0 and curr!=0 -> Infinite change (-1 or +1)
             rel_imps(prev_vals == 0 & curr_vals == 0) = 0;
             rel_imps(prev_vals == 0 & curr_vals ~= 0) = -1.0; % High change
-            rel_imps(isinf(curr_vals) | isinf(prev_vals)) = 1.0; % Infinite -> unstable
+            rel_imps(isinf(prev_vals)) = 1.0; % Inf -> finite: 100% improvement (matches simple mode)
+            rel_imps(isinf(curr_vals)) = -1.0; % Finite/Inf -> Inf: unstable/worsened (matches simple mode)
             rel_imps(isnan(curr_vals) | isnan(prev_vals)) = 1.0; % Missing data -> unstable (matches simple mode)
             
             % 4. Check Tolerance
-            is_stable = abs(rel_imps) < cfg.convergence_tolerance;
+            is_stable = abs(rel_imps) < config.convergence_tolerance;
             
             % 5. Determine Streak
             %    Count consecutive true values starting from the first element (which corresponds to step 'n')
@@ -147,13 +147,9 @@ function [is_converged, stats] = check_convergence(stability_history, config)
         %% Simple Convergence Logic 
         % Simple convergence check (No smoothing, immediate check)
         % We strictly need at least 2 data points to calculate a change.
-        if n >= max(2, cfg.min_steps_for_convergence_check)
-            % Ensure scalar values for stability
+        if n >= max(2, config.min_steps_for_convergence_check)
             curr_stab = stability_history(end);
-            if numel(curr_stab) > 1, curr_stab = curr_stab(1); end
-            
             prev_stab = stability_history(end-1);
-            if numel(prev_stab) > 1, prev_stab = prev_stab(1); end
             
             % Calculate relative improvement on raw values
             rel_imp = calculate_relative_improvement(prev_stab, curr_stab);
@@ -163,7 +159,7 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             stats.streak = 0; % Not applicable
             
             % If absolute improvement is below tolerance, we converge immediately
-            if abs(rel_imp) < cfg.convergence_tolerance
+            if abs(rel_imp) < config.convergence_tolerance
                 is_converged = true;
             end
         end

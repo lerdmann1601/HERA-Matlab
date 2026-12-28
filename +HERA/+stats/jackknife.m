@@ -12,16 +12,16 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
 %   Additionally, it calculates the acceleration factor (a) for BCa confidence
 %   intervals, utilizing the 3rd moment of the jackknife distribution.
 %
-%   This function strictly handles missing data (NaNs) by performing pairwise exclusion
-%   within each Jackknife subsample. It is optimized for performance by avoiding
+%   This function removes rows with missing data (NaNs) via pairwise exclusion up front
+%   before generating leave-one-out subsamples. It is optimized for performance by avoiding
 %   redundant memory allocations where possible.
 %
 %   Implementation Note:
 %   This is a hybrid implementation that automatically selects the fastest method.
 %   Empirical benchmarks (M1 MBP, Dec 2025) determined N ~ 150 as the crossover point:
-%   1. For standard samples (N <= vec_limit) without NaNs: Uses vectorized matrix indexing.
+%   1. For standard samples (2 < N <= vec_limit): Uses vectorized matrix indexing.
 %      This is significantly faster for small N due to vectorized BLAS operations.
-%   2. For large samples (N > vec_limit) or with NaNs: Uses the loop-based approach.
+%   2. For large samples (N > vec_limit) or N == 2: Uses the loop-based approach.
 %      This avoids the O(N^3) memory/compute scaling of the matrix expansion,
 %      which becomes a severe bottleneck at large N.
 %
@@ -105,18 +105,14 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
             jy_valid = y(idx);
             
             if is_delta
-                if isempty(delta_mat_limit)
-                    vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid);
-                else
-                    vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid, delta_mat_limit);
-                end
+                vals(n) = HERA.stats.cliffs_delta(jx_valid, jy_valid, delta_mat_limit);
             else
                 vals(n) = HERA.stats.relative_difference(jx_valid, jy_valid);
             end
         end
         
     else
-        %% Method B: Vectorized Matrix Approach (Small/Medium Samples, No NaNs)
+        %% Method B: Vectorized Matrix Approach (2 < N <= vec_limit, NaNs already removed)
         % Efficient for N <= 150.
         % Strategy:
         % 1. Create an index matrix where each column represents a leave-one-out sample.
@@ -135,11 +131,7 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
         % Call effect size function with matrix inputs (vectorized mode)
         % The function handles N x B matrices and returns 1 x N output.
         if is_delta
-            if isempty(delta_mat_limit)
-                vals = HERA.stats.cliffs_delta(x_loo, y_loo);
-            else
-                vals = HERA.stats.cliffs_delta(x_loo, y_loo, delta_mat_limit);
-            end
+            vals = HERA.stats.cliffs_delta(x_loo, y_loo, delta_mat_limit);
         else
             vals = HERA.stats.relative_difference(x_loo, y_loo);
         end

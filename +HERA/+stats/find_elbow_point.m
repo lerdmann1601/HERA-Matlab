@@ -34,7 +34,7 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
         try
             Y = [y_values{:}];
         catch
-            % Fallback if lengths differ (rare edge case in HERA) no lang error message jet..
+            % Throw on mismatched cell vector lengths
             error('HERA:Elbow:DimensionMismatch', 'Curve lengths in cell array must match X.');
         end
     elseif n_points == 1 && ismatrix(y_values) && size(y_values, 1) == 1

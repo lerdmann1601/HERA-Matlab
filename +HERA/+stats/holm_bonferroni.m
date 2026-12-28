@@ -39,45 +39,30 @@ function [is_significant, adjusted_alphas] = holm_bonferroni(p_values, alpha_glo
 
     if m == n_total
         % Fast path: All p-values are valid (no NaNs present)
-        [sorted_p, sort_idx] = sort(p_values);
-        k_vec = (1:m)';
-        adjusted_alphas_sorted = alpha_global ./ (m - k_vec + 1);
-
-        is_significant_sorted = false(m, 1);
-        for k = 1:m
-            if sorted_p(k) <= adjusted_alphas_sorted(k)
-                is_significant_sorted(k) = true;
-            else
-                % Stop Rule: If a hypothesis k is not rejected, all subsequent
-                % hypotheses (k+1...m) must also be retained.
-                break;
-            end
-        end
-
-        is_significant(sort_idx) = is_significant_sorted;
-        if nargout > 1
-            adjusted_alphas(sort_idx) = adjusted_alphas_sorted;
-        end
+        [sorted_p, target_idx] = sort(p_values);
     else
         % Robust path: Exclude NaN entries from the multiplicity family size m
         valid_indices = find(valid_mask);
         [sorted_p, local_sort_idx] = sort(p_values(valid_indices));
-        k_vec = (1:m)';
-        adjusted_alphas_sorted = alpha_global ./ (m - k_vec + 1);
+        target_idx = valid_indices(local_sort_idx);
+    end
 
-        is_significant_sorted = false(m, 1);
-        for k = 1:m
-            if sorted_p(k) <= adjusted_alphas_sorted(k)
-                is_significant_sorted(k) = true;
-            else
-                break;
-            end
-        end
+    k_vec = (1:m)';
+    adjusted_alphas_sorted = alpha_global ./ (m - k_vec + 1);
 
-        orig_sorted_indices = valid_indices(local_sort_idx);
-        is_significant(orig_sorted_indices) = is_significant_sorted;
-        if nargout > 1
-            adjusted_alphas(orig_sorted_indices) = adjusted_alphas_sorted;
+    is_significant_sorted = false(m, 1);
+    for k = 1:m
+        if sorted_p(k) <= adjusted_alphas_sorted(k)
+            is_significant_sorted(k) = true;
+        else
+            % Stop Rule: If a hypothesis k is not rejected, all subsequent
+            % hypotheses (k+1...m) must also be retained.
+            break;
         end
+    end
+
+    is_significant(target_idx) = is_significant_sorted;
+    if nargout > 1
+        adjusted_alphas(target_idx) = adjusted_alphas_sorted;
     end
 end

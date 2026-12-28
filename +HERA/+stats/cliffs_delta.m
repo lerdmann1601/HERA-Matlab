@@ -96,7 +96,7 @@ function d = cliffs_delta(x, y, mat_limit)
     
     % Heuristic threshold for switching algorithms.
     % Empirical testing shows crossover point around N*M = 30,000.
-    % Bejond this point, rank-based logic is generally faster.
+    % Beyond this point, rank-based logic is generally faster.
     if nargin < 3 || isempty(mat_limit)
         mat_limit = 30000;
     end
@@ -139,40 +139,40 @@ function d = cliffs_delta(x, y, mat_limit)
         % efficient for large sample sizes.
         
         if IS_VECTORIZED
-             % Fallback for vectorized large samples (rare in this context)
-             % Because 'unique' and 'accumarray' are hard to vectorize across columns without loop.
-             % Given B is large, a simple loop over B is acceptable here if N is large.
-             d = zeros(1, B);
-             for b = 1:B
-                 d(b) = HERA.stats.cliffs_delta(x(:,b), y(:,b), mat_limit);
-             end
-             return;
+            % Fallback for vectorized large samples (rare in this context):
+            % 'unique' and 'accumarray' are hard to vectorize across columns without a loop.
+            d = zeros(1, B);
+            for b = 1:B
+                d(b) = cliffs_delta_rank_1d(x(:, b), y(:, b), nx, ny);
+            end
+            return;
         end
 
-        all_data = [x; y];
-        
-        % 1. Find unique values and their indices
-        [~, ~, idx_map] = unique(all_data);
-        
-        % 2. Count frequency of each value
-        counts = accumarray(idx_map, 1);
-        
-        % 3. Compute ranks (Mid-Ranks for ties)
-        cum_counts = cumsum(counts);
-        avg_ranks_unique = cum_counts - (counts - 1) / 2;
-        
-        % 4. Map ranks back to original data
-        ranks = avg_ranks_unique(idx_map);
-        
-        % 5. U-Statistic calculation
-        sum_ranks_x = sum(ranks(1:nx));
-        
-        % U = R_x - n_x*(n_x + 1)/2
-        U = sum_ranks_x - (nx * (nx + 1) / 2);
-        
-        % 6. Cliff's Delta
-        % (2*U - N) / N is algebraically equivalent to (GT - LT) / N
-        N_prod = nx * ny;
-        d = (2 * U - N_prod) / N_prod;
+        d = cliffs_delta_rank_1d(x, y, nx, ny);
     end
+end
+
+function d = cliffs_delta_rank_1d(x, y, nx, ny)
+% CLIFFS_DELTA_RANK_1D - Computes Cliff's Delta for a single pair using O(N log N) mid-ranks.
+    all_data = [x; y];
+
+    % 1. Find unique values and their indices
+    [~, ~, idx_map] = unique(all_data);
+
+    % 2. Count frequency of each value
+    counts = accumarray(idx_map, 1);
+
+    % 3. Compute ranks (Mid-Ranks for ties)
+    cum_counts = cumsum(counts);
+    avg_ranks_unique = cum_counts - (counts - 1) / 2;
+
+    % 4. Map ranks back to original data
+    ranks = avg_ranks_unique(idx_map);
+
+    % 5. U-Statistic calculation: U = R_x - n_x*(n_x + 1)/2
+    U = sum(ranks(1:nx)) - (nx * (nx + 1) / 2);
+
+    % 6. (2*U - N) / N is algebraically equivalent to (GT - LT) / N
+    N_prod = nx * ny;
+    d = (2 * U - N_prod) / N_prod;
 end

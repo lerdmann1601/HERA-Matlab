@@ -199,23 +199,47 @@ end
         end
     end
 
-    %% 4. Global Pooled ECDF (Mid-Ranks) per Metric
-    % Under 'strict', every metric is ranked on the exact same common-complete cell support
-    % so partial missingness in one metric never shifts another metric's ECDF quantiles.
+    %% 4. Global Pooled ECDF (Mid-Ranks) per Metric & Log-Space Geometric Mean
+    [constant_metrics, all_nan_metrics, active_mask, partial_cell_count, g_mat] = ...
+        compute_ecdf_midranks(X_3d, nan_policy, min_valid_metrics, constant_tol, lang_prep);
+
+    %% 5. Exponential Ratio Calibration for HERA Stage 1
+    % Maps g_ij in (0, 1) strictly monotonically onto (exp(-0.5), exp(0.5)) ~= (0.6065, 1.6487),
+    % yielding exact top-vs-bottom RelDiff symmetry while preserving Cliff's Delta and Wilcoxon signs.
+    composite_matrix = exp(g_mat - 0.5);
+
+    %% 6. Diagnostics: Collinearity (Spearman), Constant Metrics & Pairwise Completeness
+    diagnostics = compute_aggregation_diagnostics(X_3d, composite_matrix, active_mask, ...
+        constant_metrics, all_nan_metrics, per_metric_nan_counts, partial_cell_count, ...
+        metric_names, dir_vec, nan_policy, min_valid_metrics, collinearity_thr, ...
+        min_completeness, min_pairwise_subj, constant_tol, lang_prep);
+
+    %% 7. Advisory Console Warnings (Localized via lang.prepare_data, Skipped When Quiet = true)
+    if ~options.Quiet
+        emit_advisory_warnings(diagnostics, strict_ignored_min_valid, lang_prep);
+    end
+end
+
+%% Local Helper: Global Pooled ECDF Mid-Ranks & Geometric Mean
+function [constant_metrics, all_nan_metrics, active_mask, partial_cell_count, g_mat] = ...
+        compute_ecdf_midranks(X_3d, nan_policy, min_valid_metrics, constant_tol, lang_prep)
+% COMPUTE_ECDF_MIDRANKS - Maps polarity-aligned metrics to (0, 1) mid-ranks and aggregates via log-space geometric mean.
+    [num_subjects, num_datasets, num_metrics] = size(X_3d);
     U_3d = NaN(num_subjects, num_datasets, num_metrics);
     constant_metrics = false(1, num_metrics);
     all_nan_metrics = false(1, num_metrics);
 
     if strcmp(nan_policy, "strict")
-        common_valid = all(~isnan(X_3d), 3);
-        n_common = sum(common_valid, 'all');
+        % Under 'strict', every metric is ranked on the exact same common-complete cell support
+        % so partial missingness in one metric never shifts another metric's ECDF quantiles.
+        active_mask = all(~isnan(X_3d), 3);
+        n_common = sum(active_mask, 'all');
         if n_common == 0
             error('HERA:Stats:AggregateMetrics:NoValidData', lang_prep.err_no_valid_strict, num_metrics);
         end
-
         for m = 1:num_metrics
             mat_m = X_3d(:, :, m);
-            vals = mat_m(common_valid);
+            vals = mat_m(active_mask);
             % Collapse near-constant metrics within constant_tol to neutral u = 0.5 so
             % floating-point rounding dust (~1e-15) is never amplified across (0, 1) by tiedrank.
             if (max(vals) - min(vals)) <= constant_tol
@@ -228,10 +252,9 @@ end
                 u_vals = max((ranks - 0.5) / n_common, realmin);
             end
             u_mat = NaN(num_subjects, num_datasets);
-            u_mat(common_valid) = u_vals;
+            u_mat(active_mask) = u_vals;
             U_3d(:, :, m) = u_mat;
         end
-
         % Log-space unweighted geometric mean prevents underflow for arbitrarily large M.
         g_mat = exp(mean(log(U_3d), 3));
         partial_cell_count = 0;
@@ -256,34 +279,31 @@ end
             u_mat(valid_m) = u_vals;
             U_3d(:, :, m) = u_mat;
         end
-
         % Require at least min_valid_metrics finite metrics per cell before aggregating;
         % count partially aggregated cells transparently for diagnostics and warnings.
         valid_count = sum(~isnan(U_3d), 3);
-        keep_mask = valid_count >= min_valid_metrics;
-        if ~any(keep_mask, 'all')
+        active_mask = valid_count >= min_valid_metrics;
+        if ~any(active_mask, 'all')
             error('HERA:Stats:AggregateMetrics:NoValidData', lang_prep.err_no_valid_omitnan, min_valid_metrics);
         end
-
-        partial_cell_count = sum(keep_mask & (valid_count < num_metrics), 'all');
+        partial_cell_count = sum(active_mask & (valid_count < num_metrics), 'all');
         log_mean = mean(log(U_3d), 3, 'omitnan');
-        log_mean(~keep_mask) = NaN;
+        log_mean(~active_mask) = NaN;
         g_mat = exp(log_mean);
     end
+end
 
-    %% 5. Exponential Ratio Calibration for HERA Stage 1
-    % Maps g_ij in (0, 1) strictly monotonically onto (exp(-0.5), exp(0.5)) ~= (0.6065, 1.6487),
-    % yielding exact top-vs-bottom RelDiff symmetry while preserving Cliff's Delta and Wilcoxon signs.
-    composite_matrix = exp(g_mat - 0.5);
+%% Local Helper: Compute Collinearity & Completeness Diagnostics
+function diagnostics = compute_aggregation_diagnostics(X_3d, composite_matrix, active_mask, ...
+        constant_metrics, all_nan_metrics, per_metric_nan_counts, partial_cell_count, ...
+        metric_names, dir_vec, nan_policy, min_valid_metrics, collinearity_thr, ...
+        min_completeness, min_pairwise_subj, constant_tol, lang_prep)
+% COMPUTE_AGGREGATION_DIAGNOSTICS - Computes Spearman collinearity, pairwise validity, and summary metadata.
+    [num_subjects, num_datasets, num_metrics] = size(X_3d);
 
-    %% 6. Diagnostics: Collinearity (Spearman), Constant Metrics & Pairwise Completeness
     % Compute pairwise Spearman correlation on the active cell support so diagnostics match the aggregated data.
     X_flat = reshape(X_3d, num_subjects * num_datasets, num_metrics);
-    if strcmp(nan_policy, "strict")
-        X_corr = X_flat(common_valid(:), :);
-    else
-        X_corr = X_flat(keep_mask(:), :);
-    end
+    X_corr = X_flat(active_mask(:), :);
 
     % Diagonal is fixed to 1.0 by definition; off-diagonal entries require >= 3 shared finite
     % observations and non-trivial spread in both metrics so Spearman rank correlation is well-defined.
@@ -339,13 +359,8 @@ end
 
     min_pair_count = min(pairwise_valid_counts);
     min_pair_completeness = min_pair_count / num_subjects;
-    has_low_sample_pairs = any(pairwise_valid_counts < min_pairwise_subj);
-    has_low_completeness = (min_pair_completeness < min_completeness);
-
     valid_vals = composite_matrix(~isnan(composite_matrix));
-    value_range = [min(valid_vals), max(valid_vals)];
 
-    % Assemble structured diagnostics report.
     diagnostics = struct();
     diagnostics.method = 'ratio_calibrated_geometric_ecdf';
     diagnostics.formula = 'C_ij = exp(exp(mean_m(log(u_ij^(m)))) - 0.5)';
@@ -370,45 +385,48 @@ end
     diagnostics.pairwise_valid_counts = pairwise_valid_counts;
     diagnostics.min_pairwise_valid_count = min_pair_count;
     diagnostics.min_pairwise_completeness = min_pair_completeness;
-    diagnostics.has_low_sample_pairs = has_low_sample_pairs;
-    diagnostics.has_low_completeness = has_low_completeness;
-    diagnostics.value_range = value_range;
+    diagnostics.has_low_sample_pairs = any(pairwise_valid_counts < min_pairwise_subj);
+    diagnostics.has_low_completeness = (min_pair_completeness < min_completeness);
+    diagnostics.value_range = [min(valid_vals), max(valid_vals)];
+end
 
-    %% 7. Advisory Console Warnings (Localized via lang.prepare_data, Skipped When Quiet = true)
-    if ~options.Quiet
-        if ~isempty(strict_ignored_min_valid)
-            warning('HERA:Stats:AggregateMetrics:StrictIgnoresMinValid', lang_prep.warn_strict_ignores_min_valid, ...
-                num_metrics, strict_ignored_min_valid, num_metrics);
+%% Local Helper: Emit Localized Advisory Warnings
+function emit_advisory_warnings(diagnostics, strict_ignored_min_valid, lang_prep)
+% EMIT_ADVISORY_WARNINGS - Prints non-fatal diagnostic warnings for multi-metric aggregation.
+    metric_names = diagnostics.metric_names;
+    if ~isempty(strict_ignored_min_valid)
+        warning('HERA:Stats:AggregateMetrics:StrictIgnoresMinValid', lang_prep.warn_strict_ignores_min_valid, ...
+            diagnostics.num_metrics, strict_ignored_min_valid, diagnostics.num_metrics);
+    end
+    if any(diagnostics.all_nan_metrics)
+        nan_names = strjoin(metric_names(diagnostics.all_nan_metrics), ', ');
+        warning('HERA:Stats:AggregateMetrics:AllNaNMetric', lang_prep.warn_all_nan_metric, nan_names);
+    end
+    if any(diagnostics.constant_metrics)
+        const_names = strjoin(metric_names(diagnostics.constant_metrics), ', ');
+        warning('HERA:Stats:AggregateMetrics:ConstantMetric', lang_prep.warn_constant_metric, const_names);
+    end
+    hc_pairs = diagnostics.high_collinearity_pairs;
+    if ~isempty(hc_pairs)
+        pair_strs = cell(size(hc_pairs, 1), 1);
+        for k = 1:size(hc_pairs, 1)
+            m1 = hc_pairs(k, 1);
+            m2 = hc_pairs(k, 2);
+            pair_strs{k} = sprintf('%s vs %s (rho = %+.3f)', metric_names{m1}, metric_names{m2}, hc_pairs(k, 3));
         end
-        if any(all_nan_metrics)
-            nan_names = strjoin(metric_names(all_nan_metrics), ', ');
-            warning('HERA:Stats:AggregateMetrics:AllNaNMetric', lang_prep.warn_all_nan_metric, nan_names);
-        end
-        if any(constant_metrics)
-            const_names = strjoin(metric_names(constant_metrics), ', ');
-            warning('HERA:Stats:AggregateMetrics:ConstantMetric', lang_prep.warn_constant_metric, const_names);
-        end
-        if ~isempty(high_collinearity_pairs)
-            pair_strs = cell(size(high_collinearity_pairs, 1), 1);
-            for k = 1:size(high_collinearity_pairs, 1)
-                m1 = high_collinearity_pairs(k, 1);
-                m2 = high_collinearity_pairs(k, 2);
-                pair_strs{k} = sprintf('%s vs %s (rho = %+.3f)', metric_names{m1}, metric_names{m2}, high_collinearity_pairs(k, 3));
-            end
-            warning('HERA:Stats:AggregateMetrics:HighCollinearity', lang_prep.warn_high_collinearity, ...
-                collinearity_thr, strjoin(pair_strs, '; '));
-        end
-        if partial_cell_count > 0
-            warning('HERA:Stats:AggregateMetrics:PartialAggregation', lang_prep.warn_partial_aggregation, ...
-                partial_cell_count, num_metrics, min_valid_metrics);
-        end
-        if has_low_sample_pairs
-            warning('HERA:Stats:AggregateMetrics:LowPairwiseSubjects', lang_prep.warn_low_pairwise_subjects, ...
-                min_pairwise_subj, min_pair_count);
-        elseif has_low_completeness
-            warning('HERA:Stats:AggregateMetrics:LowDataCompleteness', lang_prep.warn_low_data_completeness, ...
-                min_pair_completeness * 100, min_completeness * 100);
-        end
+        warning('HERA:Stats:AggregateMetrics:HighCollinearity', lang_prep.warn_high_collinearity, ...
+            diagnostics.collinearity_threshold, strjoin(pair_strs, '; '));
+    end
+    if diagnostics.partial_cell_count > 0
+        warning('HERA:Stats:AggregateMetrics:PartialAggregation', lang_prep.warn_partial_aggregation, ...
+            diagnostics.partial_cell_count, diagnostics.num_metrics, diagnostics.min_valid_metrics);
+    end
+    if diagnostics.has_low_sample_pairs
+        warning('HERA:Stats:AggregateMetrics:LowPairwiseSubjects', lang_prep.warn_low_pairwise_subjects, ...
+            diagnostics.min_pairwise_subjects, diagnostics.min_pairwise_valid_count);
+    elseif diagnostics.has_low_completeness
+        warning('HERA:Stats:AggregateMetrics:LowDataCompleteness', lang_prep.warn_low_data_completeness, ...
+            diagnostics.min_pairwise_completeness * 100, diagnostics.min_data_completeness * 100);
     end
 end
 
