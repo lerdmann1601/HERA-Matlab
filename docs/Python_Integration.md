@@ -57,11 +57,12 @@ Then select **`Python (HERA-Matlab)`** in the kernel picker of JupyterLab, Jupyt
 >
 > * **Direct `mwpython` usage (optional):** If you prefer invoking MathWorks' `mwpython` directly instead of `hera-python`, run:
 >
->   ```bash
->   /Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py
->   ```
+>     ```bash
+>     /Applications/MATLAB/MATLAB_Runtime/R2025b/bin/mwpython -mlstartup -nojvm script.py
+>     ```
 >
->   *(On macOS, `hera_matlab.initialize_runtime(['-nojvm'])` is ignored by MATLAB Runtime, and MathWorks' `mwpython` drops `-mlstartup` when combined with `-m` or `-c`—use `hera-python` for modules and notebooks.)*
+>     *(On macOS, `hera_matlab.initialize_runtime(['-nojvm'])` is ignored by MATLAB Runtime, and MathWorks' `mwpython` drops `-mlstartup` when combined with `-m` or `-c`—use `hera-python` for modules and notebooks.)*
+>
 > * **Enabling Java (optional):** Pass `hera-python --with-jvm ...` (or install Amazon Corretto 11; see [MATLAB on Apple Silicon Macs](https://www.mathworks.com/support/requirements/apple-silicon.html)) if you combine HERA with Java-dependent MATLAB packages.
 > * **Custom Runtime path:** Pass `--runtime /path/to/R2025b` or set `HERA_MATLAB_RUNTIME=/path/to/R2025b`.
 
