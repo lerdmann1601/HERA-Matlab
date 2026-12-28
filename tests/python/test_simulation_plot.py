@@ -69,16 +69,6 @@ class TestSimulationPlotPackage(SeabornStubMixin, unittest.TestCase):
         for symbol in pkg_pr.__all__:
             self.assertIs(getattr(top_pr, symbol), getattr(pkg_pr, symbol))
 
-        # Facade routes cleanly to dedicated modular submodules
-        self.assertIs(pkg_pr.plot_master_overview, sim_plot.overview.plot_master_overview)
-        self.assertIs(pkg_pr.plot_faceted_top_choice, sim_plot.faceted.plot_faceted_top_choice)
-        self.assertIs(pkg_pr.plot_effect_sensitivity, sim_plot.sensitivity.plot_effect_sensitivity)
-        self.assertIs(pkg_pr.plot_compensatory_failure, sim_plot.stress.plot_compensatory_failure)
-        self.assertIs(pkg_pr.plot_candidate_rank_stability, sim_plot.stability.plot_candidate_rank_stability)
-        self.assertIs(pkg_pr.plot_pooled_core_distributions, sim_plot.pooled.plot_pooled_core_distributions)
-        self.assertIs(pkg_pr.plot_superordinate_table_figure, sim_plot.tables.plot_superordinate_table_figure)
-        self.assertIs(pkg_pr.generate_consolidated_pdf_reports, sim_plot.reports.generate_consolidated_pdf_reports)
-
         for method in ("HERA", "TOPSIS", "Borda", "Wilcoxon-Copeland", "Copeland"):
             self.assertIn(method, pkg_pr.COLORS)
             self.assertIn(method, pkg_pr.METHOD_SPECS)

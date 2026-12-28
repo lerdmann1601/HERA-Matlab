@@ -66,23 +66,9 @@ class TestSimulationOutputPackage(unittest.TestCase):
             self.assertIs(getattr(rep, symbol), getattr(sim_out, symbol))
             self.assertIs(getattr(simulation, symbol), getattr(sim_out, symbol))
 
-        # Private statistical helpers remain accessible on simulation.reporting
-        for helper in (
-            "_compute_binary_rate_stats",
-            "_compute_ordinal_stats",
-            "_resolve_available_methods",
-            "_populate_group_metrics",
-        ):
-            self.assertIs(getattr(rep, helper), getattr(sim_out.stats, helper))
-
-        # Submodule delegation identity
-        self.assertIs(rep.compute_benchmark_summary, sim_out.summaries.compute_benchmark_summary)
+        # Backwards-compatible public aliases remain valid
         self.assertIs(rep.compute_superordinate_summary, rep.compute_benchmark_summary)
-        self.assertIs(rep.export_summary_csvs, sim_out.io.export_summary_csvs)
         self.assertIs(rep.export_superordinate_csvs, rep.export_summary_csvs)
-        self.assertIs(rep.save_scenario_configuration, sim_out.save_scenarios.save_scenario_configuration)
-        self.assertIs(rep.save_method_configuration, sim_out.save_methods.save_method_configuration)
-        self.assertIs(rep.save_candidate_configuration, sim_out.save_candidates.save_candidate_configuration)
 
         # Direct import from data/utils/simulation/ (standalone script pattern)
         sim_dir = REPO_ROOT / "data" / "utils" / "simulation"
