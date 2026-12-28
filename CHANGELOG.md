@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+* **Streamlined Built-In Validation Suite:** Consolidated the built-in validation suite to **96 focused MATLAB tests** and **50 Python tests** (down from 109 MATLAB tests), running noticeably faster while expanding core statistical, configuration, and reporting checks to exceed 80% overall statement coverage.
+
 ### Fixed
 
 * **Convergence Diagnostics & Console Output Consistency:** Fixed the sign of reported relative stability changes in robust convergence mode when stability diverges to infinity (reporting `-100%` worsening consistently with simple mode), aligned Stage 1 `NaN` tie-break reporting in logic-step summaries with the core ranking logic, and corrected malformed error formatting on invalid non-numeric configuration strings as well as escaped quotes and dynamic version display in convergence analysis output.
