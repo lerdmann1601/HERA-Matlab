@@ -6,7 +6,7 @@ For more information please refer to the [Theoretical Background](https://lerdma
 
 ## The Core Philosophy: Hierarchical-Compensatory
 
-The algorithm is structured as a multi-stage tournament that distinguishes between **primary baseline performance** (Metric 1), **compensatory rank correction and strict veto constraints** (Metric 2), and **local adjustment and indifference resolution** (Metric 3).
+The algorithm is structured as a multi-stage tournament that distinguishes between **primary baseline performance** (Metric 1), **compensatory rank correction** (Metric 2), and **local adjustment and indifference resolution** (Metric 3).
 
 This allows HERA to resolve trade-offs without collapsing multi-dimensional performance into a single weighted scalar, maintaining full transparency about *why* a candidate was ranked in its position.
 
@@ -61,7 +61,7 @@ Candidates are canonically initialized in descending order of *Win Count* ($w_i^
 
 The baseline ranking from Stage 1 is iteratively adjusted through global pairwise comparisons with all higher-ranked candidates. If a lower-ranked candidate demonstrates a statistically significant and practically relevant win over a higher-ranked one in Metric 2, their positions are swapped.
 
-Stage 2 unifies compensatory and strict veto approaches: Metric 2 acts as an independent compensatory rank correction that overrides the primary ordering whenever a robust superiority in Metric 2 is established—no matter how well a candidate performed in Metric 1, it cannot retain its higher rank if it is significantly and relevantly outperformed in a critical secondary metric (e.g., safety or fundamental accuracy).
+Stage 2 performs an independent **compensatory rank correction**: unlike classical weighted-sum aggregation (where a large advantage in Metric 1 can mathematically offset a weakness in Metric 2) and unlike simple non-compensatory veto filters in classical MCDA, a statistically significant and practically relevant superiority in Metric 2 always corrects the rank order—regardless of how well the higher-ranked candidate performed in Metric 1.
 
 ### Stage 3: Local Adjustment and Refinement (Metric 3)
 
@@ -88,7 +88,7 @@ where $w_i^{(k)}$ and $\ell_i^{(k)}$ denote candidate $i$'s statistically signif
 > [!NOTE]
 > **Methodological Notes for `M1_POOLED`**: Because `M1_POOLED` is strictly invariant to metric ordering, hierarchy-permutation sensitivity analysis (Borda count) and multi-stage Sankey diagrams are automatically skipped, and a dedicated **Pooled Net-Win Barplot** (`Pooled_Ranking_*.png`) is generated instead. Holm-Bonferroni FWER control remains metric-specific ($m = \binom{N}{2}$ pairs per metric), and—as in all non-hierarchical aggregations—higher-power (lower-noise) metrics naturally contribute more significant and practically relevant wins than noisy metrics, while strongly collinear metrics can double-count shared signal (see [Methodological Guidelines & Limitations](https://lerdmann1601.github.io/HERA-Matlab/Methodological_Guidelines_&_Limitations)).
 >
-> **Complement — Aggregate-then-Rank (`M >= 2`, including `M > 3`)**: Whereas `M1_POOLED` implements *Test-then-Aggregate* (evaluating statistical significance and practical relevance on each metric separately before summing net wins), users working with more than 3 metrics—or wishing to pool subtle consistent effects across metrics prior to hypothesis testing—can run the standalone weight-free preparation tool **`HERA.prepare_data`** (ratio-calibrated geometric ECDF composite $C_{ij} = \exp(g_{ij} - 0.5)$) and feed the resulting composite metric directly into Stage 1 **`M1`** (see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank)).
+> **Complement — Aggregate-then-Rank (`M >= 2`, including `M > 3`)**: Whereas `M1_POOLED` implements *Test-then-Aggregate* (evaluating statistical significance and practical relevance on each metric separately before summing net wins), users working with more than 3 metrics—or wishing to pool subtle consistent effects across metrics prior to hypothesis testing—can run the standalone weight-free preparation tool **`HERA.prepare_data`** (ratio-calibrated geometric ECDF composite $C_{ij} = \exp(g_{ij} - 0.5)$) and feed the resulting composite metric directly into Stage 1 **`M1`** (see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank)).
 
 ### Handling Intransitivity (Cycle Detection & Fallback)
 
@@ -101,19 +101,19 @@ Pairwise comparisons across multiple criteria or skewed distributions can theore
 
 ## 3. Operational Modes & Use Cases
 
-HERA offers three orthogonal decision philosophies for multi-metric benchmarking—**Compensatory / Veto** (where $M_2$ may override $M_1$), **Strict Lexicographic Semiorder** (where established higher-priority wins are unbreakable barriers and lower-priority metrics resolve neutral clusters), and **Non-Hierarchical Pooled Net-Wins** (where all metrics contribute equally without imposing a hierarchy):
+HERA's **core framework** (`M1`, `M1_M2`, `M1_M3A`, `M1_M2_M3`) introduces a sequential hierarchical-compensatory ranking logic built on established statistical and MCDA principles. Alongside these core modes, HERA provides **optional classical standard ranking modes** powered by the same effect-size-gated dual-criteria engine—namely **Strict Lexicographic Semiorder** (`M1_M3B`, `M1_M3B_M3B`, where established higher-priority wins are unbreakable barriers and lower-priority metrics resolve neutral clusters) and **Non-Hierarchical Pooled Net-Wins** (`M1_POOLED`, classical equal-weight Copeland)—as well as optional weight-free multi-metric preprocessing (`HERA.prepare_data` $\rightarrow$ `M1`):
 
 ![Flexible Configuration options for Ranking Logic](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/paper/images/features.png)
 
-| Mode | Metrics | Stage Progression | Logical Focus | Recommended Use Case |
-| :--- | :---: | :--- | :--- | :--- |
-| **`M1`** | 1 | Stage 1 only | **Single-Metric** | Evaluating a single primary performance metric. |
-| **`M1_M2`** | 2 | Stage 1 $\rightarrow$ 2 | **Compensatory / Veto** | Balancing primary performance against a secondary compensatory or strict veto criterion. |
-| **`M1_M3A`** | 2 | Stage 1 $\rightarrow$ 3A | **Bounded Lexicographic** | Resolving adjacent primary-metric indifferences ($\pm 1$ step cap) without overriding established primary wins. |
-| **`M1_M3B`** | 2 | Stage 1 $\rightarrow$ 3B | **Lexicographic Semiorder** | Fully resolving arbitrarily sized $M_1$-neutral clusters via $M_2$ while strictly protecting all $M_1$ wins. |
-| **`M1_M2_M3`** | 3 | Stage 1 $\rightarrow$ 2 $\rightarrow$ 3 (3A & 3B) | **Full Compensatory Hierarchy** | Multi-criteria sequential benchmarking where $M_1$ sorts, $M_2$ compensates/corrects, and $M_3$ locally adjusts and refines. |
-| **`M1_M3B_M3B`** | 3 | Stage 1 $\rightarrow$ 3B($M_2$) $\rightarrow$ 3B($M_3$) | **Strict Lexicographic Semiorder** | Strict non-compensatory priority ($M_1 \gg M_2 \gg M_3$): $M_2$ resolves $M_1$-neutral clusters and $M_3$ resolves $(M_1 \land M_2)$-neutral clusters with full Pareto-monotonicity. |
-| **`M1_POOLED`** | 2 or 3 | Pooled Stage 1 only | **Non-Hierarchical Pooled (Copeland)** | Equally important metrics without a priori hierarchy: aggregates significant & relevant `Wins - Losses` across all metrics with scale-invariant tie-breaking. |
+| Mode | Category | Metrics | Stage Progression | Logical Focus | Recommended Use Case |
+| :--- | :---: | :---: | :--- | :--- | :--- |
+| **`M1`** | **HERA Core** | 1 | Stage 1 only | **Single-Metric** | Evaluating a single primary performance metric (also the target for `HERA.prepare_data`). |
+| **`M1_M2`** | **HERA Core** | 2 | Stage 1 $\rightarrow$ 2 | **Compensatory Correction** | Balancing primary performance against a secondary compensatory rank-correction criterion. |
+| **`M1_M3A`** | **HERA Core** | 2 | Stage 1 $\rightarrow$ 3A | **Bounded Lexicographic** | Resolving adjacent primary-metric indifferences ($\pm 1$ step cap) without overriding established primary wins. |
+| **`M1_M2_M3`** | **HERA Core** | 3 | Stage 1 $\rightarrow$ 2 $\rightarrow$ 3 (3A & 3B) | **Full Compensatory Hierarchy** | Multi-criteria sequential benchmarking where $M_1$ sorts, $M_2$ compensates/corrects, and $M_3$ locally adjusts and refines. |
+| **`M1_M3B`** | Optional Classical | 2 | Stage 1 $\rightarrow$ 3B | **Lexicographic Semiorder** | Fully resolving arbitrarily sized $M_1$-neutral clusters via $M_2$ while strictly protecting all $M_1$ wins. |
+| **`M1_M3B_M3B`** | Optional Classical | 3 | Stage 1 $\rightarrow$ 3B($M_2$) $\rightarrow$ 3B($M_3$) | **Strict Lexicographic Semiorder** | Strict non-compensatory priority ($M_1 \gg M_2 \gg M_3$): $M_2$ resolves $M_1$-neutral clusters and $M_3$ resolves $(M_1 \land M_2)$-neutral clusters with full Pareto-monotonicity. |
+| **`M1_POOLED`** | Optional Classical | 2 or 3 | Pooled Stage 1 only | **Non-Hierarchical Pooled (Copeland)** | Equally important metrics without a priori hierarchy: aggregates significant & relevant `Wins - Losses` across all metrics with scale-invariant tie-breaking. |
 
 ---
 

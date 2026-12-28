@@ -17,11 +17,25 @@
     performance. Metrics where lower values represent better performance (e.g.,
     error rates, loss, or latency/runtime) must be inverted prior to input.
 
+### Example Input Table (`Accuracy.csv`)
+
+Every metric file follows the exact same tabular structure (column 1 = subject identifier, columns `2..end` = candidate/method scores, empty cells or `NA`/`NaN` for missing values):
+
+```csv
+Subject_ID,Method_A,Method_B,Method_C
+S01,0.842,0.815,0.790
+S02,0.871,0.829,
+S03,0.855,NA,0.804
+S04,0.863,0.838,0.812
+```
+
+All other metric files in the same folder (e.g., `Precision.csv`, `SNR.csv`) must use the **exact same `Subject_ID` row order** and **identical candidate column headers**.
+
 ---
 
-## Multi-Metric Data Preparation (*M* ≥ 2, Aggregate-then-Rank)
+## Multi-Metric Data Preparation (Aggregate-then-Rank)
 
-When benchmarking across more than 3 metrics (or when an **Aggregate-then-Rank**
+When benchmarking across more than 3 metrics ($M \ge 2$, or when an **Aggregate-then-Rank**
 single-stage `'M1'` evaluation is preferred over HERA's per-metric modes), use
 the standalone preparation utility **`HERA.prepare_data`** (backed by
 `HERA.stats.aggregate_metrics`). It combines an arbitrary number of paired

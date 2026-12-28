@@ -18,7 +18,7 @@ The final ranking is achieved through a multi-stage sequential process:
     * **Step 1: Win Count**: Datasets are primarily sorted by the number of statistically significant and practically relevant wins.
     * **Step 2: Cliff's Delta (d)**: If Win Counts are equal, the pairwise stochastic dominance (`d_val`) between adjacent tied datasets decides (requires `abs(d_val) > 1e-9`).
     * **Step 3: Mean Value**: If `d_val` is neutral (within numerical tolerance $\epsilon = 10^{-9}$), the raw mean value of Metric 1 serves as the final tie-breaker.
-2. **Compensatory Correction (Metric 2)**: The baseline ranking from Stage 1 is iteratively adjusted via global pairwise comparisons. If a lower-ranked dataset shows a statistically significant and practically relevant win over a higher-ranked one according to Metric 2, their positions are swapped. This unifies compensatory and strict veto logic, allowing Metric 2 to override the primary ordering whenever a robust superiority in the secondary criterion is established.
+2. **Compensatory Correction (Metric 2)**: The baseline ranking from Stage 1 is iteratively adjusted via global pairwise comparisons. If a lower-ranked dataset shows a statistically significant and practically relevant win over a higher-ranked one according to Metric 2, their positions are swapped. Unlike weighted-sum approaches, a robust superiority in the secondary criterion always corrects the primary ordering independently of the advantage magnitude in Metric 1.
 3. **Local Adjustment and Refinement (Metric 3)**: Metric 3 (using Sublogic 1 / Logic 3A and Sublogic 2 / Logic 3B) specifically resolves local indifferences where the preceding hierarchy remained neutral:
     * **Sublogic 1 (Logic 3A - Constrained Local Correction)**: One-time swap of adjacent datasets if Metric 2 was neutral (in `M1_M2_M3` mode, or Metric 1 in `M1_M3A` mode) and the active tie-breaker shows a statistically significant and practically relevant win.
     * **Sublogic 2 (Logic 3B - Indifference / Cluster Resolution)**: Iterative swaps of adjacent datasets within neutral clusters where all higher-priority metrics were neutral (`M1` in `M1_M3B` and Stage 2 of `M1_M3B_M3B`; `M1` AND `M2` in `M1_M2_M3` and Stage 3 of `M1_M3B_M3B`), preserving all higher-priority wins as strict invariants.
@@ -62,17 +62,17 @@ When running `results = HERA.run_ranking(...)`, the returned structure contains 
 | `a_r_all` | `[Pairs x M]` | BCa acceleration factors (a) for RelDiff. |
 | `all_p_value_matrices` | `{1 x M}` | Cell array of raw p-values (Wilcoxon). |
 | `all_alpha_matrices` | `{1 x M}` | Cell array of Holm-Bonferroni corrected alphas. |
-| `all_sig_matrices` | `{1 x M}` | Logical matrices indicating significant wins. |
+| `all_sig_matrices` | `{1 x M}` | Logical matrices indicating statistically significant and practically relevant wins. |
 | **Diagnostics** | | |
-| `swap_details.metric1_wins` | `[N x 1]` | Counts of how many significant wins each dataset had on metric 1. (Initial sorting basis). |
+| `swap_details.metric1_wins` | `[N x 1]` | Counts of how many statistically significant and practically relevant wins each dataset had on metric 1. (Initial sorting basis). |
 | `swap_details.pooled_wins` | `[N x 1]` | Total statistically significant and practically relevant wins summed across all metrics in `M1_POOLED` mode (empty otherwise). |
 | `swap_details.pooled_losses` | `[N x 1]` | Total statistically significant and practically relevant losses summed across all metrics in `M1_POOLED` mode (empty otherwise). |
 | `swap_details.pooled_net_scores` | `[N x 1]` | Pooled Copeland net-win scores (`pooled_wins - pooled_losses`) in `M1_POOLED` mode (empty otherwise). |
 | `swap_details.wins_per_metric` | `[N x M]` | Matrix of significant and practically relevant win counts per dataset and metric in `M1_POOLED` mode (empty otherwise). |
 | `swap_details.losses_per_metric` | `[N x M]` | Matrix of significant and practically relevant loss counts per dataset and metric in `M1_POOLED` mode (empty otherwise). |
-| `swap_details.pairwise_swaps_metric1` | `[Pairs x 5]` | Significant wins for Metric 1: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
-| `swap_details.pairwise_swaps_metric2` | `[Pairs x 5]` | Significant wins for Metric 2: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
-| `swap_details.pairwise_swaps_metric3` | `[Pairs x 5]` | Significant wins for Metric 3: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
+| `swap_details.pairwise_swaps_metric1` | `[Pairs x 5]` | Statistically significant and practically relevant wins for Metric 1: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
+| `swap_details.pairwise_swaps_metric2` | `[Pairs x 5]` | Statistically significant and practically relevant wins for Metric 2: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
+| `swap_details.pairwise_swaps_metric3` | `[Pairs x 5]` | Statistically significant and practically relevant wins for Metric 3: [Winner_Idx, Loser_Idx, p_val, d_val, r_val]. |
 | `swap_details.results_metric1` | `{Pairs x 7}` | Raw comparison data for Metric 1: [Winner_Name, Loser_Name, p_val, d_val, r_val, Winner_Idx, Loser_Idx]. |
 | `swap_details.results_metric2` | `{Pairs x 7}` | Raw comparison data for Metric 2: [Winner_Name, Loser_Name, p_val, d_val, r_val, Winner_Idx, Loser_Idx]. |
 | `swap_details.results_metric3` | `{Pairs x 7}` | Raw comparison data for Metric 3: [Winner_Name, Loser_Name, p_val, d_val, r_val, Winner_Idx, Loser_Idx]. |
@@ -121,3 +121,69 @@ When running `results = HERA.run_ranking(...)`, the returned structure contains 
 | `meta.bootstrap_B.thresholds` | int | Final determined B used for Thresholds computation (`0` when all thresholds are user-defined fixed). |
 | `meta.bootstrap_B.ci` | int | Final determined B used for BCa CI computation. |
 | `meta.bootstrap_B.ranks` | int | Final determined B used for Rank computation. |
+
+---
+
+## Generated Output Folder & Reports Guide
+
+Every run creates a timestamped directory `Ranking_<Timestamp>/` inside `output_dir` (enabled across MATLAB, Standalone Runtime, and Python):
+
+| File / Report | Created When | Contents |
+| :--- | :--- | :--- |
+| `Final_Report_<ts>.pdf` | `create_reports: true` | Consolidated executive PDF: Final Ranking summary, Borda sensitivity (if active), Win-Loss matrix, Sankey diagram (multi-stage modes), and Rank distribution histogram. |
+| `PDF/Ranking_Report_<ts>.pdf` | `create_reports: true` | Step-by-step intermediate ranking barplots (or pooled Net-Win barplot in `M1_POOLED`) and all detailed pairwise comparison panels (p-value, Cliff's Delta, RelDiff). |
+| `PDF/Bootstrap_Report_<ts>.pdf` | `create_reports: true` | Distributions of bootstrapped thresholds, raw effect sizes, BCa bias ($z_0$), acceleration ($a$), and CI widths. |
+| `PDF/Convergence_Report_<ts>.pdf` | `create_reports: true` | Global and per-metric convergence trajectories (and elbow markers if triggered) for Thresholds, BCa CIs, and Rank Stability. |
+| `Final_Ranking_<ts>.png` & `Graphics/` | `create_reports: true` | Individual 300 DPI PNG exports organized by category (`Ranking/`, `Detail_Comparison/`, `CI_Histograms/`, `Threshold_Analysis/`). |
+| `Output/*_results.csv` | Always | Final ranking table with Rank CI bounds and `Mean ± SD` per metric. |
+| `Output/*_log.csv` | Always | Full pairwise comparison audit log (`p`, Holm threshold, `d`, `RelDiff`, BCa CIs, `Win`, `Power`, `Swap`, `Reason`). |
+| `Output/*_sensitivity_details.csv` | Sensitivity active | Borda consensus ranks, normalized scores, and ranks across all tested hierarchy permutations. |
+| `Output/*_BCa_Correction_Factors.csv` & `*_bootstrap_rank.csv` | `create_csvs: true` *(default unless `quiet_mode: true`)* | Detailed BCa ($z_0$, $a$) factors and empirical bootstrap rank frequencies. |
+| `Output/data_<ts>.json` | Always | Complete machine-readable archive (inputs metadata, config, thresholds, `stats_calcs`, `results`). |
+| `configuration.json` | Always | Reusable config file to reproduce the exact run across MATLAB, Standalone, and Python. |
+| `Ranking_<ts>.txt` | Always | Complete console diary transcript (automatically backfilled in Python SDK runs). |
+
+### Reading `Output/data_*.json` for Downstream Analysis
+
+=== "Python"
+
+    ```python
+    import json
+
+    with open("Ranking_20261227_120000/Output/data_20261227_120000.json", "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    names = data["dataset_names"]
+    ranks = data["results"]["final_rank"]
+    cliffs_d = data["stats_calcs"]["d_vals_all"]
+    d_thresh = data["thresholds"]["d_thresh"]
+    ```
+
+=== "MATLAB"
+
+    ```matlab
+    data = jsondecode(fileread('Ranking_20261227_120000/Output/data_20261227_120000.json'));
+
+    names    = data.dataset_names;
+    ranks    = data.results.final_rank;
+    cliffs_d = data.stats_calcs.d_vals_all;
+    d_thresh = data.thresholds.d_thresh;
+    ```
+
+---
+
+## Data Preparation Return Structure (`HERA.prepare_data`)
+
+Calling `[C, diag, files] = HERA.prepare_data(...)` in MATLAB (or `prepared = hera.prepare_data(...)` in Python) returns:
+
+| Field | Type / Shape | Description |
+| :--- | :--- | :--- |
+| `composite_matrix` | `[n x N]` double / NumPy | Prepared Stage 1 (`'M1'`) composite scores in $(e^{-0.5}, e^{0.5}) \approx (0.6065, 1.6487)$. |
+| `diagnostics.spearman_corr` | `[M x M]` double / NumPy | Pairwise Spearman correlation matrix on the polarity-aligned active cell support. |
+| `diagnostics.high_collinearity_pairs` | `[K x 3]` double / NumPy | Redundant metric pairs `[m1, m2, rho]` where $\|\rho\| \ge \text{collinearity\_threshold}$. |
+| `diagnostics.constant_metrics` | `[1 x M]` logical | Flags metrics with spread `<= constant_tol` (mapped to neutral $u = 0.5$). |
+| `diagnostics.all_nan_metrics` | `[1 x M]` logical | Flags all-`NaN` metrics excluded under `omitnan`. |
+| `diagnostics.valid_cell_fraction` | double | Fraction of non-`NaN` cells in `composite_matrix`. |
+| `diagnostics.min_pairwise_valid_count` / `min_pairwise_completeness` | int / double | Lowest valid paired subject count (and fraction) across all candidate pairs. |
+| `diagnostics.partial_cell_count` | int | Number of cells aggregated with fewer than $M$ metrics under `omitnan`. |
+| `output_files` | struct / dict | Paths to exported `.csv`/`.xlsx` (`data_file`), `_preparation_report.json` (`report_json`), and `.txt` (`report_txt`). |

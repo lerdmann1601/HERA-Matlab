@@ -200,7 +200,10 @@ Aggregate an arbitrary number of metric files into a weight-free, ratio-calibrat
   * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> prepare "/absolute/path/to/prepare_config.json"`
   * **Windows**: `HERA_Runtime.exe prepare "C:\absolute\path\to\prepare_config.json"`
 
-For the JSON schema and all customizable thresholds, see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank).
+For the JSON schema and all customizable thresholds, see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank).
+
+> [!TIP]
+> **Getting All Reports & Reusing JSON Configs:** Every standalone run generates all 4 PDF reports, PNG plots, CSVs, `Output/data_*.json`, and `configuration.json` by default (`create_reports: true`). The exported `configuration.json` can be re-run directly in MATLAB, the Standalone App, or Python (`hera-python`). See the [Output & Report Control Matrix](Configuration_&_Parameters.md#output-report-control-matrix).
 
 ---
 

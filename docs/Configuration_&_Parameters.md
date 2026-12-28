@@ -1,7 +1,9 @@
 # Configuration Reference
 
-To run HERA with a configuration file (for a single reproducible run, automated scripts, or batch processing), create a `.json` file (e.g.,
-`analysis_config.json`). Below is the complete list of available parameters.
+To run HERA with a configuration file (for a single reproducible run, automated scripts, or batch processing), create a `.json` file (e.g., `analysis_config.json`). Below is the complete list of available parameters.
+
+> [!TIP]
+> **One JSON File, All Interfaces:** The exact same `analysis_config.json` works across **MATLAB** (`HERA.start_ranking('configFile', 'analysis_config.json')`), the **Standalone App** (`HERA_Launcher.command configFile "analysis_config.json"`), and **Python / Jupyter** (`hera.start_ranking('configFile', 'analysis_config.json', nargout=0)` or `json.load` → `hera.run_ranking(cfg['userInput'])`).
 
 > [!IMPORTANT]
 > **Use Default Parameters:** It is strongly recommended to use the provided
@@ -163,6 +165,56 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 
 ---
 
+## Fixed & Mixed Effect-Size Thresholds (JSON Examples)
+
+Use `fixed_d_thresh` and/or `fixed_rel_thresh` whenever domain-specific minimum effect sizes are established a priori. Leaving an entry as `null` (or `[]` / `NaN` in MATLAB/Python) keeps that specific metric or effect size data-driven via Percentile Bootstrap:
+
+=== "All Fixed (Skips Threshold Bootstrap)"
+
+    ```json
+    {
+      "userInput": {
+        "folderPath": "/Path/To/Data",
+        "fileType": ".csv",
+        "metric_names": ["Accuracy", "Sensitivity", "Precision"],
+        "ranking_mode": "M1_M2_M3",
+        "output_dir": "/Path/To/Results",
+        "fixed_d_thresh": [0.33, 0.33, 0.25],
+        "fixed_rel_thresh": [0.05, 0.05, 0.03],
+        "fixed_rel_sem_cap": false
+      }
+    }
+    ```
+
+=== "Mixed Fixed + Dynamic (With SEM Floor)"
+
+    ```json
+    {
+      "userInput": {
+        "folderPath": "/Path/To/Data",
+        "fileType": ".csv",
+        "metric_names": ["Accuracy", "Sensitivity"],
+        "ranking_mode": "M1_M2",
+        "output_dir": "/Path/To/Results",
+        "fixed_d_thresh": [0.33, null],
+        "fixed_rel_thresh": [0.05, null],
+        "fixed_rel_sem_cap": true
+      }
+    }
+    ```
+
+## Output & Report Control Matrix
+
+| Preset | `create_reports` | `create_csvs` | `quiet_mode` | Generated Files in `Ranking_<Timestamp>/` |
+| :--- | :---: | :---: | :---: | :--- |
+| **Full Suite (Default)** | `true` | `true` *(auto)* | `false` | All **4 PDF reports**, high-res **PNGs**, all **CSVs**, `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` |
+| **Data-Only (Fast)** | `false` | `true` *(auto)* | `false` | All **CSVs**, `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` (no PDFs/PNGs) |
+| **Minimal In-Memory** | `false` | `false` | `true` | `Output/*_results.csv`, `Output/*_log.csv`, `Output/*_sensitivity_details.csv` (if active), `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` — omits intermediate BCa/bootstrap CSVs, PNGs, and PDFs (returned struct/dict stays complete) |
+
+*(Additional toggles: `run_sensitivity_analysis: false` skips permutation sensitivity & `Borda_Plot.png`; `run_power_analysis: false` skips empirical power resampling.)*
+
+---
+
 ## Multi-Metric Data Preparation Configuration (`HERA.prepare_data`)
 
 When aggregating $M \ge 2$ metrics (including $M > 3$) prior to Stage 1 (`'M1'`) via `HERA.prepare_data` or `HERA.start_ranking('prepare', 'prepare_config.json')`, all thresholds and I/O defaults are centrally defined in `HERA.default().prepare` and customizable via JSON (top-level keys or wrapped under `"prepareConfig"` / `"prepare"`), MATLAB structs, or the interactive Manual CLI:
@@ -188,4 +240,4 @@ When aggregating $M \ge 2$ metrics (including $M > 3$) prior to Stage 1 (`'M1'`)
 | `save_reports` | bool | `true` | `true` / `false` | Export `<composite_name>_preparation_report.json` and `.txt` alongside the composite table. |
 | `quiet` | bool | `false` | `true` / `false` | Suppress non-fatal console output and advisory warnings. |
 
-👉 [Input Data Specification & Preparation JSON Example](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank)
+👉 [Input Data Specification & Preparation JSON Example](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank)

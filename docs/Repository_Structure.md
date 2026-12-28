@@ -55,3 +55,41 @@ HERA-Matlab/
 ├── license.txt                    % License File
 └── README.md                      % Global Documentation
 ```
+
+## Architecture & Developer Guide
+
+### Execution Pipeline
+
+```text
+HERA.start_ranking (CLI / JSON / runtest / convergence / prepare)
+  └── HERA.run_ranking (Programmatic API & Pipeline Controller)
+        ├── HERA.run.setup_environment  (defaults via HERA.default, validation, RNG substreams, parpool)
+        ├── HERA.load_data              (CSV/XLSX column-safe ingestion or custom_data, pairing checks)
+        ├── HERA.run.execute_analysis   (thresholds, BCa CIs, calculate_ranking, Borda, cluster bootstrap, power)
+        └── HERA.run.export_results     (generate_output CSVs, generate_plots PNGs/PDFs, data_*.json)
+```
+
+Optional preprocessing runs upstream via `HERA.prepare_data` → `HERA.stats.aggregate_metrics` and exports a Stage 1 (`'M1'`) composite table alongside diagnostic JSON/TXT reports.
+
+### Core Engineering Conventions
+
+* **Single Source of Truth**: Every default and threshold lives in `+HERA/default.m` and merges via `HERA.start.Utils.fill_defaults` + `Utils.clean_struct` (never hardcode thresholds or use bare `logical('false')`).
+* **100 % Localization**: All user-facing console messages, warnings, errors, plots, and report labels reside in `+HERA/language/en.json`.
+* **Pure Mathematical Kernels**: Keep statistical logic filesystem-free in `+HERA/+stats/`.
+* **Local Quality Gates** (required before PR/merge):
+
+```matlab
+% 1. Static analysis gate (must report 0 errors, 0 warnings, 0 info)
+run('.github/scripts/check_code_issues.m');
+
+% 2. Full 4-suite MATLAB validation + native statement coverage
+addpath('tests');
+run_HERA_tests(true);
+```
+
+```bash
+# 3. Python wrapper, launcher, packaging & simulation unit tests
+python3 -m unittest discover -s tests/python -v
+```
+
+See [Automated Build & Release](Automated_Build.md) for packaging `.mltbx`, standalone Runtime, and PyPI artifacts, and [`CONTRIBUTING.md`](https://github.com/lerdmann1601/HERA-Matlab/blob/main/CONTRIBUTING.md) for collaboration guidelines.

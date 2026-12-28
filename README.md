@@ -55,12 +55,13 @@ For more information please refer to the Project
 
 ## Key Features
 
-* **Hierarchical-Compensatory, Lexicographic & Pooled Logic**: Define up to three metrics
-  and choose between compensatory/veto rank correction (`M1_M2`, `M1_M2_M3`),
-  strictly non-compensatory lexicographic semiorder modes (`M1_M3A`, `M1_M3B`, `M1_M3B_M3B`)
-  that resolve neutral clusters while keeping higher-priority wins intact, or
-  non-hierarchical equal-weight pooled net-wins (`M1_POOLED`, effect-size-gated Copeland).
-* **Weight-Free Multi-Metric Data Preparation (`M >= 2`)**: Standalone
+* **Hierarchical-Compensatory Core Logic (+ Optional Classical Modes)**: Define up to three metrics
+  using HERA's core hierarchical-compensatory framework (`M1`, `M1_M2`, `M1_M3A`,
+  `M1_M2_M3`)—or optionally switch to classical standard ranking modes powered by
+  the same effect-size-gated engine: strictly non-compensatory lexicographic
+  semiorder (`M1_M3B`, `M1_M3B_M3B`) or non-hierarchical equal-weight Copeland
+  net-wins (`M1_POOLED`).
+* **Optional Multi-Metric Data Preparation (`M >= 2`)**: Standalone
   `HERA.prepare_data` utility (MATLAB, Standalone Runtime, and Python) that
   aggregates arbitrary metric counts (`M > 3`) via global ECDF mid-ranks,
   unweighted geometric mean (soft-veto), and exponential ratio calibration into a
@@ -150,9 +151,17 @@ Run HERA without a MATLAB license:
 
 ---
 
-## Quick Start (MATLAB Toolbox)
+## Quick Start
 
-### 1. Interactive Mode (Recommended for Beginners)
+> [!TIP]
+> **Using Python or the Standalone App?**
+>
+> * **Python / Jupyter (no MATLAB license):** `pip install hera-matlab` → `python3 -m hera_matlab.install_runtime` → `hera-python script.py` (or `hera-python --install-kernel`). Run the **same JSON config** via `hera.start_ranking('configFile', 'config.json', nargout=0)` or pass NumPy/Pandas arrays via `hera.run_ranking(config)`—all PDF/PNG/CSV/JSON reports are created automatically by default. See the [Python & Jupyter Guide](https://lerdmann1601.github.io/HERA-Matlab/Python_Integration).
+> * **Standalone App (macOS Apple Silicon, no license):** Download `HERA_Runtime_*.zip`, run the installer, and double-click `HERA_Launcher.command` (or pass `configFile "/path/to/config.json"`). See the [Standalone Runtime Guide](https://lerdmann1601.github.io/HERA-Matlab/Standalone_Runtime).
+
+### MATLAB Toolbox
+
+#### 1. Interactive Mode (Recommended for Beginners)
 
 The interactive command-line interface guides you through every step of the configuration,
 from data selection to statistical parameters.
@@ -163,7 +172,7 @@ At any point, you can exit the interface by typing `exit` or `quit` or `q`.
 HERA.start_ranking()
 ```
 
-### 2. Config-Driven Mode (Single Run, Automated, or Server)
+#### 2. Config-Driven Mode (Single Run, Automated, or Server)
 
 For reproducible research, automated scripts, or headless runs (whether performing a single analysis run or batch processing), use a JSON configuration file. This bypasses interactive prompts and ensures fully reproducible parameters:
 
@@ -173,7 +182,7 @@ HERA.start_ranking('configFile', 'config.json')
 
 For more details on configuration parameters and templates, see [Configuration & Parameters](https://lerdmann1601.github.io/HERA-Matlab/Configuration_&_Parameters).
 
-### 3. Unit Test Mode
+#### 3. Unit Test Mode
 
 Run the built-in validation suite to ensure HERA is working correctly on your system.
 For more details, see the [Testing](#testing) section.
@@ -186,7 +195,7 @@ HERA.start_ranking('runtest', 'true')
 HERA.start_ranking('runtest', 'true', 'logPath', '/path/to/logs')
 ```
 
-### 4. Convergence Analysis
+#### 4. Convergence Analysis
 
 Perform a robust scientific validation of the default convergence parameters.
 For more details, see [Convergence Analysis](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Analysis).
@@ -200,6 +209,18 @@ HERA.start_ranking('convergence', 'true', 'logPath', '/path/to/logs')
 
 % Run analysis using a JSON configuration file
 HERA.start_ranking('convergence', 'path/to/config.json')
+```
+
+#### 5. Multi-Metric Data Preparation (*M* ≥ 2 → Stage 1 `'M1'`)
+
+Aggregate two or more metrics (including `M > 3`) into a single weight-free composite table ready for Stage 1 `'M1'`:
+
+```matlab
+% Interactive CLI wizard (Standard / Manual thresholds / Load JSON config):
+HERA.prepare_data()
+
+% Non-interactive JSON batch mode:
+HERA.start_ranking('prepare', 'path/to/prepare_config.json')
 ```
 
 ---

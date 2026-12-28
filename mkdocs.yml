@@ -12,11 +12,15 @@ theme:
   features:
     - navigation.tabs
     - navigation.sections
+    - navigation.path
+    - navigation.footer
     - navigation.top
+    - toc.follow
     - search.suggest
     - search.highlight
     - content.code.copy
     - content.table.scroll
+    - content.tabs.link
   palette:
     - scheme: default
       primary: white
@@ -36,6 +40,8 @@ markdown_extensions:
   - admonition
   - pymdownx.details
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
   - attr_list
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
@@ -53,19 +59,24 @@ extra_css:
 
 nav:
   - Home: index.md
-  - Overview: overview.md
-  - User Guide:
+  - Getting Started:
+    - Overview: overview.md
+    - Input Data & Preparation: Input_Data_Specification.md
+    - Example Analyses: Example_Analysis.md
+  - User Guides:
+    - MATLAB Toolbox & API: Advanced_Usage.md
+    - Python & Jupyter: Python_Integration.md
+    - Standalone Runtime App: Standalone_Runtime.md
+  - Reference:
+    - Configuration & Parameters: Configuration_&_Parameters.md
+    - Bootstrap Settings: Bootstrap_Configuration.md
+    - Results, JSON & Reports: Results_Structure_Reference.md
+  - Methodology:
     - Theoretical Background: Methodology.md
     - Ranking Modes: Ranking_Modes_Explained.md
     - Convergence Modes: Convergence_Modes.md
-    - Methodological Guidelines: Methodological_Guidelines_&_Limitations.md
-    - Example Analysis: Example_Analysis.md
-    - Input Specification: Input_Data_Specification.md
-    - Configuration & Parameters: Configuration_&_Parameters.md
-    - Bootstrap Settings: Bootstrap_Configuration.md
-    - Convergence Analysis: Convergence_Analysis.md
-    - MATLAB & Advanced Usage: Advanced_Usage.md
-    - Results Structure: Results_Structure_Reference.md
-    - Python Integration: Python_Integration.md
-    - Standalone Runtime: Standalone_Runtime.md
-    - Automated Build: Automated_Build.md
+    - Convergence Validation: Convergence_Analysis.md
+    - Guidelines & Limitations: Methodological_Guidelines_&_Limitations.md
+  - Development:
+    - Repository & Architecture: Repository_Structure.md
+    - Automated Build & Release: Automated_Build.md

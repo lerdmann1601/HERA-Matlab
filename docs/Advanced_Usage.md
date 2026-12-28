@@ -111,7 +111,10 @@ res = HERA.run_ranking(struct( ...
     'ranking_mode', 'M1', 'output_dir', pwd));
 ```
 
-See [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-m--2-aggregate-then-rank) for all configurable thresholds (defaults centralized in `HERA.default().prepare`).
+See [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank) for all configurable thresholds (defaults centralized in `HERA.default().prepare`).
+
+> [!TIP]
+> **Controlling Reports & Outputs:** Both `HERA.start_ranking('configFile', ...)` and `HERA.run_ranking(userInput)` generate all 4 PDF reports, PNG figures, CSVs, and `Output/data_*.json` by default (`create_reports = true`). Set `create_reports = false` for faster data-only runs, or add `quiet_mode = true, create_csvs = false` to also skip intermediate BCa/bootstrap CSVs. See the [Output & Report Control Matrix](Configuration_&_Parameters.md#output-report-control-matrix).
 
 ---
 

@@ -100,3 +100,18 @@ This matrix visualizes the pairwise comparisons between methods. Blue indicates 
 
 ![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/data/results/HERA_Example_2/Graphics/Ranking/Win_Loss_Matrix_Example_2.png#gh-light-mode-only)
 ![Win-Loss Matrix](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/assets/examples/Win_Loss_Matrix_Example_2_dark.png#gh-dark-mode-only)
+
+---
+
+## Additional Empirical Benchmarks in the Repository (Examples 3–5 & Simulation Suite)
+
+Beyond the synthetic MRI walkthroughs above, the repository includes three real-world empirical datasets and a Monte Carlo ground-truth benchmark suite (with reference outputs and baseline comparisons inside `data/results/`):
+
+| Dataset / Suite | Domain | Candidates ($N$) × Blocks ($n$) | Metrics & Baseline Comparisons | Location |
+| :--- | :--- | :---: | :--- | :--- |
+| **Example 3** | Clinical ML (*Cardiovascular Disease*) | 10 × 50 | AUC, Sensitivity, Specificity vs. Friedman/Nemenyi & Borda | `data/examples/Example_3/` |
+| **Example 4** | Meteorological ML (*WeatherAUS*) | 10 × 50 | Recall, F1, Precision vs. Bayesian Wilcoxon (ROPE ±0.01) & Borda | `data/examples/Example_4/` |
+| **Example 5** | LLM Evaluation (*MMLU-Pro, Leaderboard V2*) | 12 × 30 | Accuracy (Stage 1 `'M1'`) vs. official point-estimate leaderboard | `data/examples/Example_5/` |
+| **Benchmark Simulation** | Synthetic Ground-Truth (2,400 trials) | 10–14 × 25–100 | HERA vs. TOPSIS, Borda Count & Wilcoxon-Copeland | `data/utils/run_simulation.py` |
+
+See [`data/README.md`](https://github.com/lerdmann1601/HERA-Matlab/blob/main/data/README.md) for dataset provenance, stratified block construction, and reproduction commands.

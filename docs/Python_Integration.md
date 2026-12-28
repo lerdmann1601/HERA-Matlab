@@ -86,6 +86,14 @@ Then select **`Python (HERA-Matlab)`** in the kernel picker of JupyterLab, Jupyt
 
 ## 2. Usage Modes
 
+Choose the workflow that fits your task—every mode can generate the **complete suite of PDF reports, PNG plots, CSV tables, and `data_*.json` archives** automatically:
+
+| Workflow | Best For | How to Call |
+| :--- | :--- | :--- |
+| **Mode A: JSON Config File** | Reproducible single runs, batch pipelines, reusing configs exported by MATLAB/Standalone | `hera.start_ranking('configFile', 'analysis_config.json', nargout=0)` |
+| **Mode A+: Load & Tweak JSON in Python** | Parameter sweeps or adjusting paths/settings dynamically before running | `cfg = json.load(f)` → modify `cfg['userInput']` → `hera.run_ranking(cfg['userInput'])` |
+| **Mode B: Direct NumPy / Pandas** | Jupyter Notebooks & ML pipelines with data already in memory | `results = hera.run_ranking(config, nargout=1)` |
+
 ### A. File- & Config-Based Analysis (Single Run or Automated Pipeline)
 
 In this mode, HERA executes a complete analysis based on a JSON configuration file—whether for a single standalone analysis, automated batch processing, or server pipelines. It automatically generates all PDF reports, figures, and CSV/JSON output tables on disk without requiring interactive user prompts.
@@ -96,20 +104,52 @@ In this mode, HERA executes a complete analysis based on a JSON configuration fi
 > file via `hera.start_ranking('configFile', '...')` or pass data directly as
 > NumPy/Pandas structures via `hera.run_ranking(config)` (Mode B below).
 
-```python
-import hera_matlab
+Minimal `analysis_config.json`:
 
-# Initialize Runtime
-hera = hera_matlab.initialize()
-
-# Run with JSON configuration
-# Outputs (PDFs, Images) will be saved to the 'output_dir' defined in the config
-hera.start_ranking('configFile', 'analysis_config.json', nargout=0)
-
-hera.terminate()
+```json
+{
+  "userInput": {
+    "folderPath": "/path/to/data_folder",
+    "fileType": ".csv",
+    "metric_names": ["Accuracy", "Precision", "Throughput"],
+    "ranking_mode": "M1_M2_M3",
+    "output_dir": "/path/to/results",
+    "create_reports": true
+  }
+}
 ```
 
-See [Configuration & Parameters](https://lerdmann1601.github.io/HERA-Matlab/Configuration_%26_Parameters) for a complete list of available options.
+=== "Run JSON directly"
+
+    ```python
+    import hera_matlab
+
+    with hera_matlab.initialize() as hera:
+        # Outputs (PDFs, PNGs, CSVs, data_*.json, Ranking_*.txt) are saved to 'output_dir'
+        hera.start_ranking('configFile', 'analysis_config.json', nargout=0)
+    ```
+
+=== "Load, modify JSON & get Python dict"
+
+    ```python
+    import json
+    import hera_matlab
+
+    with open('analysis_config.json', 'r', encoding='utf-8') as f:
+        cfg = json.load(f)['userInput']
+
+    # Override paths or report options dynamically in Python
+    cfg['output_dir'] = 'my_python_results'
+    cfg['create_reports'] = True        # Full PDFs + PNGs + CSVs + JSON
+    cfg['plot_theme'] = 'colourblind light'
+
+    with hera_matlab.initialize() as hera:
+        results = hera.run_ranking(cfg, nargout=1)
+
+    print(results['final_rank'])
+    ```
+
+See [Configuration & Parameters](Configuration_&_Parameters.md) for a complete list of available options (including fixed/mixed thresholds).
 
 ### B. Direct Data Integration (NumPy/Pandas)
 
@@ -157,6 +197,16 @@ with hera_matlab.initialize() as hera:
 
 print(f"Final Ranks: {results['final_rank']}")
 ```
+
+#### Controlling Reports, Plots & Speed
+
+Just like MATLAB and the Standalone App, `hera.run_ranking(...)` and `hera.start_ranking('configFile', ...)` generate **all outputs automatically by default** inside `output_dir/Ranking_<Timestamp>/`:
+
+* **Full Reports (Default)**: `'create_reports': True` — writes all 4 PDF reports (`Final_Report.pdf`, `Ranking_Report.pdf`, `Bootstrap_Report.pdf`, `Convergence_Report.pdf`), 300 DPI PNGs, all CSVs, `data_*.json`, `configuration.json`, and `Ranking_*.txt`. Choose `'plot_theme'` from `'light'`, `'dark'`, `'colourblind light'`, or `'colourblind dark'`.
+* **Data-Only (Faster, no PDFs/PNGs)**: `'create_reports': False` — skips plotting and PDF rendering while still returning the full Python `results` dictionary and saving CSVs, `data_*.json`, `configuration.json`, and the log file.
+* **Minimal In-Memory Speed Mode**: `'create_reports': False, 'quiet_mode': True, 'create_csvs': False` — skips intermediate BCa/bootstrap CSVs, PNGs, and PDFs (while still writing core summary CSVs, `data_*.json`, `configuration.json`, and the log file) and returns the complete Python dictionary.
+
+Console output and MATLAB warnings (`stdout`/`stderr`) are automatically streamed into your terminal or Jupyter notebook cell and backfilled into `Ranking_*.txt`.
 
 > [!NOTE]
 > **Runtime Lifecycle, Thread Safety & Offline Mode:**
@@ -242,7 +292,7 @@ with hera_matlab.initialize() as hera:
     })
 ```
 
-You can also run a preparation JSON config headlessly via `hera.start_ranking('prepare', 'prepare_config.json', nargout=0)`.
+You can also pass a JSON configuration file directly—either `prepared = hera.prepare_data('prepare_config.json')` (returns the Python dict) or headlessly via `hera.start_ranking('prepare', 'prepare_config.json', nargout=0)`. When `save_reports` is `True` (default), `<composite_name>_preparation_report.json` and `.txt` are exported alongside the composite table, and all diagnostic messages/warnings stream inline into Jupyter cells.
 
 ## 6. Build & Release Instructions (For Maintainers)
 
