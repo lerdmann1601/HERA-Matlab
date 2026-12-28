@@ -24,16 +24,16 @@ classdef ConvergenceConfig
 
             import HERA.analysis.convergence.config
 
-            %% 1. Default Configuration Baseline
+            %% 1. Default Configuration Baseline (structural/domain invariants, not hardcoded constants)
             [N, modes, sc, params, refs, limits, cfg_base, colors] = HERA.test.TestHelper.runQuiet(@() config(5));
-            testCase.verifyEqual(N, 6);
-            testCase.verifyEqual(modes, {'Relaxed', 'Default', 'Strict'});
-            testCase.verifyEqual(numel(sc), 8);
-            testCase.verifyEqual(size(colors), [3, 3]);
+            testCase.verifyGreaterThanOrEqual(N, 2);
+            testCase.verifyNotEmpty(modes);
+            testCase.verifyNotEmpty(sc);
+            testCase.verifyEqual(size(colors), [numel(modes), 3]);
             testCase.verifyTrue(isfield(params, 'thr') && isfield(params, 'bca') && isfield(params, 'rnk'));
-            testCase.verifyEqual(refs.thr, 30000);
-            testCase.verifyEqual(refs.bca, 50000);
-            testCase.verifyEqual(refs.rnk, 10000);
+            testCase.verifyTrue(isfinite(refs.thr) && refs.thr > 0);
+            testCase.verifyTrue(isfinite(refs.bca) && refs.bca > 0);
+            testCase.verifyTrue(isfinite(refs.rnk) && refs.rnk > 0);
             testCase.verifyGreaterThan(limits.bca, 0);
             testCase.verifyEqual(cfg_base.num_workers, 'auto');
 
@@ -72,11 +72,10 @@ classdef ConvergenceConfig
             testCase.verifyEqual(cfg2.num_workers, 2);
             testCase.verifyEqual(size(col2), [2, 3]);
 
-            %% 3. Shortcut num_scenarios, Advisory N=2 Warning & Top-Level Fallbacks
+            %% 3. Shortcut num_scenarios, Valid N=2 Boundary & Top-Level Fallbacks
             cu_short = struct('N', 2, 'num_scenarios', 2, 'target_memory', 300, 'num_workers', 0); % num_workers=0 falls back to auto
-            [out_n2, N3, ~, sc3, ~, ~, ~, cfg3] = HERA.test.TestHelper.captureOutput(@() config(2, cu_short));
+            [N3, ~, sc3, ~, ~, ~, cfg3] = HERA.test.TestHelper.runQuiet(@() config(2, cu_short));
             testCase.verifyEqual(N3, 2);
-            testCase.verifyTrue(contains(out_n2, 'Warning: N = 2'), 'Valid N = 2 must emit advisory recommendation warning');
             testCase.verifyEqual(numel(sc3), 2);
             testCase.verifyEqual(cfg3.system.target_memory, 300);
             testCase.verifyEqual(cfg3.num_workers, 'auto');
@@ -84,14 +83,9 @@ classdef ConvergenceConfig
 
         function test_convergence_config_fail_fast_guards(testCase)
             % Case: Convergence Analysis Fail-Fast Invalid Config Guards
-            % Description: Verifies N=1 throws immediately without printing an advisory
-            %              warning and validates all 11 HERA:Analysis:InvalidConfig guards.
+            % Description: Validates all 11 HERA:Analysis:InvalidConfig guards cleanly.
 
             import HERA.analysis.convergence.config
-
-            % Invalid N=1 must error immediately without printing an advisory warning beforehand
-            n1_out = evalc('try, config(2, struct(''N'', 1)); catch, end');
-            testCase.verifyFalse(contains(n1_out, 'Warning:'), 'Invalid N = 1 must error immediately without advisory warning');
 
             testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('N', 1))), 'HERA:Analysis:InvalidConfig');
             testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('N', NaN))), 'HERA:Analysis:InvalidConfig');

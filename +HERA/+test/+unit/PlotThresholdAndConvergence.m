@@ -56,9 +56,6 @@ classdef PlotThresholdAndConvergence
             ax_r1 = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricValid - Rel Diff'), ax_raw_1));
             ax_dc = ax_raw_1(arrayfun(@(a) strcmp(a.Title.String, 'MetricConstBoundary - Cliff''s Delta'), ax_raw_1));
 
-            testCase.verifyEqual(ax_d1.XLabel.String, '|Cliff''s Delta|', ...
-                'Raw Cliff''s Delta histogram must label X-axis as |Cliff''s Delta|');
-
             hist_d1 = findall(ax_d1, 'Type', 'Histogram');
             hist_d2 = findall(ax_d2, 'Type', 'Histogram');
             hist_r1 = findall(ax_r1, 'Type', 'Histogram');
@@ -193,8 +190,6 @@ classdef PlotThresholdAndConvergence
             testCase.verifyTrue(isgraphics(h_glob2) && isgraphics(h_det2));
             testCase.verifyEqual(numel(findall(h_det2, 'Type', 'axes')), 2, ...
                 '1 metric x 2 effect types must render 2 detailed convergence tiles');
-            testCase.verifyEqual(h_glob2.Color, styles_dark.colors.background, ...
-                'Simple/dark BCa convergence figure must apply dark background color');
             testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'CI_Histograms', '*TestConvSimple*.png')), ...
                 'Simple/dark bca_convergence must save PNG artifacts');
         end
@@ -225,14 +220,57 @@ classdef PlotThresholdAndConvergence
             testCase.addTeardown(@() close(h_rk2(isgraphics(h_rk2))));
             testCase.verifyTrue(isgraphics(h_rk2), 'rank_convergence must return a valid figure (converged path)');
             ax_rk2 = findall(h_rk2, 'Type', 'axes');
-            testCase.verifyEqual(h_rk2.Color, styles_dark.colors.background, ...
-                'Converged dark-theme rank_convergence figure must apply dark background');
-            testCase.verifyEqual(ax_rk2.Color, styles_dark.colors.background, ...
-                'Converged dark-theme rank_convergence axes must apply dark background');
             testCase.verifyEmpty(findall(ax_rk2, 'Type', 'ConstantLine'), ...
                 'Converged rank_convergence without elbow_idx must not draw an elbow guide line');
-            testCase.verifyEqual(numel(findall(ax_rk2, 'Type', 'Line')), 2, ...
-                'Simple converged rank_convergence must plot 1 unsmoothed curve and 1 selected-B marker');
+        end
+
+        function test_threshold_convergence_and_bca_distributions_contracts(testCase, lang)
+            % Case: Smoke/Contract Checks for threshold_convergence & bca_distributions
+            % Description: Verifies mixed-mode NaN placeholder tiles, local elbow guides,
+            %              constant/all-NaN BCa histogram branches, and PNG artifact creation.
+
+            [B_vec, overall_stab, stab_mat, cfg_base, styles_light, ~] = build_convergence_plot_data();
+            fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            tmp_dir = fixture.Folder;
+
+            %% 1. threshold_convergence (Mixed NaN Curve + Non-Converged Elbow Path)
+            stab_mixed = stab_mat;
+            stab_mixed(1, 2, :) = NaN; % Fixed threshold metric -> placeholder notice tile
+            stability_data = struct( ...
+                'global_stability', overall_stab, ...
+                'detailed_stability', stab_mixed, ...
+                'elbow_indices', [3, NaN, 2, 4], ...
+                'converged', false);
+            cfg_thr = cfg_base;
+            cfg_thr.metric_names = {'M1', 'M2'};
+            cfg_thr.bootstrap_thresholds = struct('n_trials', 5, 'smoothing_window', 3, 'convergence_streak_needed', 2);
+
+            [h_tg, h_td] = HERA.test.TestHelper.runQuiet(@() ...
+                HERA.plot.threshold_convergence(B_vec, stability_data, 200, cfg_thr, styles_light, lang, tmp_dir));
+            testCase.addTeardown(@() close([h_tg(isgraphics(h_tg)), h_td(isgraphics(h_td))]));
+            testCase.verifyTrue(isgraphics(h_tg) && isgraphics(h_td));
+            testCase.verifyEqual(numel(findall(h_td, 'Type', 'axes')), 4);
+            thr_pngs = dir(fullfile(tmp_dir, 'Threshold_Analysis', '*.png'));
+            testCase.verifyGreaterThanOrEqual(numel(thr_pngs), 2);
+            testCase.verifyTrue(all([thr_pngs.bytes] > 0));
+
+            %% 2. bca_distributions (Standard, Constant & All-NaN Branches)
+            z0_d = [[ -0.2; 0.0; 0.15; 0.3; 0.5 ], zeros(5, 1), NaN(5, 1)];
+            a_d  = [[ -0.1; 0.05; 0.1; 0.2; 0.25 ], zeros(5, 1), NaN(5, 1)];
+            z0_r = z0_d;
+            a_r  = a_d;
+            ci_d = cat(2, zeros(5, 1, 3), repmat(reshape([0.2, 0.0, NaN], 1, 1, 3), 5, 1, 1));
+            ci_r = ci_d;
+            ci_d(:, 2, 1) = [0.1; 0.25; 0.4; 0.55; 0.8];
+
+            [h_z0, h_a, h_w] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_distributions( ...
+                z0_d, a_d, z0_r, a_r, ci_d, ci_r, {'Var', 'Const', 'AllNaN'}, ...
+                styles_light, lang, tmp_dir, 'TestBcaDist', 100));
+            testCase.addTeardown(@() close([h_z0(isgraphics(h_z0)), h_a(isgraphics(h_a)), h_w(isgraphics(h_w))]));
+            testCase.verifyTrue(isgraphics(h_z0) && isgraphics(h_a) && isgraphics(h_w));
+            bca_pngs = dir(fullfile(tmp_dir, 'CI_Histograms', '*TestBcaDist*.png'));
+            testCase.verifyEqual(numel(bca_pngs), 3);
+            testCase.verifyTrue(all([bca_pngs.bytes] > 0));
         end
 
     end

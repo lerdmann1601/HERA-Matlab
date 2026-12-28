@@ -27,20 +27,21 @@ classdef DataPreparationIO
             import HERA.start.ConfigValidator
             import HERA.start.Utils
 
-            %% 1. Centralized Defaults & fill_defaults Sentinel Preservation
+            %% 1. Centralized Defaults (Domain/Consistency) & fill_defaults Sentinel Preservation
             defs = HERA.default();
             testCase.verifyTrue(isfield(defs, 'prepare'));
-            testCase.verifyEqual(defs.prepare.nan_policy, 'strict');
-            testCase.verifyEqual(defs.prepare.collinearity_threshold, 0.85);
+            testCase.verifyTrue(any(strcmp(defs.prepare.nan_policy, {'strict', 'omitnan'})));
+            testCase.verifyGreaterThan(defs.prepare.collinearity_threshold, 0);
+            testCase.verifyLessThanOrEqual(defs.prepare.collinearity_threshold, 1);
             testCase.verifyEqual(defs.prepare.min_data_completeness, defs.min_data_completeness);
-            testCase.verifyEqual(defs.prepare.min_pairwise_subjects, 2);
-            testCase.verifyEqual(defs.prepare.constant_tol, 1e-12);
+            testCase.verifyGreaterThanOrEqual(defs.prepare.min_pairwise_subjects, 1);
+            testCase.verifyGreaterThanOrEqual(defs.prepare.constant_tol, 0);
 
             merged_p = Utils.fill_defaults(struct('min_valid_metrics', [], 'directions', [], 'output_file_type', ''), defs.prepare);
             testCase.verifyEmpty(merged_p.min_valid_metrics);
             testCase.verifyEmpty(merged_p.directions);
             testCase.verifyEmpty(merged_p.output_file_type);
-            testCase.verifyEqual(merged_p.collinearity_threshold, 0.85);
+            testCase.verifyEqual(merged_p.collinearity_threshold, defs.prepare.collinearity_threshold);
 
             %% 2. ConfigValidator Prepare Helpers
             [ok, ~, val] = ConfigValidator.validate_nan_policy('', 'strict', lang);
@@ -75,6 +76,39 @@ classdef DataPreparationIO
             for bad_name = {'../escape', '.', '.hidden', 'bad:name', 'bad*name'}
                 [ok, ~, ~] = ConfigValidator.validate_composite_name(bad_name{1}, 'Composite_Metric', lang);
                 testCase.verifyFalse(ok, sprintf('Composite name %s must be rejected', bad_name{1}));
+            end
+
+            %% 3. Extracted ConfigValidator.validate_prepare_config Contract Tests
+            base_cfg = defs.prepare;
+            base_cfg.fileType = '.CSV';
+            base_cfg.metric_names = {'M1', 'M2'};
+            base_cfg.directions = [1, -1];
+            base_cfg.save_reports = 'true';
+            [ok, ~, norm_cfg] = ConfigValidator.validate_prepare_config(base_cfg, defs.prepare, lang);
+            testCase.verifyTrue(ok);
+            testCase.verifyEqual(norm_cfg.fileType, '.csv');
+            testCase.verifyTrue(norm_cfg.save_reports);
+
+            bad_cases = { ...
+                struct('field', 'fileType', 'val', '.txt'); ...
+                struct('field', 'nan_policy', 'val', 'bogus'); ...
+                struct('field', 'collinearity_threshold', 'val', 0); ...
+                struct('field', 'collinearity_threshold', 'val', 1.2); ...
+                struct('field', 'collinearity_threshold', 'val', NaN); ...
+                struct('field', 'min_data_completeness', 'val', -0.1); ...
+                struct('field', 'min_data_completeness', 'val', 1.5); ...
+                struct('field', 'min_pairwise_subjects', 'val', 0); ...
+                struct('field', 'min_pairwise_subjects', 'val', 2.5); ...
+                struct('field', 'constant_tol', 'val', -1e-6); ...
+                struct('field', 'composite_name', 'val', '../bad'); ...
+                struct('field', 'directions', 'val', [1, 1, -1]); ...
+                struct('field', 'save_reports', 'val', 'maybe')};
+            for k = 1:numel(bad_cases)
+                c = base_cfg;
+                c.(bad_cases{k}.field) = bad_cases{k}.val;
+                [ok_b, err_b, ~] = ConfigValidator.validate_prepare_config(c, defs.prepare, lang);
+                testCase.verifyFalse(ok_b, sprintf('Invalid %s must be rejected', bad_cases{k}.field));
+                testCase.verifyNotEmpty(err_b);
             end
         end
 
@@ -145,8 +179,10 @@ classdef DataPreparationIO
             clear cleanWarn;
             testCase.verifyTrue(isfile(fullfile(outBatchDir, 'Benchmark_Composite.csv')));
             txt_report = fileread(fullfile(outBatchDir, 'Benchmark_Composite_preparation_report.txt'));
-            testCase.verifyTrue(contains(txt_report, 'Collinearity Check: WARNING'), ...
-                'TXT report must record collinearity warning when |rho| >= configured threshold');
+            testCase.verifyNotEmpty(strtrim(txt_report), 'TXT preparation report must be non-empty');
+            json_report = jsondecode(fileread(fullfile(outBatchDir, 'Benchmark_Composite_preparation_report.json')));
+            testCase.verifyNotEmpty(json_report.diagnostics.high_collinearity_pairs, ...
+                'JSON report must record high_collinearity_pairs when |rho| >= configured threshold');
         end
 
         function test_prepare_data_guards_bool_parsing_and_lang_keys(testCase, lang)

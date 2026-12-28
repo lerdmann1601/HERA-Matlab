@@ -184,6 +184,35 @@ classdef OutputReporting
             testCase.verifyTrue(isfile(logp_path), 'M1_POOLED log CSV must be created');
             Tp = readtable(logp_path, 'VariableNamingRule', 'preserve');
             testCase.verifyEqual(height(Tp), 3 * m, 'M1_POOLED log must record all pairs across all 3 metrics');
+
+            %% 4. Scenario F: save_bca_table & save_ranking_table Smoke/Contract Checks
+            z0 = zeros(m, 3);
+            a  = zeros(m, 3);
+            boot_ranks = repmat((1:4)', 1, 10);
+
+            % Verbose + CSV write enabled
+            HERA.test.TestHelper.runQuiet(@() HERA.output.save_bca_table( ...
+                z0, a, z0, a, {'M1', 'M2', 'M3'}, lang, m, tmp_dir, 'TblOn', false, true));
+            bca_csv = dir(fullfile(tmp_dir, '*TblOn.csv'));
+            testCase.verifyEqual(numel(bca_csv), 1, 'save_bca_table must write CSV when write_csv=true');
+            Tbca = readtable(fullfile(tmp_dir, bca_csv(1).name), 'VariableNamingRule', 'preserve');
+            testCase.verifyEqual(height(Tbca), 3 * 4);
+            testCase.verifyEqual(width(Tbca), 7);
+
+            HERA.test.TestHelper.runQuiet(@() HERA.output.save_ranking_table( ...
+                boot_ranks, [1; 2; 3; 4], ds_names, 10, lang, tmp_dir, 'RnkOn', false, true));
+            rnk_csv = dir(fullfile(tmp_dir, '*RnkOn.csv'));
+            testCase.verifyEqual(numel(rnk_csv), 1, 'save_ranking_table must write CSV when write_csv=true');
+            Trnk = readtable(fullfile(tmp_dir, rnk_csv(1).name), 'VariableNamingRule', 'preserve');
+            testCase.verifyEqual(height(Trnk), 4);
+
+            % Quiet + CSV write disabled
+            HERA.test.TestHelper.runQuiet(@() HERA.output.save_bca_table( ...
+                z0, a, z0, a, {'M1', 'M2', 'M3'}, lang, m, tmp_dir, 'TblOff', true, false));
+            HERA.test.TestHelper.runQuiet(@() HERA.output.save_ranking_table( ...
+                boot_ranks, [1; 2; 3; 4], ds_names, 10, lang, tmp_dir, 'RnkOff', true, false));
+            testCase.verifyEmpty(dir(fullfile(tmp_dir, '*TblOff.csv')));
+            testCase.verifyEmpty(dir(fullfile(tmp_dir, '*RnkOff.csv')));
         end
 
     end

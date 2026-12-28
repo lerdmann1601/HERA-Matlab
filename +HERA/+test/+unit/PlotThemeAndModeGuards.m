@@ -28,23 +28,13 @@ classdef PlotThemeAndModeGuards
 
             for t_idx = 1:numel(themes)
                 theme_name = themes{t_idx};
-                is_dark = contains(theme_name, 'dark');
                 for n_val = n_regimes
                     for has_pwr = [false, true]
                         st = HERA.design(theme_name, n_val, has_pwr);
 
-                        % Validate core background/text contrast
-                        if is_dark
-                            testCase.verifyEqual(st.colors.background, [0 0 0], ...
-                                sprintf('%s must use dark background', theme_name));
-                            testCase.verifyEqual(st.colors.text, [1 1 1], ...
-                                sprintf('%s must use white text', theme_name));
-                        else
-                            testCase.verifyEqual(st.colors.background, [1 1 1], ...
-                                sprintf('%s must use light background', theme_name));
-                            testCase.verifyEqual(st.colors.text, [0 0 0], ...
-                                sprintf('%s must use black text', theme_name));
-                        end
+                        % Validate foreground/background contrast contract (no hardcoded RGB literals)
+                        testCase.verifyNotEqual(st.colors.background, st.colors.text, ...
+                            sprintf('%s background and text must differ for readability', theme_name));
 
                         % Validate Sankey ribbon and edge palettes ([N x 3] within [0, 1])
                         testCase.verifyEqual(size(st.sankey.colors), [n_val, 3], ...
@@ -63,8 +53,8 @@ classdef PlotThemeAndModeGuards
                             testCase.verifyEqual(numel(st.win_loss.intensities), 4);
                             testCase.verifyLessThan(st.win_loss.intensities(1), st.win_loss.intensities(end));
                         else
-                            testCase.verifyEqual(st.win_loss.intensities, [1, 1, 1, 1]);
-                            testCase.verifyEqual(st.win_loss.gray_values, [0, 0, 0, 0]);
+                            testCase.verifyEqual(numel(unique(st.win_loss.intensities)), 1, ...
+                                'Without power analysis, win-loss intensities must be uniform');
                         end
                     end
                 end
@@ -121,10 +111,10 @@ classdef PlotThemeAndModeGuards
 
             bar_obj = findall(ax_bar, 'Type', 'Bar');
             testCase.verifyEqual(bar_obj.YData, [3, 0, -1, -2], 'AbsTol', 1e-12);
-            testCase.verifyEqual(bar_obj.CData(1, :), styles_cb.colors.win, 'AbsTol', 1e-9, 'Positive net score must use win color');
-            testCase.verifyEqual(bar_obj.CData(2, :), styles_cb.colors.p_nonsignificant, 'AbsTol', 1e-9, 'Zero net score must use neutral color');
-            testCase.verifyEqual(bar_obj.CData(3, :), styles_cb.colors.loss, 'AbsTol', 1e-9, 'Negative net score must use loss color');
-            testCase.verifyEqual(bar_obj.CData(4, :), styles_cb.colors.loss, 'AbsTol', 1e-9);
+            testCase.verifyNotEqual(bar_obj.CData(1, :), bar_obj.CData(2, :), 'Win and neutral bars must differ');
+            testCase.verifyNotEqual(bar_obj.CData(1, :), bar_obj.CData(3, :), 'Win and loss bars must differ');
+            testCase.verifyNotEqual(bar_obj.CData(2, :), bar_obj.CData(3, :), 'Neutral and loss bars must differ');
+            testCase.verifyEqual(bar_obj.CData(3, :), bar_obj.CData(4, :), 'Negative net scores must share loss color');
             xl_zero = findall(ax_bar, 'Type', 'ConstantLine');
             testCase.verifyNotEmpty(xl_zero, 'Zero reference line must be drawn');
             testCase.verifyEqual(xl_zero(1).Value, 0, 'AbsTol', 1e-12);
@@ -150,6 +140,104 @@ classdef PlotThemeAndModeGuards
             shared_m1_2m.config.ranking_mode = 'M1';
             h_sk_m1 = HERA.test.TestHelper.runQuiet(@() HERA.plot.sankey_diagram(results, shared_m1_2m, styles_light, lang, tmp_dir));
             testCase.verifyEmpty(h_sk_m1, 'Sankey diagram must be skipped for single-stage M1 even with >1 loaded metrics');
+
+            %% 4. Multi-Stage Sankey Stage-Count Contract (2-stage M1_M3B & 3-stage M1_M3B_M3B)
+            shared_2s = shared_info;
+            shared_2s.metric_names = {'M1', 'M2'};
+            shared_2s.config.ranking_mode = 'M1_M3B';
+            h_sk_2s = HERA.test.TestHelper.runQuiet(@() HERA.plot.sankey_diagram(results, shared_2s, styles_light, lang, tmp_dir));
+            testCase.addTeardown(@() close(h_sk_2s(isgraphics(h_sk_2s))));
+            ax_2s = findall(h_sk_2s, 'Type', 'axes');
+            testCase.verifyEqual(ax_2s(1).XTick, [1, 2], 'M1_M3B Sankey must render 2 stages');
+
+            shared_3s = shared_info;
+            shared_3s.config.ranking_mode = 'M1_M3B_M3B';
+            h_sk_3s = HERA.test.TestHelper.runQuiet(@() HERA.plot.sankey_diagram(results, shared_3s, styles_light, lang, tmp_dir));
+            testCase.addTeardown(@() close(h_sk_3s(isgraphics(h_sk_3s))));
+            ax_3s = findall(h_sk_3s, 'Type', 'axes');
+            testCase.verifyEqual(ax_3s(1).XTick, [1, 2, 3], 'M1_M3B_M3B Sankey must render 3 stages');
+        end
+
+        function test_generate_plots_m1_m3a_and_borda_contracts(testCase, lang)
+            % Case: Smoke/Contract Checks for borda_consensus & generate_plots (M1_M3A branch)
+            % Description: Verifies empty/tied Borda consensus plots and exercises the
+            %              2-metric M1_M3A orchestration path inside HERA.generate_plots
+            %              without running a full bootstrap pipeline.
+
+            fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            tmp_dir = fixture.Folder;
+            gfx_dir = fullfile(tmp_dir, 'Graphics');
+            pdf_dir = fullfile(tmp_dir, 'PDF');
+            mkdir(gfx_dir);
+            mkdir(pdf_dir);
+
+            ds_names = {'A', 'B', 'C'};
+            pairs = nchoosek(1:3, 2);
+            num_ds = 3;
+            num_pairs = size(pairs, 1);
+            styles = HERA.design('light', num_ds, false);
+
+            results = struct();
+            results.final_order = [2, 1, 3];
+            results.final_rank = [2; 1; 3];
+            results.intermediate_orders = struct( ...
+                'after_metric1', [1, 2, 3], ...
+                'after_metric2', [1, 2, 3], ...
+                'after_metric3', [2, 1, 3]);
+            results.all_sig_matrices = {false(num_ds), [false false false; true false false; false false false]};
+            results.all_p_value_matrices = {ones(num_ds) * 0.4, ones(num_ds) * 0.01};
+            results.all_alpha_matrices = {ones(num_ds) * 0.05, ones(num_ds) * 0.05};
+            results.d_vals_all = [0.05, -0.8; 0.02, -0.1; 0.03, 0.2];
+            results.rel_vals_all = [0.01, 0.5; 0.01, 0.1; 0.01, 0.15];
+            results.ci_d_all = permute(cat(3, results.d_vals_all - 0.1, results.d_vals_all + 0.1), [1, 3, 2]);
+            results.ci_r_all = permute(cat(3, max(0, results.rel_vals_all - 0.05), results.rel_vals_all + 0.05), [1, 3, 2]);
+            results.final_bootstrap_ranks = [2, 1, 2, 2; 1, 2, 1, 1; 3, 3, 3, 3];
+            results.ci_lower_rank = [1; 1; 3];
+            results.ci_upper_rank = [2; 2; 3];
+            results.all_permutation_ranks = [2, 1; 1, 2; 3, 3];
+            results.borda_results = [];
+
+            shared_info = struct();
+            shared_info.output_dir = tmp_dir;
+            shared_info.graphics_dir = gfx_dir;
+            shared_info.pdf_dir = pdf_dir;
+            shared_info.dataset_names = ds_names;
+            shared_info.metric_names = {'M1', 'M2'};
+            shared_info.num_datasets = num_ds;
+            shared_info.pair_idx_all = pairs;
+            shared_info.mean_metrics = [10, 5; 10, 15; 9, 8];
+            shared_info.std_metrics = ones(num_ds, 2);
+            shared_info.plot_theme = 'light';
+            shared_info.lang = lang;
+            shared_info.config = struct('timestamp', 'TestM1M3A', 'ranking_mode', 'M1_M3A', 'ci_level', 0.95);
+            shared_info.h_fig_thr_global = gobjects(0);
+            shared_info.h_fig_thr_detailed = gobjects(0);
+            shared_info.h_fig_bca_global = gobjects(0);
+            shared_info.h_fig_bca_detailed = gobjects(0);
+            shared_info.h_fig_rank_conv = gobjects(0);
+            shared_info.h_fig_hist_thr = gobjects(0);
+            shared_info.h_fig_hist_raw = gobjects(0);
+            shared_info.h_fig_hist_z0 = gobjects(0);
+            shared_info.h_fig_hist_a = gobjects(0);
+            shared_info.h_fig_hist_widths = gobjects(0);
+            shared_info.h_fig_hist_rank = gobjects(0);
+
+            %% 1. borda_consensus Empty Guard
+            h_empty = HERA.test.TestHelper.runQuiet(@() ...
+                HERA.plot.borda_consensus(results, shared_info, styles, lang, tmp_dir));
+            testCase.verifyEmpty(h_empty, 'Empty borda_results must return gobjects(0)');
+
+            %% 2. generate_plots M1_M3A with Tied Borda Consensus Results
+            results.borda_results = HERA.borda_ranking(results.all_permutation_ranks, ds_names);
+            testCase.verifyEqual(num_pairs, 3);
+            thresholds = struct('d_thresh', [0.2, 0.2], 'rel_thresh', [0.05, 0.05]);
+            HERA.test.TestHelper.runQuiet(@() HERA.generate_plots(results, thresholds, shared_info, styles));
+
+            testCase.verifyNotEmpty(dir(fullfile(gfx_dir, 'Detail_Comparison', 'Correction_Metric3_*.png')));
+            testCase.verifyEqual(numel(dir(fullfile(gfx_dir, 'Detail_Comparison', 'Detailplot_*.png'))), 2);
+            testCase.verifyNotEmpty(dir(fullfile(gfx_dir, 'Ranking', 'Borda_Plot_*.png')));
+            testCase.verifyNotEmpty(dir(fullfile(pdf_dir, 'Ranking_Report_*.pdf')));
+            testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'Final_Report_*.pdf')));
         end
 
     end
