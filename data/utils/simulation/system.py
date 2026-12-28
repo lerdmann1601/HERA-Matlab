@@ -297,7 +297,7 @@ def print_study_header(
     logger.info(div_light)
     mode_labels = {
         "M1": "Single-Metric Stage 1",
-        "M1_M2": "Hierarchical-Compensatory / Veto",
+        "M1_M2": "Hierarchical-Compensatory (Compensatory Correction)",
         "M1_M3A": "Bounded Lexicographic Tie-Break",
         "M1_M3B": "Strict Lexicographic Semiorder",
         "M1_M2_M3": "Sequential Hierarchical-Compensatory",
