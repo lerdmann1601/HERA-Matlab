@@ -179,6 +179,12 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                                 fprintf('%s\n', lang.prepare_data.error_incomplete_config);
                                 continue;
                             end
+                            % Validate loaded thresholds, formats, boolean flags, and directions fail-fast
+                            [cfg_ok, cfg_err, candidate_cfg] = validate_loaded_prepare_config(candidate_cfg, prep_defaults, lang);
+                            if ~cfg_ok
+                                fprintf([lang.prepare_data.err_invalid_loaded_config '\n'], cfg_err);
+                                continue;
+                            end
                             prepConfig = candidate_cfg;
                             configLoaded = true;
                             fprintf('%s\n', lang.prompts.load_success);
@@ -215,6 +221,10 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                     return;
                 end
                 files = dir(fullfile(folderPath, ['*', prepConfig.fileType]));
+                if ~isempty(files)
+                    keep = ~startsWith({files.name}, {'~$', '._'});
+                    files = files(keep);
+                end
                 ext_pat = [regexptranslate('escape', prepConfig.fileType) '$'];
                 available_metrics = cellfun(@(c) regexprep(c, ext_pat, '', 'ignorecase'), {files.name}, 'UniformOutput', false);
                 if numel(available_metrics) >= 2
@@ -320,7 +330,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
         fprintf([lang.prepare_data.summary_input_folder '\n'], char(prepConfig.folderPath), char(prepConfig.fileType));
         fprintf([lang.prepare_data.summary_selected_metrics '\n'], numel(prepConfig.metric_names), strjoin(cellstr(string(prepConfig.metric_names(:)')), ', '));
         if ~isempty(prepConfig.directions)
-            dir_labels = format_polarity_list(prepConfig.directions);
+            dir_labels = format_polarity_list(prepConfig.directions, lang);
             fprintf([lang.prepare_data.summary_polarities '\n'], strjoin(dir_labels, ', '));
         end
         fprintf([lang.prepare_data.summary_composite_name '\n'], char(prepConfig.composite_name));
@@ -342,7 +352,9 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
         fprintf([lang.prepare_data.summary_completeness '\n'], prepConfig.min_data_completeness * 100, prepConfig.min_pairwise_subjects);
         fprintf([lang.prepare_data.summary_constant_tol '\n'], prepConfig.constant_tol);
         rep_sum_str = lang.prepare_data.disabled;
-        if prepConfig.save_reports, rep_sum_str = lang.prepare_data.enabled; end
+        if Utils.parse_logical_flag(prepConfig.save_reports, 'save_reports', lang)
+            rep_sum_str = lang.prepare_data.enabled;
+        end
         fprintf([lang.prepare_data.summary_reports '\n'], rep_sum_str);
 
         % Final action: Start / New / Abort
@@ -390,7 +402,72 @@ function val = prompt_min_valid_metrics(max_m, lang)
     end
 end
 
-function labels = format_polarity_list(raw_dirs)
+function [ok, err_msg, cfg] = validate_loaded_prepare_config(cfg, prep_defaults, lang)
+% VALIDATE_LOADED_PREPARE_CONFIG - Validates fields of a loaded JSON preparation configuration.
+    import HERA.start.ConfigValidator
+    import HERA.start.Utils
+    ok = false;
+    err_msg = '';
+
+    ft = char(cfg.fileType);
+    if ~any(strcmpi(ft, {'.csv', '.xlsx'}))
+        err_msg = sprintf(lang.prepare_data.err_invalid_file_type, ft);
+        return;
+    end
+    cfg.fileType = lower(ft);
+
+    [np_ok, np_err, np_val] = ConfigValidator.validate_nan_policy(cfg.nan_policy, prep_defaults.nan_policy, lang);
+    if ~np_ok
+        err_msg = np_err;
+        return;
+    end
+    cfg.nan_policy = np_val;
+
+    if ~isnumeric(cfg.collinearity_threshold) || ~isscalar(cfg.collinearity_threshold) || ...
+            ~isfinite(cfg.collinearity_threshold) || cfg.collinearity_threshold <= 0 || cfg.collinearity_threshold > 1
+        err_msg = sprintf(lang.prepare_data.err_collinearity_range, double(cfg.collinearity_threshold));
+        return;
+    end
+    if ~isnumeric(cfg.min_data_completeness) || ~isscalar(cfg.min_data_completeness) || ...
+            ~isfinite(cfg.min_data_completeness) || cfg.min_data_completeness < 0 || cfg.min_data_completeness > 1
+        err_msg = sprintf(lang.prepare_data.err_completeness_range, double(cfg.min_data_completeness));
+        return;
+    end
+    if ~isnumeric(cfg.min_pairwise_subjects) || ~isscalar(cfg.min_pairwise_subjects) || ...
+            ~isfinite(cfg.min_pairwise_subjects) || cfg.min_pairwise_subjects < 1 || ...
+            cfg.min_pairwise_subjects ~= floor(cfg.min_pairwise_subjects)
+        err_msg = sprintf(lang.prepare_data.err_pairwise_subjects_range, double(cfg.min_pairwise_subjects));
+        return;
+    end
+    if ~isnumeric(cfg.constant_tol) || ~isscalar(cfg.constant_tol) || ...
+            ~isfinite(cfg.constant_tol) || cfg.constant_tol < 0
+        err_msg = sprintf(lang.prepare_data.err_constant_tol_range, double(cfg.constant_tol));
+        return;
+    end
+
+    [cn_ok, cn_err, cn_val] = ConfigValidator.validate_composite_name(cfg.composite_name, prep_defaults.composite_name, lang);
+    if ~cn_ok
+        err_msg = cn_err;
+        return;
+    end
+    cfg.composite_name = cn_val;
+
+    if ~isempty(cfg.directions) && numel(cfg.directions) ~= numel(cfg.metric_names)
+        err_msg = sprintf(lang.prepare_data.err_direction_length, numel(cfg.directions), numel(cfg.metric_names));
+        return;
+    end
+
+    try
+        cfg.save_reports = Utils.parse_logical_flag(cfg.save_reports, 'save_reports', lang);
+    catch ME
+        err_msg = ME.message;
+        return;
+    end
+
+    ok = true;
+end
+
+function labels = format_polarity_list(raw_dirs, lang)
 % FORMAT_POLARITY_LIST - Formats numeric, string, or JSON cell polarity arrays cleanly for display.
     n_d = numel(raw_dirs);
     labels = cell(1, n_d);
@@ -400,15 +477,22 @@ function labels = format_polarity_list(raw_dirs)
         else
             item = raw_dirs(k);
         end
-        labels{k} = tern_polarity(item);
+        labels{k} = tern_polarity(item, lang);
     end
 end
 
-function lbl = tern_polarity(d)
-% TERN_POLARITY - Formats a polarity indicator (+1/-1 or string) as a concise summary label.
-    if isnumeric(d) && isscalar(d) && d < 0
-        lbl = 'lower(-1)';
-    elseif (ischar(d) || (isstring(d) && isscalar(d))) && startsWith(lower(strtrim(char(d))), {'l', '-'})
+function lbl = tern_polarity(d, lang)
+% TERN_POLARITY - Formats a polarity indicator (+1/-1 or string token) using ConfigValidator.validate_polarity.
+    if isnumeric(d) && isscalar(d)
+        if d < 0
+            lbl = 'lower(-1)';
+        else
+            lbl = 'higher(+1)';
+        end
+        return;
+    end
+    [ok, ~, pol_val] = HERA.start.ConfigValidator.validate_polarity(d, lang);
+    if ok && pol_val < 0
         lbl = 'lower(-1)';
     else
         lbl = 'higher(+1)';

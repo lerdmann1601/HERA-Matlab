@@ -97,8 +97,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     % Merge with centralized Single Source of Truth defaults and sanitize types.
     cfg = Utils.fill_defaults(cfg, prep_defaults);
     cfg = Utils.clean_struct(cfg);
-    quiet = parse_logical_flag(cfg.quiet, 'quiet', lang);
-    save_reports = parse_logical_flag(cfg.save_reports, 'save_reports', lang);
+    quiet = Utils.parse_logical_flag(cfg.quiet, 'quiet', lang);
+    save_reports = Utils.parse_logical_flag(cfg.save_reports, 'save_reports', lang);
     cfg.quiet = quiet;
     cfg.save_reports = save_reports;
 
@@ -115,14 +115,21 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     cfg.composite_name = composite_name;
 
     %% 2. Load Input Metrics (In-Memory Mode vs. File Mode)
+    input_file_paths = {};
     if has_custom_data
         source_mode = 'in_memory';
         all_data = custom_data_raw;
         if ~iscell(all_data) || numel(all_data) < 2
             error('HERA:PrepareData:MinMetrics', '%s', lang.prepare_data.err_custom_data_min_metrics);
         end
+        % Validate matrix shape/type before extracting row/column counts so 3D or invalid inputs fail clearly
+        first_mat = all_data{1};
+        if ~isnumeric(first_mat) || ~isreal(first_mat) || ~ismatrix(first_mat) || ...
+                size(first_mat, 1) < 2 || size(first_mat, 2) < 2 || any(isinf(first_mat), 'all')
+            error('HERA:Stats:AggregateMetrics:InvalidData', lang.prepare_data.err_invalid_metric_matrix, 1);
+        end
         num_metrics = numel(all_data);
-        [num_subjects, num_datasets] = size(all_data{1});
+        [num_subjects, num_datasets] = size(first_mat);
 
         % Metric names
         if isempty(cfg.metric_names)
@@ -166,12 +173,15 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         if numel(metric_names) < 2
             error('HERA:PrepareData:MinMetrics', lang.prepare_data.err_min_metrics, numel(metric_names));
         end
+        if numel(unique(metric_names)) ~= numel(metric_names)
+            error('HERA:PrepareData:DuplicateMetricNames', '%s', lang.prepare_data.err_duplicate_metric_names);
+        end
         file_ext = char(cfg.fileType);
         if ~any(strcmpi(file_ext, {'.csv', '.xlsx'}))
             error('HERA:PrepareData:InvalidFileType', lang.prepare_data.err_invalid_file_type, file_ext);
         end
 
-        [all_data, dataset_names, subject_ids, subject_col_name] = load_metric_files( ...
+        [all_data, dataset_names, subject_ids, subject_col_name, input_file_paths] = load_metric_files( ...
             char(cfg.folderPath), file_ext, metric_names, lang, quiet);
     end
 
@@ -194,10 +204,7 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     diagnostics.subject_col_name = subject_col_name;
     diagnostics.source_mode = source_mode;
     diagnostics.timestamp = char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
-    diagnostics.methodological_note = [ ...
-        'Compensatory-with-soft-veto, weight-free empirical quantile composite score ', ...
-        '(conditional on the global sample ECDF across n*N observations per metric). ', ...
-        'Feed the prepared composite file directly into HERA Stage 1 (ranking_mode = ''M1'').'];
+    diagnostics.methodological_note = lang.prepare_data.methodological_note;
 
     if ~quiet
         fprintf('\n%s\n', lang.prepare_data.method_summary);
@@ -213,8 +220,13 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     %% 4. Export HERA-Ready Composite Table & Diagnostic Reports (when output_dir is specified)
     out_dir = strtrim(char(cfg.output_dir));
     if ~isempty(out_dir)
-        if ~exist(out_dir, 'dir')
-            mkdir(out_dir);
+        % Guard against duplicate or reserved candidate headers before writing table
+        if numel(unique(dataset_names)) ~= numel(dataset_names)
+            error('HERA:PrepareData:DuplicateDatasetNames', '%s', lang.prepare_data.err_duplicate_dataset_names);
+        end
+        if any(strcmp(dataset_names, subject_col_name))
+            error('HERA:PrepareData:ReservedDatasetName', lang.prepare_data.err_reserved_dataset_name, ...
+                subject_col_name, subject_col_name);
         end
 
         % Resolve output table extension
@@ -230,12 +242,29 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
             error('HERA:PrepareData:InvalidOutputFileType', lang.prepare_data.err_invalid_output_file_type, out_ext);
         end
 
+        if ~exist(out_dir, 'dir')
+            [mk_ok, mk_msg] = mkdir(out_dir);
+            if ~mk_ok
+                error('HERA:PrepareData:InvalidOutputPath', lang.prepare_data.err_invalid_output_path, out_dir, mk_msg);
+            end
+        end
+
+        data_file = fullfile(out_dir, [composite_name, lower(out_ext)]);
+        % Prevent silently overwriting any raw input metric file in file mode
+        if ~isempty(input_file_paths)
+            canon_out = canonical_path_key(data_file);
+            for k = 1:numel(input_file_paths)
+                if strcmp(canon_out, canonical_path_key(input_file_paths{k}))
+                    error('HERA:PrepareData:OverwriteInputFile', lang.prepare_data.err_overwrite_input_file, data_file);
+                end
+            end
+        end
+
         % Assemble HERA-compatible table (Column 1 = Subject IDs, Columns 2..end = Candidates)
         id_table = table(subject_ids, 'VariableNames', {subject_col_name});
         val_table = array2table(composite_matrix, 'VariableNames', dataset_names);
         out_table = [id_table, val_table];
 
-        data_file = fullfile(out_dir, [composite_name, lower(out_ext)]);
         writetable(out_table, data_file);
 
         output_files.output_dir = out_dir;
@@ -271,26 +300,24 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     end
 end
 
-%% Local Helper: Strict Boolean Flag Parser (Guards Against MATLAB logical('false') == true)
-function flag = parse_logical_flag(val, field_name, lang)
-% PARSE_LOGICAL_FLAG - Converts scalar logical, 0/1 numeric, or 'true'/'false' text safely.
-    if islogical(val) && isscalar(val)
-        flag = val;
-        return;
-    elseif isnumeric(val) && isscalar(val) && isfinite(val) && ismember(val, [0, 1])
-        flag = (val ~= 0);
-        return;
-    elseif ischar(val) || (isstring(val) && isscalar(val))
-        s = lower(strtrim(char(val)));
-        if any(strcmp(s, {'true', '1', 'yes'}))
-            flag = true;
-            return;
-        elseif any(strcmp(s, {'false', '0', 'no'}))
-            flag = false;
-            return;
+%% Local Helper: Canonical Path Key for Overwrite Guard
+function key = canonical_path_key(filepath)
+% CANONICAL_PATH_KEY - Normalizes a file path for OS-aware equality comparison (JVM-free).
+    [folder, name, ext] = fileparts(char(filepath));
+    if isempty(folder)
+        folder = pwd;
+    else
+        abs_info = dir(folder);
+        if ~isempty(abs_info)
+            folder = abs_info(1).folder;
+        elseif ~startsWith(folder, {'/', '\'}) && isempty(regexp(folder, '^[A-Za-z]:', 'once'))
+            folder = fullfile(pwd, folder);
         end
     end
-    error('HERA:PrepareData:InvalidBooleanFlag', lang.prepare_data.err_invalid_boolean_flag, field_name);
+    key = char(fullfile(folder, [name, ext]));
+    if ispc || ismac
+        key = lower(key);
+    end
 end
 
 %% Local Helper: Unwrap Optional Top-Level JSON/Struct Containers
@@ -311,10 +338,11 @@ function cfg = unwrap_prepare_struct(raw_cfg, lang)
 end
 
 %% Local Helper: Load and Validate Metric Files (Exact Parity with HERA.load_data)
-function [all_data, dataset_names, first_subject_ids, subject_col_name] = load_metric_files(folderPath, file_ext, metric_names, lang, quiet)
+function [all_data, dataset_names, first_subject_ids, subject_col_name, input_file_paths] = load_metric_files(folderPath, file_ext, metric_names, lang, quiet)
 % LOAD_METRIC_FILES - Reads CSV/XLSX metric tables and enforces subject-ID & header alignment.
     num_metrics = numel(metric_names);
     all_data = cell(1, num_metrics);
+    input_file_paths = cell(1, num_metrics);
     dataset_names = {};
     first_subject_ids = string.empty(0, 1);
     first_num_subjects = 0;
@@ -323,6 +351,7 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name] = load_m
     for m = 1:num_metrics
         m_name = char(metric_names{m});
         filepath = fullfile(folderPath, [m_name, file_ext]);
+        input_file_paths{m} = filepath;
         if ~exist(filepath, 'file')
             error('HERA:PrepareData:FileNotFound', lang.prepare_data.err_metric_file_not_found, filepath);
         end
@@ -333,7 +362,27 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name] = load_m
         % Detect import options while preserving exact original candidate headers
         opts = detectImportOptions(filepath);
         opts.VariableNamingRule = 'preserve';
-        T = readtable(filepath, opts);
+        % Preserve leading-zero Subject IDs as strings and fail fast on non-numeric tokens
+        if isprop(opts, 'VariableTypes') && ~isempty(opts.VariableTypes)
+            opts.VariableTypes{1} = 'string';
+            if isprop(opts, 'ImportErrorRule')
+                opts.ImportErrorRule = 'error';
+            end
+            num_types = {'double', 'single', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64'};
+            num_idx = find(ismember(opts.VariableTypes, num_types));
+            num_idx = num_idx(num_idx >= 2);
+            if ~isempty(num_idx)
+                opts = setvaropts(opts, num_idx, 'TreatAsMissing', {'NA', 'na', 'N/A', 'n/a', 'NaN', 'nan', '#N/A'});
+            end
+        end
+        try
+            T = readtable(filepath, opts);
+        catch ME
+            if contains(ME.identifier, 'ImportErrorRuleError') || contains(ME.identifier, 'ErrorRuleError')
+                error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
+            end
+            rethrow(ME);
+        end
 
         if width(T) < 3
             error('HERA:PrepareData:MinDatasets', lang.load_data.error_min_datasets, [m_name, file_ext]);
@@ -341,30 +390,42 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name] = load_m
         current_subject_ids = strtrim(string(T{:, 1}));
         current_dataset_names = T.Properties.VariableNames(2:end);
         current_col1_name = T.Properties.VariableNames{1};
-        raw_data = T{:, 2:end};
-        [current_num_subjects, ~] = size(raw_data);
+        current_num_subjects = height(T);
+        num_cols = width(T) - 1;
 
         if current_num_subjects < 2
             error('HERA:PrepareData:MinSubjects', lang.load_data.error_min_subjects, [m_name, file_ext]);
         end
 
-        % Parse mixed cell arrays (e.g., empty cells or 'NA'/'NaN' strings in Excel/CSV)
-        if iscell(raw_data)
-            metric_data = NaN(size(raw_data));
-            for r_idx = 1:size(raw_data, 1)
-                for c_idx = 1:size(raw_data, 2)
-                    entry = raw_data{r_idx, c_idx};
-                    if isempty(entry)
+        % Extract column-by-column to prevent MATLAB:table:ExtractDataCatError on mixed
+        % numeric + cell/string tables and avoid silently turning text into NaN via double(string).
+        metric_data = NaN(current_num_subjects, num_cols);
+        for c_idx = 1:num_cols
+            col_var = T{:, c_idx + 1};
+            if isnumeric(col_var) && isreal(col_var) && ~islogical(col_var)
+                col_dbl = double(col_var);
+                if any(isinf(col_dbl))
+                    error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
+                end
+                metric_data(:, c_idx) = col_dbl;
+            elseif iscell(col_var) || isstring(col_var)
+                for r_idx = 1:current_num_subjects
+                    if iscell(col_var)
+                        entry = col_var{r_idx};
+                    else
+                        entry = col_var(r_idx);
+                    end
+                    if isempty(entry) || (isstring(entry) && ismissing(entry))
                         metric_data(r_idx, c_idx) = NaN;
-                    elseif isnumeric(entry) && isscalar(entry)
+                    elseif isnumeric(entry) && isscalar(entry) && ~islogical(entry) && isreal(entry) && ~isinf(entry)
                         metric_data(r_idx, c_idx) = double(entry);
                     elseif ischar(entry) || (isstring(entry) && isscalar(entry))
                         s_trim = strtrim(char(entry));
-                        if isempty(s_trim) || strcmpi(s_trim, 'nan') || strcmpi(s_trim, 'na')
+                        if isempty(s_trim) || any(strcmpi(s_trim, {'nan', 'na', 'n/a', '#n/a'}))
                             metric_data(r_idx, c_idx) = NaN;
                         else
                             num_v = str2double(s_trim);
-                            if isnan(num_v)
+                            if ~isfinite(num_v) || ~isreal(num_v)
                                 error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
                             end
                             metric_data(r_idx, c_idx) = num_v;
@@ -373,9 +434,9 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name] = load_m
                         error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
                     end
                 end
+            else
+                error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
             end
-        else
-            metric_data = double(raw_data);
         end
 
         if ~isnumeric(metric_data) || ~isreal(metric_data) || any(isinf(metric_data), 'all')
@@ -425,49 +486,54 @@ end
 %% Local Helper: Write Human-Readable TXT Preparation Report
 function write_text_report(report_path, diag, data_file, lang)
 % WRITE_TEXT_REPORT - Writes a structured UTF-8 plain-text diagnostic summary of preparation.
+    lp = lang.prepare_data;
     header_lines = [ ...
         "========================================================================";
-        string(lang.prepare_data.header);
+        string(lp.header);
         "========================================================================";
-        "Timestamp:       " + string(diag.timestamp);
-        "HERA Version:    " + string(HERA.get_version());
-        "Source Mode:     " + string(diag.source_mode);
-        "Output Data:     " + string(data_file);
-        "Method:          " + string(diag.method);
-        "Formula:         " + string(diag.formula);
+        string(lp.report_timestamp) + string(diag.timestamp);
+        string(lp.report_version) + string(HERA.get_version());
+        string(lp.report_source_mode) + string(diag.source_mode);
+        string(lp.report_output_data) + string(data_file);
+        string(lp.report_method) + string(diag.method);
+        string(lp.report_formula) + string(diag.formula);
         "";
-        string(sprintf('Dimensions:      %d subjects (n) x %d candidates (N) across %d metrics (M)', ...
+        string(sprintf(lp.report_dimensions, ...
             diag.num_subjects, diag.num_datasets, diag.num_metrics));
-        string(sprintf('Value Range:     [%.6f, %.6f]  (theoretical bounds: [%.4f, %.4f])', ...
+        string(sprintf(lp.report_value_range, ...
             diag.value_range(1), diag.value_range(2), exp(-0.5), exp(0.5)));
-        string(sprintf('Valid Cells:     %.2f%%  (Partial cells under omitnan: %d)', ...
+        string(sprintf(lp.report_valid_cells, ...
             diag.valid_cell_fraction * 100, diag.partial_cell_count));
-        string(sprintf('Pairwise Valid:  min %d / %d subjects (%.2f%%)', ...
+        string(sprintf(lp.report_pairwise_valid, ...
             diag.min_pairwise_valid_count, diag.num_subjects, diag.min_pairwise_completeness * 100));
         "";
-        "Configured Thresholds:";
-        string(sprintf('  - nan_policy:             %s (min_valid_metrics = %d)', diag.nan_policy, diag.min_valid_metrics));
-        string(sprintf('  - collinearity_threshold: %.3f', diag.collinearity_threshold));
-        string(sprintf('  - min_data_completeness:  %.3f', diag.min_data_completeness));
-        string(sprintf('  - min_pairwise_subjects:  %d', diag.min_pairwise_subjects));
-        string(sprintf('  - constant_tol:           %.2e', diag.constant_tol));
+        string(lp.report_thresholds_header);
+        string(sprintf(lp.report_thr_nan_policy, diag.nan_policy, diag.min_valid_metrics));
+        string(sprintf(lp.report_thr_collinearity, diag.collinearity_threshold));
+        string(sprintf(lp.report_thr_completeness, diag.min_data_completeness));
+        string(sprintf(lp.report_thr_pairwise, diag.min_pairwise_subjects));
+        string(sprintf(lp.report_thr_constant_tol, diag.constant_tol));
         "";
-        "Input Metrics & Polarity:" ...
+        string(lp.report_metrics_header) ...
     ];
 
     metric_lines = strings(diag.num_metrics, 1);
     for m = 1:diag.num_metrics
-        pol_str = 'higher (+1)';
-        if diag.direction(m) < 0, pol_str = 'lower (-1, inverted)'; end
-        const_tag = '';
-        if diag.constant_metrics(m), const_tag = ' [CONSTANT -> neutral u = 0.5]'; end
-        metric_lines(m) = string(sprintf('  [%d] %-24s | Polarity: %-20s | NaNs: %d%s', ...
-            m, diag.metric_names{m}, pol_str, diag.per_metric_nan_counts(m), const_tag));
+        pol_str = lp.report_polarity_higher;
+        if diag.direction(m) < 0, pol_str = lp.report_polarity_lower; end
+        status_tag = '';
+        if isfield(diag, 'all_nan_metrics') && diag.all_nan_metrics(m)
+            status_tag = lp.report_tag_all_nan;
+        elseif diag.constant_metrics(m)
+            status_tag = lp.report_tag_constant;
+        end
+        metric_lines(m) = string(sprintf(lp.report_metric_line, ...
+            m, diag.metric_names{m}, pol_str, diag.per_metric_nan_counts(m), status_tag));
     end
 
     corr_lines = strings(diag.num_metrics + 2, 1);
     corr_lines(1) = "";
-    corr_lines(2) = "Pairwise Spearman Rank Correlation Matrix (polarity-aligned):";
+    corr_lines(2) = string(lp.report_spearman_header);
     for m = 1:diag.num_metrics
         row_vals = arrayfun(@(v) sprintf('%+7.3f', v), diag.spearman_corr(m, :), 'UniformOutput', false);
         corr_lines(m + 2) = string(sprintf('  %-20s : %s', diag.metric_names{m}, strjoin(row_vals, ' ')));
@@ -476,13 +542,13 @@ function write_text_report(report_path, diag, data_file, lang)
     if isempty(diag.high_collinearity_pairs)
         coll_lines = [ ...
             "";
-            string(sprintf('Collinearity Check: PASS (no metric pair has |rho| >= %.2f).', diag.collinearity_threshold)) ...
+            string(sprintf(lp.report_collinearity_pass, diag.collinearity_threshold)) ...
         ];
     else
         num_hc = size(diag.high_collinearity_pairs, 1);
         coll_lines = strings(num_hc + 2, 1);
         coll_lines(1) = "";
-        coll_lines(2) = string(sprintf('Collinearity Check: WARNING (%d pair(s) with |rho| >= %.2f):', ...
+        coll_lines(2) = string(sprintf(lp.report_collinearity_warn, ...
             num_hc, diag.collinearity_threshold));
         for k = 1:num_hc
             m1 = diag.high_collinearity_pairs(k, 1);
@@ -494,7 +560,7 @@ function write_text_report(report_path, diag, data_file, lang)
 
     footer_lines = [ ...
         "";
-        "Methodological Note:";
+        string(lp.report_note_header);
         "  " + string(diag.methodological_note) ...
     ];
 

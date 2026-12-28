@@ -21,11 +21,13 @@ function start_ranking(varargin)
 %   Alternatively, a configuration file can be provided to start the analysis non-interactively (e.g., on a server).
 %   All settings are collected in a structure and passed to the main function 'run_ranking.m'.
 %
-%   It supports three operation modes:
+%   It supports five operation modes:
 %
-%   1. Interactive: Guides the user through settings via CLI prompts (default).
-%   2. Config File: Loads settings from a JSON file for automated runs.
-%   3. Unit Tests:  Triggers the HERA test suite.
+%   1. Interactive:          Guides the user through settings via CLI prompts (default).
+%   2. Config File:          Loads settings from a JSON file for automated runs.
+%   3. Unit Tests:           Triggers the HERA validation suite ('runtest', 'true').
+%   4. Convergence Analysis: Runs Monte Carlo bootstrap validation ('convergence', 'true' | '*.json').
+%   5. Data Preparation:     Runs multi-metric preprocessing for Stage 1 'M1' ('prepare', 'true' | '*.json').
 %
 % Workflow:
 %   1.  Interactive Mode Initialization: Defines default configuration parameters in a central helper function.
@@ -75,11 +77,14 @@ function start_ranking(varargin)
 %   The function can receive optional input arguments to control it non-interactively.
 %   This is useful for automated calls, e.g., from the terminal.
 %
-%   'configFile' - (char) Optional input argument.
-%                  Provide the path to a .json file containing the 'userInput' structure.
-%                  This will skip the interactive mode and start the analysis directly.
-%                  Example call: start_ranking('configFile', 'C:\configs\my_analysis.json')
-%   'logPath'    - (char) Optional input argument. Specifies the output folder for unit test logs.
+%   'configFile'     - (char/string) Optional path to a .json file containing the 'userInput' structure.
+%                      Skips interactive prompts and starts the ranking analysis directly.
+%   'runtest'        - (char/string) Set to 'true' to run the automated validation suite.
+%   'logPath'        - (char/string) Optional output folder (or 'interactive') for test/convergence logs.
+%   'convergence'    - (char/string) Set to 'true' or pass a .json config path to run convergence analysis.
+%   'sims'           - (int) Optional simulations per scenario for convergence analysis (default: 15).
+%   'prepare'        - (char/string) Set to 'true' for interactive preprocessing or pass a .json config path.
+%   'exitOnComplete' - (logical) Call quit() on batch completion (default: isdeployed; false under Python).
 %
 % Outputs:
 %   The function has no direct return values. Its purpose is to configure and start the ranking process.
@@ -354,13 +359,16 @@ else
 
         last_error = [];
         try
-            if endsWith(args.prepare, ".json", "IgnoreCase", true)
-                [~, ~, prep_files] = HERA.prepare_data(char(args.prepare));
+            prep_arg = strtrim(args.prepare);
+            if endsWith(prep_arg, ".json", "IgnoreCase", true)
+                [~, ~, prep_files] = HERA.prepare_data(char(prep_arg));
                 if ~isstruct(prep_files) || ~isfield(prep_files, 'data_file') || isempty(prep_files.data_file)
                     error('HERA:StartRanking:MissingOutputDir', '%s', lang.prepare_data.error_missing_output_dir_batch);
                 end
-            else
+            elseif any(strcmpi(prep_arg, ["true", "1", "interactive"]))
                 HERA.prepare_data();
+            else
+                error('HERA:StartRanking:InvalidPrepareArg', lang.prepare_data.err_invalid_prepare_arg, prep_arg);
             end
             fprintf(['\n' lang.prepare_data.prepare_complete '\n']);
             exit_code = 0;

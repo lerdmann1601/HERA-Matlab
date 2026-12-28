@@ -160,7 +160,10 @@ end
     % Resolve polarity directions (+1 = higher is better, -1 = lower is better).
     dir_vec = parse_directions(options.Direction, num_metrics, lang_prep);
 
-    % Resolve minimum valid metrics required per cell under 'omitnan' policy.
+    % Resolve minimum valid metrics required per cell.
+    % Always validate explicit bounds first; under 'strict', all M metrics are always required,
+    % so record any ignored user-supplied value < M for a transparent warning.
+    strict_ignored_min_valid = [];
     if isempty(options.MinValidMetrics)
         if strcmp(nan_policy, "strict")
             min_valid_metrics = num_metrics;
@@ -173,7 +176,14 @@ end
                 options.MinValidMetrics < 1 || options.MinValidMetrics > num_metrics
             error('HERA:Stats:AggregateMetrics:InvalidMinValidMetrics', lang_prep.err_invalid_min_valid_metrics, num_metrics);
         end
-        min_valid_metrics = double(options.MinValidMetrics);
+        if strcmp(nan_policy, "strict")
+            if double(options.MinValidMetrics) < num_metrics
+                strict_ignored_min_valid = double(options.MinValidMetrics);
+            end
+            min_valid_metrics = num_metrics;
+        else
+            min_valid_metrics = double(options.MinValidMetrics);
+        end
     end
 
     %% 3. Stack Polarity-Aligned Matrices and Inspect Missingness
@@ -194,6 +204,7 @@ end
     % so partial missingness in one metric never shifts another metric's ECDF quantiles.
     U_3d = NaN(num_subjects, num_datasets, num_metrics);
     constant_metrics = false(1, num_metrics);
+    all_nan_metrics = false(1, num_metrics);
 
     if strcmp(nan_policy, "strict")
         common_valid = all(~isnan(X_3d), 3);
@@ -230,7 +241,7 @@ end
             valid_m = ~isnan(mat_m);
             n_val_m = sum(valid_m, 'all');
             if n_val_m == 0
-                constant_metrics(m) = true;
+                all_nan_metrics(m) = true;
                 continue;
             end
             vals = mat_m(valid_m);
@@ -271,7 +282,7 @@ end
     if strcmp(nan_policy, "strict")
         X_corr = X_flat(common_valid(:), :);
     else
-        X_corr = X_flat;
+        X_corr = X_flat(keep_mask(:), :);
     end
 
     % Diagonal is fixed to 1.0 by definition; off-diagonal entries require >= 3 shared finite
@@ -281,10 +292,10 @@ end
         spearman_corr(m, m) = 1.0;
     end
     for m1 = 1:(num_metrics - 1)
-        if constant_metrics(m1), continue; end
+        if constant_metrics(m1) || all_nan_metrics(m1), continue; end
         v1 = X_corr(:, m1);
         for m2 = (m1 + 1):num_metrics
-            if constant_metrics(m2), continue; end
+            if constant_metrics(m2) || all_nan_metrics(m2), continue; end
             v2 = X_corr(:, m2);
             both_ok = ~isnan(v1) & ~isnan(v2);
             if sum(both_ok) >= 3
@@ -352,6 +363,7 @@ end
     diagnostics.spearman_corr = spearman_corr;
     diagnostics.high_collinearity_pairs = high_collinearity_pairs;
     diagnostics.constant_metrics = constant_metrics;
+    diagnostics.all_nan_metrics = all_nan_metrics;
     diagnostics.per_metric_nan_counts = per_metric_nan_counts;
     diagnostics.partial_cell_count = partial_cell_count;
     diagnostics.valid_cell_fraction = numel(valid_vals) / (num_subjects * num_datasets);
@@ -364,6 +376,14 @@ end
 
     %% 7. Advisory Console Warnings (Localized via lang.prepare_data, Skipped When Quiet = true)
     if ~options.Quiet
+        if ~isempty(strict_ignored_min_valid)
+            warning('HERA:Stats:AggregateMetrics:StrictIgnoresMinValid', lang_prep.warn_strict_ignores_min_valid, ...
+                num_metrics, strict_ignored_min_valid, num_metrics);
+        end
+        if any(all_nan_metrics)
+            nan_names = strjoin(metric_names(all_nan_metrics), ', ');
+            warning('HERA:Stats:AggregateMetrics:AllNaNMetric', lang_prep.warn_all_nan_metric, nan_names);
+        end
         if any(constant_metrics)
             const_names = strjoin(metric_names(constant_metrics), ', ');
             warning('HERA:Stats:AggregateMetrics:ConstantMetric', lang_prep.warn_constant_metric, const_names);

@@ -140,42 +140,71 @@ end
                 % Automatically detect import options for robust file reading
                 opts = detectImportOptions(filepath);
                 % Ensure original column headers are preserved
-                opts.VariableNamingRule = 'preserve'; 
+                opts.VariableNamingRule = 'preserve';
+                % Preserve leading-zero Subject IDs as strings and fail fast on non-numeric tokens
+                if isprop(opts, 'VariableTypes') && ~isempty(opts.VariableTypes)
+                    opts.VariableTypes{1} = 'string';
+                    if isprop(opts, 'ImportErrorRule')
+                        opts.ImportErrorRule = 'error';
+                    end
+                    num_types = {'double', 'single', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64'};
+                    num_idx = find(ismember(opts.VariableTypes, num_types));
+                    num_idx = num_idx(num_idx >= 2);
+                    if ~isempty(num_idx)
+                        opts = setvaropts(opts, num_idx, 'TreatAsMissing', {'NA', 'na', 'N/A', 'n/a', 'NaN', 'nan', '#N/A'});
+                    end
+                end
                 % Read the data from the file into a table
-                T = readtable(filepath, opts);
+                try
+                    T = readtable(filepath, opts);
+                catch ME
+                    if contains(ME.identifier, 'ImportErrorRuleError') || contains(ME.identifier, 'ErrorRuleError')
+                        error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
+                    end
+                    rethrow(ME);
+                end
                 
                 % Extract subject IDs (column 1) and dataset names (column headers 2..end)
                 current_subject_ids = strtrim(string(T{:, 1}));
                 current_dataset_names = T.Properties.VariableNames(2:end);
-                % Get the number of subjects (rows) from the current table
-                [current_num_probanden, ~] = size(T{:, 2:end});
-                
-                % Extract the raw data matrix
-                raw_data = T{:, 2:end};
-                if size(raw_data, 2) < 2
+                % Extract dimensions and validate table width before column-by-column extraction
+                num_cols = width(T) - 1;
+                current_num_probanden = height(T);
+                if num_cols < 2
                     error('HERA:LoadData:MinDatasets', lang.load_data.error_min_datasets, [metric_name, file_extension]);
                 end
                 if current_num_probanden < 2
                     error('HERA:LoadData:MinSubjects', lang.load_data.error_min_subjects, [metric_name, file_extension]);
                 end
-                % Handle cases where data might be loaded as a cell array (e.g., mixed types or empty cells)
-                if iscell(raw_data)
-                    % Replace empty cells with NaN and convert valid numeric entries to a double matrix
-                    metric_data = NaN(size(raw_data));
-                    for r_idx = 1:size(raw_data, 1)
-                        for c_idx = 1:size(raw_data, 2)
-                            entry = raw_data{r_idx, c_idx};
-                            if isempty(entry)
+                % Extract column-by-column to prevent MATLAB:table:ExtractDataCatError on mixed
+                % numeric + cell/string tables and avoid silently turning text into NaN.
+                metric_data = NaN(current_num_probanden, num_cols);
+                for c_idx = 1:num_cols
+                    col_var = T{:, c_idx + 1};
+                    if isnumeric(col_var) && isreal(col_var) && ~islogical(col_var)
+                        col_dbl = double(col_var);
+                        if any(isinf(col_dbl))
+                            error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
+                        end
+                        metric_data(:, c_idx) = col_dbl;
+                    elseif iscell(col_var) || isstring(col_var)
+                        for r_idx = 1:current_num_probanden
+                            if iscell(col_var)
+                                entry = col_var{r_idx};
+                            else
+                                entry = col_var(r_idx);
+                            end
+                            if isempty(entry) || (isstring(entry) && ismissing(entry))
                                 metric_data(r_idx, c_idx) = NaN;
-                            elseif isnumeric(entry) && isscalar(entry)
+                            elseif isnumeric(entry) && isscalar(entry) && ~islogical(entry) && isreal(entry) && ~isinf(entry)
                                 metric_data(r_idx, c_idx) = double(entry);
                             elseif ischar(entry) || (isstring(entry) && isscalar(entry))
                                 s_trim = strtrim(char(entry));
-                                if isempty(s_trim) || strcmpi(s_trim, 'nan') || strcmpi(s_trim, 'na')
+                                if isempty(s_trim) || any(strcmpi(s_trim, {'nan', 'na', 'n/a', '#n/a'}))
                                     metric_data(r_idx, c_idx) = NaN;
                                 else
                                     num_v = str2double(s_trim);
-                                    if isnan(num_v)
+                                    if ~isfinite(num_v) || ~isreal(num_v)
                                         error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
                                     end
                                     metric_data(r_idx, c_idx) = num_v;
@@ -184,9 +213,9 @@ end
                                 error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
                             end
                         end
+                    else
+                        error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
                     end
-                else
-                    metric_data = raw_data;
                 end
                 
                 % Verify that the data matrix is numeric, real, and contains only finite or NaN values (no Inf)

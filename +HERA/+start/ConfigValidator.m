@@ -255,9 +255,13 @@ classdef ConfigValidator
                 return;
             end
             
-            % Check for files matching the mask
+            % Check for files matching the mask (excluding Office lock files and macOS AppleDouble files)
             mask = ['*' fileType];
             files = dir(fullfile(folderPath, mask));
+            if ~isempty(files)
+                keep = ~startsWith({files.name}, {'~$', '._'});
+                files = files(keep);
+            end
             
             if ~isempty(files)
                 isValid = true;
@@ -617,7 +621,12 @@ classdef ConfigValidator
                 clean_str = strtrim(char(default_name));
             end
 
-            if isempty(clean_str) || contains(clean_str, '/') || contains(clean_str, '\') || contains(clean_str, '..')
+            % Strip accidental trailing .csv or .xlsx extension so exports never create name.csv.csv
+            clean_str = regexprep(clean_str, '\.(csv|xlsx)$', '', 'ignorecase');
+            clean_str = strtrim(clean_str);
+
+            has_illegal_chars = ~isempty(regexp(clean_str, '[<>:"/\\|?*\x00-\x1f]', 'once'));
+            if isempty(clean_str) || startsWith(clean_str, '.') || contains(clean_str, '..') || has_illegal_chars
                 error_msg = lang.prepare_data.error_invalid_composite_name;
             else
                 value = clean_str;

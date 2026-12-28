@@ -159,7 +159,7 @@ classdef Utils
             % Identifier, path, and label fields must never be coerced to numeric types
             text_fields = {'folderPath', 'output_dir', 'fileType', 'language', ...
                            'plot_theme', 'ranking_mode', 'metric_names', ...
-                           'available_metrics', 'dataset_names', 'timestamp', ...
+                           'available_metrics', 'dataset_names', 'subject_ids', 'timestamp', ...
                            'nan_policy', 'composite_name', 'output_file_type'};
 
             fields = fieldnames(s);
@@ -203,6 +203,43 @@ classdef Utils
                      end
                 end
             end
+        end
+
+        function flag = parse_logical_flag(val, field_name, lang)
+            % parse_logical_flag - Strictly parses boolean configuration values without MATLAB logical(str) pitfalls.
+            %
+            % Syntax:
+            %   flag = HERA.start.Utils.parse_logical_flag(val, field_name, lang)
+            %
+            % Description:
+            %   Safely converts logical scalars, finite 0/1 numeric scalars, or recognized
+            %   text tokens ('true'/'1'/'yes' vs. 'false'/'0'/'no') into a scalar logical.
+            %   Prevents MATLAB's bare logical('false') == [1 1 1 1 1] bug on JSON or CLI inputs.
+            %
+            % Inputs:
+            %   val        - Candidate boolean value (logical, numeric, char, or string scalar).
+            %   field_name - (char/string) Parameter name used in localized error messages.
+            %   lang       - (struct) Localized language pack containing prepare_data.err_invalid_boolean_flag.
+            %
+            % Outputs:
+            %   flag       - (logical) Scalar true or false.
+            if islogical(val) && isscalar(val)
+                flag = val;
+                return;
+            elseif isnumeric(val) && isscalar(val) && isfinite(val) && ismember(val, [0, 1])
+                flag = (val ~= 0);
+                return;
+            elseif ischar(val) || (isstring(val) && isscalar(val))
+                s = lower(strtrim(char(val)));
+                if any(strcmp(s, {'true', '1', 'yes'}))
+                    flag = true;
+                    return;
+                elseif any(strcmp(s, {'false', '0', 'no'}))
+                    flag = false;
+                    return;
+                end
+            end
+            error('HERA:PrepareData:InvalidBooleanFlag', lang.prepare_data.err_invalid_boolean_flag, field_name);
         end
         
     end
