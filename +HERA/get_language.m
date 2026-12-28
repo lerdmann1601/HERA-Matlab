@@ -22,76 +22,15 @@ function lang = get_language()
 %
 % Author: Lukas von Erdmannsdorff
 
-%% 1. Initialization
-    % Sets the language code directly to English.
-    language_code = 'en';
-
-%% 2. Determine Application Base Path
-    % Strategy: Locate the 'language' folder using a prioritized search.
-    % This logic supports three execution environments:
-    %   1. MATLAB IDE & Unit Tests (Relative Path)
-    %   2. Python/Shared Runtime (CTF Root)
-    %   3. Standalone Application (Application Root)
-    
-    current_file_dir = fileparts(mfilename('fullpath'));
-    
-    % Attempt 1: Relative Path (Preferred)
-    % Works standardly in MATLAB and when Runtime preserves folder structure (often the case).
-    language_folder = fullfile(current_file_dir, 'language');
-    
-    % Fallback Strategy for Deployed Mode
-    if ~exist(language_folder, 'dir') && isdeployed
-        % We probing multiple locations suitable for different Runtime types.
-        % Errors during probing are suppressed intentionally; we check for success at the end.
-        
-        % Attempt 2: Check CTF Root (Standard for Python/Shared Libraries)
-        try
-            root = ctfroot();
-            path_at_root = fullfile(root, 'language');
-            path_in_package = fullfile(root, '+HERA', 'language');
-            
-            if exist(path_at_root, 'dir')
-                language_folder = path_at_root;
-            elseif exist(path_in_package, 'dir')
-                language_folder = path_in_package;
-            end
-        catch
-            % 'ctfroot' might fail in some older runtimes or strict standalone modes. Continue to next attempt.
-        end
-        
-        % Attempt 3: Check Application Root (Standard for Standalone EXE/APP)
-        % This ensures backward compatibility with traditional compiled apps.
-        if ~exist(language_folder, 'dir')
-            try
-                app_root = mcr.runtime.getApplicationRoot();
-                path_at_app = fullfile(app_root, 'language');
-                if exist(path_at_app, 'dir')
-                    language_folder = path_at_app;
-                end
-            catch
-                % 'mcr.runtime' fails if not in a specific standalone context. 
-                % Final validation (Section 4) will report the fatal error if no folder was found.
-            end
-        end
-    end
-    
-%% 3. Construct Path to Language File
-    % Builds the full path to the folder and the specific 'en.json' file.
-    % language_folder is now determined in section 2.
-    file_path = fullfile(language_folder, [language_code, '.json']);
-
-%% 4. Validate File Existence and Load JSON
-    % Checks if the default language file exists. If not, it throws a fatal error.
-    if ~exist(file_path, 'file')
-        error('HERA:Language:DefaultFileNotFound', 'Default language file could not be found: "%s". Application cannot continue.', file_path);
-    end
-    
-    % Reads the JSON file content and parses it into a MATLAB struct.
-    % A try-catch block ensures robust error handling if the file is corrupted or improperly formatted.
+%% 1. Delegate to Centralized Language Loader
+    % Preserves the public HERA:Language:DefaultFileNotFound error ID while
+    % reusing the single deployment-aware JSON loader in HERA.start.Utils.
     try
-        json_text = fileread(file_path);
-        lang = jsondecode(json_text);
+        lang = HERA.start.Utils.language_code('en');
     catch ME
-        error('HERA:Language:ParseFailed', 'Failed to load or parse language file "%s": %s', file_path, ME.message);
+        if strcmp(ME.identifier, 'HERA:Language:FileNotFound')
+            error('HERA:Language:DefaultFileNotFound', '%s', ME.message);
+        end
+        rethrow(ME);
     end
 end

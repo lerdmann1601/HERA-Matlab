@@ -76,8 +76,8 @@ classdef Utils
             %
             % Description:
             %   Loads the specified language definition file (e.g., 'en.json') and returns
-            %   it as a MATLAB structure. This function handles the logic of finding the
-            %   file in different environments (standard MATLAB vs. Deployed/Compiled).
+            %   it as a MATLAB structure. Supports standard MATLAB execution as well as
+            %   deployed environments (CTF root and standalone application root).
             %
             % Syntax:
             %   lang = HERA.start.Utils.language_code('en');
@@ -87,55 +87,136 @@ classdef Utils
             %
             % Outputs:
             %   lang - (struct) A structure containing all text strings.
-            
-            possible_paths = {};
-            
-            % Determine base path relative to THIS file's location (+HERA/+start/Utils.m)
-            % We want to reach the +HERA/language folder.
-            % 1. Get the directory of this file: .../HERA-Matlab/+HERA/+start
-            current_path = fileparts(mfilename('fullpath')); 
-            % 2. Get the parent directory: .../HERA-Matlab/+HERA
-            hera_path = fileparts(current_path); 
-            
-            % Define search paths based on execution mode
+
+            current_path = fileparts(mfilename('fullpath'));
+            hera_path = fileparts(current_path);
+            file_name = [language_code, '.json'];
+
+            % Priority 1: Relative package path (standard IDE, unit tests, and preserved runtime layout)
+            possible_paths = {fullfile(hera_path, 'language')};
+
+            % Priority 2+: Deployed runtime fallbacks (CTF root and standalone application root)
             if isdeployed
-                % In deployed mode (CTF), paths can vary.
-                % 1. Root of the CTF (common for AdditionalFiles inclusion)
-                possible_paths{end+1} = fullfile(ctfroot, 'language');
-                % 2. Inside +HERA package in CTF
-                possible_paths{end+1} = fullfile(ctfroot, '+HERA', 'language');
-                % 3. Relative to the function location (most robust internal check)
-                possible_paths{end+1} = fullfile(hera_path, 'language');
-            else
-                % Standard development path: Inside +HERA/language relative to this file.
-                possible_paths{end+1} = fullfile(hera_path, 'language');
+                try
+                    root = ctfroot();
+                    possible_paths{end+1} = fullfile(root, 'language');
+                    possible_paths{end+1} = fullfile(root, '+HERA', 'language');
+                catch
+                    % 'ctfroot' can fail in strict standalone runtimes; continue probing.
+                end
+                try
+                    app_root = mcr.runtime.getApplicationRoot();
+                    possible_paths{end+1} = fullfile(app_root, 'language');
+                catch
+                    % 'mcr.runtime' is unavailable outside standalone runtime contexts.
+                end
             end
-            
+
             file_path = '';
-            found = false;
-            
-            % Iterate through all possible paths to find the file.
-            for i = 1:length(possible_paths)
-                candidate = fullfile(possible_paths{i}, [language_code, '.json']);
+            for i = 1:numel(possible_paths)
+                candidate = fullfile(possible_paths{i}, file_name);
                 if exist(candidate, 'file')
                     file_path = candidate;
-                    found = true;
                     break;
                 end
             end
-            
-            % Error handling if file is not found.
-            if ~found
-                if isdeployed
-                    % Provide debug info in deployed mode to help diagnose path issues.
-                    fprintf('DEBUG: searched %s\n', strjoin(possible_paths, ', '));
-                end
-                error('HERA:Language:FileNotFound', 'Language file for code "%s" not found.', language_code);
+
+            if isempty(file_path)
+                error('HERA:Language:FileNotFound', ...
+                    'Language file for code "%s" could not be found.', language_code);
             end
-            
-            % Read and decode the JSON content.
-            json_text = fileread(file_path); 
-            lang = jsondecode(json_text);
+
+            try
+                json_text = fileread(file_path);
+                lang = jsondecode(json_text);
+            catch ME
+                error('HERA:Language:ParseFailed', ...
+                    'Failed to load or parse language file "%s": %s', file_path, ME.message);
+            end
+        end
+
+        function sys = strip_system_heuristics(sys)
+            % strip_system_heuristics - Removes machine-specific tuning heuristics from a system struct.
+            %
+            % Description:
+            %   Strips hardware/performance tuning fields before exporting configuration JSON
+            %   or results metadata while preserving 'rng_chunk_size' for RNG reproducibility.
+            %
+            % Syntax:
+            %   sys = HERA.start.Utils.strip_system_heuristics(sys)
+            %
+            % Inputs:
+            %   sys - (struct) The userInput.system or config.system structure.
+            %
+            % Outputs:
+            %   sys - (struct) Cleaned structure without transient tuning fields.
+            if ~isstruct(sys)
+                return;
+            end
+            heuristic_fields = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
+                'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
+                'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
+            for i = 1:numel(heuristic_fields)
+                hf = heuristic_fields{i};
+                if isfield(sys, hf)
+                    sys = rmfield(sys, hf);
+                end
+            end
+        end
+
+        function [metric_names, files] = list_metric_files(folderPath, fileType)
+            % list_metric_files - Lists valid metric files in a folder excluding temp/hidden files.
+            %
+            % Description:
+            %   Filters out Excel lock files ('~$*') and macOS AppleDouble files ('._*'),
+            %   and strips the escaped file extension case-insensitively to derive metric names.
+            %
+            % Syntax:
+            %   [metric_names, files] = HERA.start.Utils.list_metric_files(folderPath, fileType)
+            %
+            % Inputs:
+            %   folderPath - (char/string) Folder containing metric files.
+            %   fileType   - (char/string) Extension including dot (e.g., '.csv' or '.xlsx').
+            %
+            % Outputs:
+            %   metric_names - {1 x K} cell array of file stems without extension.
+            %   files        - Struct array of filtered dir() entries.
+            ext_str = char(fileType);
+            files = dir(fullfile(char(folderPath), ['*' ext_str]));
+            if isempty(files)
+                metric_names = {};
+                return;
+            end
+            valid_mask = ~startsWith({files.name}, '~$') & ~startsWith({files.name}, '._');
+            files = files(valid_mask);
+            ext_pattern = [regexptranslate('escape', ext_str) '$'];
+            metric_names = regexprep({files.name}, ext_pattern, '', 'ignorecase');
+        end
+
+        function cfg = unwrap_prepare_struct(raw_cfg, lang)
+            % unwrap_prepare_struct - Extracts preparation config from wrapped or flat JSON/struct payloads.
+            %
+            % Syntax:
+            %   cfg = HERA.start.Utils.unwrap_prepare_struct(raw_cfg, lang)
+            %
+            % Inputs:
+            %   raw_cfg - Candidate JSON-decoded or programmatic configuration struct.
+            %   lang    - (struct) Localized language pack containing prepare_data error strings.
+            %
+            % Outputs:
+            %   cfg     - (struct) Unwrapped preparation configuration struct.
+            if ~isstruct(raw_cfg) || ~isscalar(raw_cfg)
+                error('HERA:PrepareData:InvalidConfig', '%s', lang.prepare_data.err_invalid_config_payload);
+            end
+            if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig)
+                cfg = raw_cfg.prepareConfig;
+            elseif isfield(raw_cfg, 'prepare') && isstruct(raw_cfg.prepare)
+                cfg = raw_cfg.prepare;
+            elseif isfield(raw_cfg, 'userInput') && isstruct(raw_cfg.userInput)
+                cfg = raw_cfg.userInput;
+            else
+                cfg = raw_cfg;
+            end
         end
 
         function s = clean_struct(s)

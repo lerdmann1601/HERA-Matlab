@@ -79,9 +79,9 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
             error('HERA:PrepareData:InvalidConfigFile', '%s (%s)', ...
                 sprintf(lang.prepare_data.error_invalid_config_file, config_path), ME.message);
         end
-        cfg = unwrap_prepare_struct(raw_cfg, lang);
+        cfg = Utils.unwrap_prepare_struct(raw_cfg, lang);
     elseif isstruct(inputConfig) && isscalar(inputConfig)
-        cfg = unwrap_prepare_struct(inputConfig, lang);
+        cfg = Utils.unwrap_prepare_struct(inputConfig, lang);
     else
         error('HERA:PrepareData:InvalidInput', '%s', lang.prepare_data.err_invalid_input);
     end
@@ -320,23 +320,6 @@ function key = canonical_path_key(filepath)
     end
 end
 
-%% Local Helper: Unwrap Optional Top-Level JSON/Struct Containers
-function cfg = unwrap_prepare_struct(raw_cfg, lang)
-% UNWRAP_PREPARE_STRUCT - Extracts preparation config from wrapped or flat JSON/struct payloads.
-    if ~isstruct(raw_cfg) || ~isscalar(raw_cfg)
-        error('HERA:PrepareData:InvalidConfig', '%s', lang.prepare_data.err_invalid_config_payload);
-    end
-    if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig)
-        cfg = raw_cfg.prepareConfig;
-    elseif isfield(raw_cfg, 'prepare') && isstruct(raw_cfg.prepare)
-        cfg = raw_cfg.prepare;
-    elseif isfield(raw_cfg, 'userInput') && isstruct(raw_cfg.userInput)
-        cfg = raw_cfg.userInput;
-    else
-        cfg = raw_cfg;
-    end
-end
-
 %% Local Helper: Load and Validate Metric Files (Exact Parity with HERA.load_data)
 function [all_data, dataset_names, first_subject_ids, subject_col_name, input_file_paths] = load_metric_files(folderPath, file_ext, metric_names, lang, quiet)
 % LOAD_METRIC_FILES - Reads CSV/XLSX metric tables and enforces subject-ID & header alignment.
@@ -350,7 +333,8 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name, input_fi
 
     for m = 1:num_metrics
         m_name = char(metric_names{m});
-        filepath = fullfile(folderPath, [m_name, file_ext]);
+        file_label = [m_name, file_ext];
+        filepath = fullfile(folderPath, file_label);
         input_file_paths{m} = filepath;
         if ~exist(filepath, 'file')
             error('HERA:PrepareData:FileNotFound', lang.prepare_data.err_metric_file_not_found, filepath);
@@ -359,89 +343,9 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name, input_fi
             fprintf([' -> ' lang.prepare_data.reading_metric '\n'], m, num_metrics, filepath);
         end
 
-        % Detect import options while preserving exact original candidate headers
-        opts = detectImportOptions(filepath);
-        opts.VariableNamingRule = 'preserve';
-        % Preserve leading-zero Subject IDs as strings and fail fast on non-numeric tokens
-        if isprop(opts, 'VariableTypes') && ~isempty(opts.VariableTypes)
-            opts.VariableTypes{1} = 'string';
-            if isprop(opts, 'ImportErrorRule')
-                opts.ImportErrorRule = 'error';
-            end
-            num_types = {'double', 'single', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64'};
-            num_idx = find(ismember(opts.VariableTypes, num_types));
-            num_idx = num_idx(num_idx >= 2);
-            if ~isempty(num_idx)
-                opts = setvaropts(opts, num_idx, 'TreatAsMissing', {'NA', 'na', 'N/A', 'n/a', 'NaN', 'nan', '#N/A'});
-            end
-        end
-        try
-            T = readtable(filepath, opts);
-        catch ME
-            if contains(ME.identifier, 'ImportErrorRuleError') || contains(ME.identifier, 'ErrorRuleError')
-                error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
-            end
-            rethrow(ME);
-        end
-
-        if width(T) < 3
-            error('HERA:PrepareData:MinDatasets', lang.load_data.error_min_datasets, [m_name, file_ext]);
-        end
-        current_subject_ids = strtrim(string(T{:, 1}));
-        current_dataset_names = T.Properties.VariableNames(2:end);
-        current_col1_name = T.Properties.VariableNames{1};
-        current_num_subjects = height(T);
-        num_cols = width(T) - 1;
-
-        if current_num_subjects < 2
-            error('HERA:PrepareData:MinSubjects', lang.load_data.error_min_subjects, [m_name, file_ext]);
-        end
-
-        % Extract column-by-column to prevent MATLAB:table:ExtractDataCatError on mixed
-        % numeric + cell/string tables and avoid silently turning text into NaN via double(string).
-        metric_data = NaN(current_num_subjects, num_cols);
-        for c_idx = 1:num_cols
-            col_var = T{:, c_idx + 1};
-            if isnumeric(col_var) && isreal(col_var) && ~islogical(col_var)
-                col_dbl = double(col_var);
-                if any(isinf(col_dbl))
-                    error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
-                end
-                metric_data(:, c_idx) = col_dbl;
-            elseif iscell(col_var) || isstring(col_var)
-                for r_idx = 1:current_num_subjects
-                    if iscell(col_var)
-                        entry = col_var{r_idx};
-                    else
-                        entry = col_var(r_idx);
-                    end
-                    if isempty(entry) || (isstring(entry) && ismissing(entry))
-                        metric_data(r_idx, c_idx) = NaN;
-                    elseif isnumeric(entry) && isscalar(entry) && ~islogical(entry) && isreal(entry) && ~isinf(entry)
-                        metric_data(r_idx, c_idx) = double(entry);
-                    elseif ischar(entry) || (isstring(entry) && isscalar(entry))
-                        s_trim = strtrim(char(entry));
-                        if isempty(s_trim) || any(strcmpi(s_trim, {'nan', 'na', 'n/a', '#n/a'}))
-                            metric_data(r_idx, c_idx) = NaN;
-                        else
-                            num_v = str2double(s_trim);
-                            if ~isfinite(num_v) || ~isreal(num_v)
-                                error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
-                            end
-                            metric_data(r_idx, c_idx) = num_v;
-                        end
-                    else
-                        error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
-                    end
-                end
-            else
-                error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
-            end
-        end
-
-        if ~isnumeric(metric_data) || ~isreal(metric_data) || any(isinf(metric_data), 'all')
-            error('HERA:PrepareData:NonNumeric', lang.load_data.error_non_numeric, [m_name, file_ext]);
-        end
+        [metric_data, current_dataset_names, current_subject_ids, current_col1_name] = ...
+            read_metric_table(filepath, file_label, 'HERA:PrepareData', lang);
+        current_num_subjects = size(metric_data, 1);
 
         % Reference file 1 defines canonical subject IDs, row order, and candidate headers;
         % every subsequent metric file must match them strictly to preserve subject pairing.
@@ -453,13 +357,13 @@ function [all_data, dataset_names, first_subject_ids, subject_col_name, input_fi
         else
             if current_num_subjects ~= first_num_subjects
                 error('HERA:PrepareData:InconsistentSubjects', lang.load_data.error_inconsistent_subjects, ...
-                    [m_name, file_ext], current_num_subjects, first_num_subjects);
+                    file_label, current_num_subjects, first_num_subjects);
             end
             if ~isequaln(current_subject_ids, first_subject_ids)
-                error('HERA:PrepareData:SubjectIDMismatch', lang.load_data.error_subject_id_mismatch, [m_name, file_ext]);
+                error('HERA:PrepareData:SubjectIDMismatch', lang.load_data.error_subject_id_mismatch, file_label);
             end
             if ~isequal(current_dataset_names, dataset_names)
-                error('HERA:PrepareData:InconsistentColumns', lang.load_data.error_inconsistent_columns, [m_name, file_ext]);
+                error('HERA:PrepareData:InconsistentColumns', lang.load_data.error_inconsistent_columns, file_label);
             end
         end
 

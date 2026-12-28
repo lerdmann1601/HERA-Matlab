@@ -1,8 +1,8 @@
-function [is_valid, all_data, dataset_names, num_probanden, num_datasets, pair_idx_all] = load_data(userInput, lang)
+function [is_valid, all_data, dataset_names, num_subjects, num_datasets, pair_idx_all] = load_data(userInput, lang)
 % LOAD_DATA - Loads, validates, and checks the quality of the input data.
 %
 % Syntax:
-%   [is_valid, all_data, dataset_names, num_probanden, num_datasets, pair_idx_all] = load_data(userInput, lang)
+%   [is_valid, all_data, dataset_names, num_subjects, num_datasets, pair_idx_all] = load_data(userInput, lang)
 %
 % Description:
 %   This function handles the entire process of loading and validating the data.
@@ -32,7 +32,7 @@ function [is_valid, all_data, dataset_names, num_probanden, num_datasets, pair_i
 %   is_valid      - (boolean) A flag indicating whether the data is valid and the analysis should proceed.
 %   all_data      - (cell) A cell array where each cell contains a data matrix for one metric.
 %   dataset_names - (cell) A cell array of strings containing the names of the datasets.
-%   num_probanden - (integer) The number of subjects (rows) found in the data.
+%   num_subjects  - (integer) The number of subjects (rows) found in the data.
 %   num_datasets  - (integer) The number of datasets (columns) being compared.
 %   pair_idx_all  - (matrix) An Nx2 matrix containing the indices for all pairwise comparisons.
 %
@@ -47,7 +47,7 @@ end
     is_valid = false;
     all_data = {};
     dataset_names = {};
-    num_probanden = 0;
+    num_subjects = 0;
     num_datasets = 0;
     pair_idx_all = [];
 
@@ -81,7 +81,7 @@ end
             end
             
             % Set Dimensions
-            [num_probanden, num_datasets] = size(all_data{1});
+            [num_subjects, num_datasets] = size(all_data{1});
             
             % Handle Dataset Names (Optional in struct, generate if missing)
             if isfield(userInput, 'dataset_names') && ~isempty(userInput.dataset_names)
@@ -98,9 +98,9 @@ end
             % Validate consistency across metrics (same dimensions)
             for m = 2:numel(all_data)
                 [r, c] = size(all_data{m});
-                if r ~= num_probanden || c ~= num_datasets
+                if r ~= num_subjects || c ~= num_datasets
                     error('HERA:LoadData:InconsistentDimensions', lang.load_data.error_inconsistent_dimensions, ...
-                          m, num_probanden, num_datasets);
+                          m, num_subjects, num_datasets);
                 end
             end
             
@@ -124,7 +124,7 @@ end
         try
             % Initialize variables to store properties of the first loaded file for consistency checks
             first_dataset_names = {};
-            first_num_probanden = 0;
+            first_num_subjects = 0;
             first_subject_ids = string.empty(0, 1);
             num_metric_files = numel(userInput.metric_names);
             loaded_data = cell(1, num_metric_files);
@@ -132,122 +132,38 @@ end
             % Loop through each specified metric file
             for i = 1:num_metric_files
                 metric_name = char(userInput.metric_names{i});
-                % Construct the full path to the current metric file
-                filepath = fullfile(char(userInput.folderPath), [metric_name, file_extension]);
+                file_label = [metric_name, file_extension];
+                filepath = fullfile(char(userInput.folderPath), file_label);
                 fprintf([' -> ' lang.load_data.reading_metric '\n'], i, filepath);
                 if use_pause, pause(0.5); end % Brief pause for better readability in interactive console
-                
-                % Automatically detect import options for robust file reading
-                opts = detectImportOptions(filepath);
-                % Ensure original column headers are preserved
-                opts.VariableNamingRule = 'preserve';
-                % Preserve leading-zero Subject IDs as strings and fail fast on non-numeric tokens
-                if isprop(opts, 'VariableTypes') && ~isempty(opts.VariableTypes)
-                    opts.VariableTypes{1} = 'string';
-                    if isprop(opts, 'ImportErrorRule')
-                        opts.ImportErrorRule = 'error';
-                    end
-                    num_types = {'double', 'single', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64'};
-                    num_idx = find(ismember(opts.VariableTypes, num_types));
-                    num_idx = num_idx(num_idx >= 2);
-                    if ~isempty(num_idx)
-                        opts = setvaropts(opts, num_idx, 'TreatAsMissing', {'NA', 'na', 'N/A', 'n/a', 'NaN', 'nan', '#N/A'});
-                    end
-                end
-                % Read the data from the file into a table
-                try
-                    T = readtable(filepath, opts);
-                catch ME
-                    if contains(ME.identifier, 'ImportErrorRuleError') || contains(ME.identifier, 'ErrorRuleError')
-                        error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
-                    end
-                    rethrow(ME);
-                end
-                
-                % Extract subject IDs (column 1) and dataset names (column headers 2..end)
-                current_subject_ids = strtrim(string(T{:, 1}));
-                current_dataset_names = T.Properties.VariableNames(2:end);
-                % Extract dimensions and validate table width before column-by-column extraction
-                num_cols = width(T) - 1;
-                current_num_probanden = height(T);
-                if num_cols < 2
-                    error('HERA:LoadData:MinDatasets', lang.load_data.error_min_datasets, [metric_name, file_extension]);
-                end
-                if current_num_probanden < 2
-                    error('HERA:LoadData:MinSubjects', lang.load_data.error_min_subjects, [metric_name, file_extension]);
-                end
-                % Extract column-by-column to prevent MATLAB:table:ExtractDataCatError on mixed
-                % numeric + cell/string tables and avoid silently turning text into NaN.
-                metric_data = NaN(current_num_probanden, num_cols);
-                for c_idx = 1:num_cols
-                    col_var = T{:, c_idx + 1};
-                    if isnumeric(col_var) && isreal(col_var) && ~islogical(col_var)
-                        col_dbl = double(col_var);
-                        if any(isinf(col_dbl))
-                            error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
-                        end
-                        metric_data(:, c_idx) = col_dbl;
-                    elseif iscell(col_var) || isstring(col_var)
-                        for r_idx = 1:current_num_probanden
-                            if iscell(col_var)
-                                entry = col_var{r_idx};
-                            else
-                                entry = col_var(r_idx);
-                            end
-                            if isempty(entry) || (isstring(entry) && ismissing(entry))
-                                metric_data(r_idx, c_idx) = NaN;
-                            elseif isnumeric(entry) && isscalar(entry) && ~islogical(entry) && isreal(entry) && ~isinf(entry)
-                                metric_data(r_idx, c_idx) = double(entry);
-                            elseif ischar(entry) || (isstring(entry) && isscalar(entry))
-                                s_trim = strtrim(char(entry));
-                                if isempty(s_trim) || any(strcmpi(s_trim, {'nan', 'na', 'n/a', '#n/a'}))
-                                    metric_data(r_idx, c_idx) = NaN;
-                                else
-                                    num_v = str2double(s_trim);
-                                    if ~isfinite(num_v) || ~isreal(num_v)
-                                        error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
-                                    end
-                                    metric_data(r_idx, c_idx) = num_v;
-                                end
-                            else
-                                error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
-                            end
-                        end
-                    else
-                        error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
-                    end
-                end
-                
-                % Verify that the data matrix is numeric, real, and contains only finite or NaN values (no Inf)
-                is_all_numeric_or_nan = isnumeric(metric_data) && isreal(metric_data) && ~any(isinf(metric_data), 'all');
-                if ~is_all_numeric_or_nan
-                    % Throw an error if non-numeric or infinite data is found
-                    error('HERA:LoadData:NonNumeric', lang.load_data.error_non_numeric, [metric_name, file_extension]);
-                end
+
+                [metric_data, current_dataset_names, current_subject_ids] = ...
+                    read_metric_table(filepath, file_label, 'HERA:LoadData', lang);
+                current_num_subjects = size(metric_data, 1);
     
                 % For the first file, store its properties as the reference standard
                 if i == 1
                     first_dataset_names = current_dataset_names;
-                    first_num_probanden = current_num_probanden;
+                    first_num_subjects = current_num_subjects;
                     first_subject_ids = current_subject_ids;
                     dataset_names = first_dataset_names;
-                    num_probanden = first_num_probanden;
+                    num_subjects = first_num_subjects;
                 else
                     % For all subsequent files, validate them against the first file
                     % Check if the number of subjects is consistent across all files
-                    if current_num_probanden ~= first_num_probanden
+                    if current_num_subjects ~= first_num_subjects
                         error('HERA:LoadData:InconsistentSubjects', lang.load_data.error_inconsistent_subjects, ...
-                              [metric_name, file_extension], current_num_probanden, first_num_probanden);
+                              file_label, current_num_subjects, first_num_subjects);
                     end
                     % Check if subject IDs (column 1) match in exact row order across metric files
                     if ~isequaln(current_subject_ids, first_subject_ids)
                         error('HERA:LoadData:SubjectIDMismatch', ...
                               lang.load_data.error_subject_id_mismatch, ...
-                              [metric_name, file_extension]);
+                              file_label);
                     end
                     % Check if the dataset names (and their order) are identical across all files
                     if ~isequal(current_dataset_names, first_dataset_names)
-                        error('HERA:LoadData:InconsistentColumns', lang.load_data.error_inconsistent_columns, [metric_name, file_extension]);
+                        error('HERA:LoadData:InconsistentColumns', lang.load_data.error_inconsistent_columns, file_label);
                     end
                 end
                 % Store the validated data matrix in preallocated cell array
@@ -267,7 +183,7 @@ end
         % Display a summary of the successfully loaded data
         fprintf(['\n' lang.load_data.load_success '\n']);
         fprintf('-------------------------------------------\n');
-        fprintf([lang.load_data.summary_subjects '\n'], num_probanden);
+        fprintf([lang.load_data.summary_subjects '\n'], num_subjects);
         if use_pause, pause(0.5); end
         fprintf([lang.load_data.summary_datasets '\n'], num_datasets);
         if use_pause, pause(0.5); end
@@ -330,10 +246,10 @@ end
                 low_n_pairs_warnings{warn_count} = warning_msg;
             
             % Warning check: if the number of valid subjects is below the defined threshold
-            elseif (effective_n / num_probanden) < min_n_threshold
+            elseif (effective_n / num_subjects) < min_n_threshold
                 % Generate and store a low-N warning message
                 warning_msg = sprintf([' -> ' lang.load_data.warning_low_n], ...
-                    dataset_names{i}, dataset_names{j}, effective_n, num_probanden, (effective_n / num_probanden)*100, min_n_threshold * 100);
+                    dataset_names{i}, dataset_names{j}, effective_n, num_subjects, (effective_n / num_subjects)*100, min_n_threshold * 100);
                 fprintf('%s\n', warning_msg);
                 warn_count = warn_count + 1;
                 low_n_pairs_warnings{warn_count} = warning_msg;

@@ -67,7 +67,8 @@
         "header_convergence": "Starting HERA Convergence Analysis",
         "convergence_complete": "Convergence Analysis completed.",
         "convergence_error": "Critical Error during Convergence Analysis:\n%s",
-        "version_info": "Version: %s"
+        "version_info": "Version: %s",
+        "convergence_using_json": "Using JSON configuration from %s"
     },
     "prompts": {
         "reproducible": "Make analysis reproducible?",
@@ -292,6 +293,7 @@
         "json_save_success": "Machine-readable JSON saved to: %s",
         "ranking_finished": "Ranking finished.\nAll outputs successfully saved in: \"%s\"",
         "closing_pool": "Closing parallel pool.",
+        "total_execution_time": "Total execution time: %d minutes and %.2f seconds.",
         "cite_request": [
             "",
             "If you use this software and find it helpful, please cite:",
@@ -693,7 +695,9 @@
             "final_rank": "Final Rank (with %g%% CI and frequency of ranks)",
             "borda_rank": "Normalized Borda Consensus Rank [%]",
             "borda_rank_dist": "Permutation Ranks (range and frequency)",
-            "pooled_net_score": "Pooled Net-Win Score (Wins - Losses across %d Metrics)"
+            "pooled_net_score": "Pooled Net-Win Score (Wins - Losses across %d Metrics)",
+            "raw_abs_delta": "|Cliff's Delta|",
+            "raw_rel_diff": "Relative Difference"
         },
         "ylabels": {
             "rel_frequency": "Relative Frequency",
