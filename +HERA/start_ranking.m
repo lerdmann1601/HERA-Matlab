@@ -301,11 +301,7 @@ else
         try
             % convergence argument can be "true" (default path), "true" + logPath, OR a path to a .json file.
             if endsWith(args.convergence, ".json", "IgnoreCase", true)
-                conv_msg = 'Using JSON configuration from %s';
-                if isfield(lang.start_ranking, 'convergence_using_json')
-                    conv_msg = lang.start_ranking.convergence_using_json;
-                end
-                fprintf([conv_msg '\n'], args.convergence);
+                fprintf([lang.start_ranking.convergence_using_json '\n'], args.convergence);
                 HERA.analysis.convergence_analysis(args.convergence);
             else
                 HERA.analysis.convergence_analysis(args.sims, args.logPath);
@@ -533,10 +529,17 @@ end
 
 function finalize_batch_mode(args, last_error)
 % FINALIZE_BATCH_MODE - Exits standalone runtimes or propagates errors to MATLAB/Python callers.
+%
+% Inputs:
+%   args       - (struct) Parsed CLI arguments containing exitOnComplete.
+%   last_error - (MException or []) Captured batch-mode error, or empty on success.
+    % Determine environment and exit accordingly (never call quit() when hosted by Python / matlab_pysdk).
     exit_code = double(~isempty(last_error));
     if args.exitOnComplete
+        % In compiled standalone runtime: Quit application with status code.
         quit(exit_code);
     elseif ~isempty(last_error)
+        % In MATLAB Editor or Python host: Propagate error to caller.
         rethrow(last_error);
     end
 end

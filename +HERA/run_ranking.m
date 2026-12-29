@@ -167,11 +167,7 @@ function results = run_ranking(userInput)
     total_duration_seconds = toc;
     minutes = floor(total_duration_seconds / 60);
     seconds = rem(total_duration_seconds, 60);
-    time_fmt = 'Total execution time: %d minutes and %.2f seconds.';
-    if isfield(setupData.lang, 'run_ranking') && isfield(setupData.lang.run_ranking, 'total_execution_time')
-        time_fmt = setupData.lang.run_ranking.total_execution_time;
-    end
-    fprintf(['\n' time_fmt '\n'], minutes, seconds);
+    fprintf(['\n' setupData.lang.run_ranking.total_execution_time '\n'], minutes, seconds);
 
     if isfield(setupData.lang, 'run_ranking') && isfield(setupData.lang.run_ranking, 'cite_request')
         if iscell(setupData.lang.run_ranking.cite_request)
