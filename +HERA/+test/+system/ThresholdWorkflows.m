@@ -110,6 +110,8 @@ classdef ThresholdWorkflows
             uiC.fixed_d_thresh = {0.22, []}; % Metric 1 fixed, Metric 2 dynamic
             uiC.fixed_rel_thresh = [NaN, 0.08]; % Metric 1 dynamic, Metric 2 fixed
             uiC.fixed_rel_sem_cap = false;
+            % min_steps_for_convergence_check = 10 intentionally exceeds the 3-step grid (30:30:90)
+            % to force a full grid scan and exercise the elbow-point fallback branch.
             uiC.bootstrap_thresholds = struct('B_start', 30, 'B_step', 30, 'B_end', 90, ...
                 'n_trials', 3, 'min_steps_for_convergence_check', 10, ...
                 'convergence_tolerance', 0.01, 'smoothing_window', [], 'convergence_streak_needed', []);
@@ -231,7 +233,18 @@ classdef ThresholdWorkflows
 end
 
 function [ui, outDir, m1, m2] = build_threshold_test_data(tempDir, subName)
+    % BUILD_THRESHOLD_TEST_DATA - Builds shared 2-metric fixture for threshold system tests.
     % Builds shared deterministic 2-metric, 4-candidate dataset and base userInput struct.
+    %
+    % Inputs:
+    %   tempDir - (char) Root temporary directory for test output artifacts.
+    %   subName - (char) Subdirectory name created under tempDir for this test case.
+    %
+    % Outputs:
+    %   ui      - (struct) Base userInput struct configured for M1_M2 quiet execution.
+    %   outDir  - (char) Resolved output directory path (fullfile(tempDir, subName)).
+    %   m1      - (double matrix) [20 x 4] deterministic primary metric data.
+    %   m2      - (double matrix) [20 x 4] deterministic secondary metric data.
     rng(314, 'twister');
     m1 = 10 + randn(20, 4) + [0, 0.8, 1.6, 2.4];
     m2 = 10 + randn(20, 4) + [0, 0.3, 0.6, 0.9];

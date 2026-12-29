@@ -10,9 +10,12 @@ function passed = t14_DynamicCycle(default_config, ~, n_subj, styles, lang)
 %   n_subj         - (int)    Sample size
 %   styles         - (struct) Plot styles
 %   lang           - (struct) Language struct
+%   Note           - Positional argument 2 (thresholds) is unused (~); thresholds are computed dynamically.
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*

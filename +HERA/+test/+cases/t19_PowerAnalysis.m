@@ -9,9 +9,12 @@ function passed = t19_PowerAnalysis(default_config, thresholds, ~, ~, lang)
 %   default_config - (struct) Base configuration
 %   thresholds     - (struct) Base thresholds
 %   lang           - (struct) Language struct
+%   Note           - Positional arguments 3 (n_subj) and 4 (styles) are unused (~); uses fixed n_pwr = 20.
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*

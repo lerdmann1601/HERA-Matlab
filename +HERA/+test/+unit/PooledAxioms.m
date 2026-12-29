@@ -181,7 +181,16 @@ classdef PooledAxioms
 end
 
 function [d_base, pairs4, names4] = build_pooled_baseline_data(n)
+    % BUILD_POOLED_BASELINE_DATA - Builds 4-candidate 3-metric fixture for M1_POOLED tests.
     % Builds deterministic 4-candidate, 3-metric baseline matrices for M1_POOLED tests.
+    %
+    % Inputs:
+    %   n      - (double) Number of observations (subjects) per candidate.
+    %
+    % Outputs:
+    %   d_base - (cell array) 3 metric matrices ([n x 4] each).
+    %   pairs4 - (double matrix) [6 x 2] pairwise index combinations.
+    %   names4 - (cellstr) Candidate labels {'A', 'B', 'C', 'D'}.
     import HERA.test.TestHelper
 
     m1_p = TestHelper.generate_exact_data(n, [40.0, 25.0, 20.0, 10.0], 1.0);

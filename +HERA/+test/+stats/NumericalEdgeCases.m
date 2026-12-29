@@ -12,6 +12,7 @@ classdef NumericalEdgeCases
     %   - jackknife: N=2 non-collapse, constant-ratio zero acceleration, direct NaN filtering
     %   - relative_difference: Empty input NaN return
     %   - find_elbow_point: Mixed/all-Inf stability curves & single-point multi-curve matrix
+    %   - cliffs_delta & relative_difference: Vectorized [n x B] mode, broadcasting & guards
     %   - calculate_bca_ci: Skewed pole & NaN safety yielding finite, non-inverted CIs
     %
     % Author: Lukas von Erdmannsdorff
@@ -42,6 +43,8 @@ classdef NumericalEdgeCases
             testCase.verifyFalse(is_conv_1, 'Single-point history cannot converge');
 
             %% 3. Edge Transitions in Simple & Robust Modes (0, Inf, Inf->Inf, Inf->Finite)
+            % Sentinel improvements: 0 = exact zero-to-zero stability, -1.0 = regression/growth
+            % from zero or non-converging Inf transition, +1.0 = Inf-to-finite drop or NaN guard.
             cfg_s = struct('min_steps_for_convergence_check', 2, 'convergence_tolerance', 0.05);
             [conv_00, st_00] = HERA.stats.check_convergence([0, 0], cfg_s);
             testCase.verifyTrue(conv_00);
@@ -88,6 +91,8 @@ classdef NumericalEdgeCases
             %              yields exact a=0 for constant ratios, and filters NaN rows cleanly.
 
             %% 1. Cliff's Delta Jackknife with N=2
+            % Removing row 1 vs row 2 yields antisymmetric LOO values [-1; 1]; symmetric
+            % residuals around the mean give zero skewness and exact acceleration a = 0.
             [vals_d, a_d] = HERA.stats.jackknife([10; 20], [5; 25], 'delta');
             testCase.verifyEqual(numel(vals_d), 2, 'Jackknife N=2 should return 2 LOO estimates');
             testCase.verifyEqual(vals_d, [-1; 1], 'AbsTol', 1e-12);

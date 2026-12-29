@@ -309,6 +309,14 @@ end
 
 function m_nan = inject_missing_cells(m_full, missing_fraction, seed_val)
 % INJECT_MISSING_CELLS - Deterministically masks a fraction of matrix cells as NaN (MCAR).
+%
+% Inputs:
+%   m_full           - (double matrix) Complete source data matrix.
+%   missing_fraction - (double) Fraction of total elements in [0, 1] to set to NaN.
+%   seed_val         - (double) Seed for the local twister RNG stream.
+%
+% Outputs:
+%   m_nan            - (double matrix) Copy of m_full with deterministically injected NaNs.
     m_nan = m_full;
     num_missing = round(numel(m_nan) * missing_fraction);
     s_local = RandStream('twister', 'Seed', seed_val);
@@ -317,6 +325,13 @@ end
 
 function mean_pair_n = compute_mean_pair_n(data_mat, pair_idx)
 % COMPUTE_MEAN_PAIR_N - Returns the mean valid paired sample size across all candidate pairs.
+%
+% Inputs:
+%   data_mat    - [n x N] double matrix that may contain NaN values.
+%   pair_idx    - [P x 2] double matrix of pairwise column index combinations.
+%
+% Outputs:
+%   mean_pair_n - (double) Average count of rows non-NaN in both columns across all pairs.
     num_pairs = size(pair_idx, 1);
     pair_counts = zeros(num_pairs, 1);
     for k = 1:num_pairs

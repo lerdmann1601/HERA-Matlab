@@ -199,7 +199,11 @@ classdef ConvergenceWorkflows
 end
 
 function mini_mode = build_mini_mode_config()
+    % BUILD_MINI_MODE_CONFIG - Creates minimal convergence settings for fast system tests.
     % Builds compact deterministic mode parameters for fast convergence system tests.
+    %
+    % Outputs:
+    %   mini_mode - (struct) Mode struct with identical compact thr, bca, and rnk settings.
     mini_bs = struct('n', 2, 'sm', 2, 'st', 2, 'tol', 0.05, 'start', 15, 'step', 15, 'end', 30);
     mini_mode = struct('thr', mini_bs, 'bca', mini_bs, 'rnk', mini_bs);
 end

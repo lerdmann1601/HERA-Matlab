@@ -42,6 +42,9 @@ classdef RankingKernelInvariants
             eff_cyc = HERA.test.TestHelper.calculate_real_effects({m_neut, m_cyc, m_cyc}, 3);
             eff_cyc.d_vals_all(:, 1) = 0;
             eff_cyc.rel_vals_all(:, 1) = 0;
+            % [-0.9; 0.9; -0.9] on pairs (1,2),(1,3),(2,3) encodes the 3-cycle D2 > D1 > D3 > D2.
+            % alphas = 3.0 (> 1.0) bypasses Holm-Bonferroni unconditionally so Stage 2 detects
+            % cycle_m2 = true while Stage 3B adjacent swaps terminate cleanly (cycle_m3b = false).
             eff_cyc.d_vals_all(:, 2) = [-0.9; 0.9; -0.9];
             eff_cyc.rel_vals_all(:, 2) = [0.9; 0.9; 0.9];
             eff_cyc.d_vals_all(:, 3) = [-0.9; 0.9; -0.9];
@@ -116,6 +119,8 @@ classdef RankingKernelInvariants
             cfg1 = cfg; cfg1.ranking_mode = 'M1'; cfg1.alphas = 0.05;
             [~, r1] = HERA.calculate_ranking({[m1_a, m1_b, m1_c]}, eff1, thr1, cfg1, {'A','B','C'}, [1 2; 1 3; 2 3], lang);
             % Permute columns to [C, A, B] with matching antisymmetric d_vals
+            % thr1 = 0.9 suppresses all pairwise wins so Stage-1 Condorcet tie-break executes;
+            % cyclic shift [C, A, B] maps original cycle signs [0.2; -0.2; 0.2] onto itself.
             eff2 = struct('d_vals_all', [0.2; -0.2; 0.2], 'rel_vals_all', [0.01; 0.01; 0.01]);
             [~, r2] = HERA.calculate_ranking({[m1_c, m1_a, m1_b]}, eff2, thr1, cfg1, {'C','A','B'}, [1 2; 1 3; 2 3], lang);
             testCase.verifyEqual([r2(2); r2(3); r2(1)], r1(:), 'Stage-1 Condorcet tie-break must be invariant to column order');

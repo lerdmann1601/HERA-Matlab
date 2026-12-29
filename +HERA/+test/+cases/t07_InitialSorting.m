@@ -16,6 +16,8 @@ function passed = t07_InitialSorting(default_config, thresholds, n_subj, ~, lang
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*

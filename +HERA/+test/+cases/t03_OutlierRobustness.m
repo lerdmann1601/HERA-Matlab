@@ -15,6 +15,8 @@ function passed = t03_OutlierRobustness(default_config, thresholds, n_subj, ~, l
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*

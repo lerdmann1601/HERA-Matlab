@@ -16,6 +16,8 @@ function passed = t01_SmallSample(default_config, thresholds, ~, ~, lang)
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*

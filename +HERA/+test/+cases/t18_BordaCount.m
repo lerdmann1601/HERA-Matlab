@@ -9,9 +9,12 @@ function passed = t18_BordaCount(~, ~, ~, ~, ~)
 %   default_config - (struct) Base configuration
 %   thresholds     - (struct) Base thresholds
 %   n_subj         - (int)    Sample size
+%   Note           - All 5 positional arguments are currently unused (~); retained for uniform test dispatch.
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*
@@ -65,6 +68,7 @@ function passed = t18_BordaCount(~, ~, ~, ~, ~)
     };
     TestHelper.print_auto_table(h_b, table_data, d_align, h_align);
     
+    % Expected Borda %: max points = (N - 1) * num_perms = (3 - 1) * 2 = 4, so 3 / 4 * 100 = 75.0%.
     if abs(score_d1 - 75.0) < 1e-6 && abs(score_d2 - 75.0) < 1e-6 && abs(score_d3 - 0.0) < 1e-6 && ranks_ok && ties_ok
         fprintf('\n[Status] PASS: Borda calculation mathematically correct.\n');
         tests_passed = tests_passed + 1;

@@ -10,6 +10,7 @@ classdef OutputReporting
     % Scope:
     %   - Hierarchical modes: M1_M2_M3 (with power, 15 visible cols) & M1_M3A (without power, 14 cols)
     %   - Cycle, single-metric & pooled modes: M1_M2 cycle rollback, M1, and M1_POOLED
+    %   - Table writers: save_bca_table & save_ranking_table verbose/CSV-off contract checks
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -109,6 +110,8 @@ classdef OutputReporting
             c_m1 = HERA.test.TestHelper.generate_exact_data(n_subj, [30, 20, 10], 1.0);
             c_m2 = HERA.test.TestHelper.generate_exact_data(n_subj, [0, 0, 0], 1.0);
             eff_c = HERA.test.TestHelper.calculate_real_effects({c_m1, c_m2}, 2);
+            % [-0.9; 0.9; -0.9] encodes the 3-cycle D2 > D1 > D3 > D2; alpha = 3.0 (> 1.0)
+            % unconditionally bypasses Holm-Bonferroni so M2 triggers cycle rollback.
             eff_c.d_vals_all(:, 2) = [-0.9; 0.9; -0.9];
             eff_c.rel_vals_all(:, 2) = [0.9; 0.9; 0.9];
             cfg_c = base_cfg; cfg_c.ranking_mode = 'M1_M2'; cfg_c.alphas = [0.05, 3.0]; cfg_c.timestamp = 'ModeCycle';
@@ -219,10 +222,19 @@ classdef OutputReporting
 end
 
 function [d_m1, d_m2, d_m3, ds_names, pairs, m, thr, base_cfg] = build_output_test_fixture()
+    % BUILD_OUTPUT_TEST_FIXTURE - Builds deterministic 3-metric fixture for output reporting tests.
     % Builds deterministic 4-candidate, 3-metric data exercising M2 swap and M3 tie-break logs.
     %  M1: D1 > D2 ~ D3 > D4 (neutral middle cluster D2, D3)
     %  M2: D4 > D1 (global M2 swap), D2 ~ D3 (neutral)
     %  M3: D3 > D2 (3A/3B tie-break swap)
+    %
+    % Outputs:
+    %   d_m1, d_m2, d_m3 - (double matrices) [30 x 4] synthetic metric data.
+    %   ds_names         - (cellstr) Dataset labels {'D1', 'D2', 'D3', 'D4'}.
+    %   pairs            - (double matrix) [6 x 2] pairwise index combinations.
+    %   m                - (double) Number of pairs (6).
+    %   thr              - (struct) Threshold struct for 3 metrics.
+    %   base_cfg         - (struct) Base ranking/logging config with quiet_mode enabled.
     n_subj = 30;
     ds_names = {'D1', 'D2', 'D3', 'D4'};
     pairs = nchoosek(1:4, 2);

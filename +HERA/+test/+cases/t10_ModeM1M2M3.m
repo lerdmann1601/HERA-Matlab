@@ -15,6 +15,8 @@ function passed = t10_ModeM1M2M3(default_config, thresholds, n_subj, ~, lang)
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*
@@ -43,6 +45,8 @@ function passed = t10_ModeM1M2M3(default_config, thresholds, n_subj, ~, lang)
     fprintf('[Setup] M1/M2 Neutral (~10). M3 Strong D3(20) > D1/D2(10).\n');
     
     % M1/M2: Small differences, statistically neutral
+    % Means [10.4, 10.2, 10.0] (SD=1.0) keep max pairwise RelDiff (~3.9%) below 0.05 so M1
+    % and M2 stay neutral while fixing the mean tie-break as D1 > D2 > D3 (expect [3, 1, 2]).
     m1_data = TestHelper.generate_exact_data(n_subj, [10.4, 10.2, 10.0], 1.0);
     m2_data = TestHelper.generate_exact_data(n_subj, [10.4, 10.2, 10.0], 1.0);
     

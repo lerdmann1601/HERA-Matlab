@@ -13,9 +13,12 @@ function passed = t06_BootstrapConvergence(default_config, ~, ~, styles, lang)
 %   default_config - (struct) Base configuration
 %   styles         - (struct) Plot styles
 %   lang           - (struct) Language struct
+%   Note           - Positional arguments 2 (thresholds) and 3 (n_subj) are unused (~).
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*
@@ -67,6 +70,9 @@ function passed = t06_BootstrapConvergence(default_config, ~, ~, styles, lang)
     [~, rank_base] = calculate_ranking(all_data_conv, eff_conv, thr_dummy, config_conv, ds_names_conv, p_idx_conv, lang);
 
     % Define Base Configurations for the 3 algorithms
+    % Grids differ to match each estimator's variance and runtime profile: BCa CI needs the
+    % largest B_end/n_trials with a wider 5% tolerance (noisy tail quantiles); Thresholds uses
+    % intermediate B_end and 1% tolerance; Ranking converges tightly on discrete rank swaps.
     bs_thr = struct('B_start', 100, 'B_step', 100, 'B_end', 5000, 'n_trials', 25, 'min_steps_for_convergence_check', 3, 'smoothing_window', 3, ...
         'convergence_streak_needed', 3, 'convergence_tolerance', 0.01);    
     bs_bca = struct('B_start', 100, 'B_step', 200, 'B_end', 15000, 'n_trials', 30, 'min_steps_for_convergence_check', 3, 'smoothing_window', 3, ...

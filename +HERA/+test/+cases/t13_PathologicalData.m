@@ -14,6 +14,8 @@ function passed = t13_PathologicalData(default_config, thresholds, n_subj, ~, la
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*

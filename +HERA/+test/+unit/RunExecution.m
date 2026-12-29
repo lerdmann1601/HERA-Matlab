@@ -293,6 +293,11 @@ end
 
 function restore_env_state(origState, origLog, origStream)
     % RESTORE_ENV_STATE - Restores diary state and global RNG stream on exit.
+    %
+    % Inputs:
+    %   origState  - (char) Prior diary state ('on' or 'off').
+    %   origLog    - (char) Prior diary file path.
+    %   origStream - (RandStream or empty) Prior global RNG stream to restore.
     diary('off');
     HERA.test.TestHelper.restoreDiary(origState, origLog);
     if ~isempty(origStream)

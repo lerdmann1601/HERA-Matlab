@@ -156,7 +156,17 @@ classdef BatchingAndRng
 end
 
 function [n, all_data, all_data_rank, manual_B, cfg_batch, cfg_vec, s] = create_batching_fixture()
+    % CREATE_BATCHING_FIXTURE - Builds deterministic fixtures for batching bit-identity tests.
     % Builds shared deterministic datasets, multi-batch/single-batch configs, and RNG stream.
+    %
+    % Outputs:
+    %   n             - (double) Sample size per dataset (50).
+    %   all_data      - (cell array) Single-metric 2-dataset matrix for threshold/BCa tests.
+    %   all_data_rank - (cell array) Single-metric 4-dataset matrix for bootstrap ranking tests.
+    %   manual_B      - (double) Fixed bootstrap count (250) exceeding chunk/batch size.
+    %   cfg_batch     - (struct) Config forced into 5 x 50 multi-batch execution.
+    %   cfg_vec       - (struct) Config forced into 1 x 250 single-batch execution.
+    %   s             - (RandStream) Seeded mlfg6331_64 stream shared across compared runs.
     n = 50;
     rng(1001);
 

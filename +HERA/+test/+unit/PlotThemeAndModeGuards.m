@@ -11,6 +11,7 @@ classdef PlotThemeAndModeGuards
     %   - design: All 4 themes, palette regimes (Okabe-Ito, Paul Tol Discrete, Smooth Rainbow), power colormaps
     %   - pooled_ranking_bar: Rank ordering, semantic win/neutral/loss colors, zero line, all-zero fallback
     %   - sankey_diagram: Empty gobjects guard for single-stage modes (M1_POOLED and M1)
+    %   - borda_consensus & generate_plots: Empty/tied Borda checks and M1_M3A orchestration branch
     %
     % Author: Lukas von Erdmannsdorff
 

@@ -23,6 +23,7 @@ classdef DataPreparationIO
             % Description: Verifies HERA.default().prepare values, empty sentinel
             %              preservation in Utils.fill_defaults, and all 4 ConfigValidator
             %              prepare helper methods.
+            %              Also validates the extracted 5th helper: validate_prepare_config.
 
             import HERA.start.ConfigValidator
             import HERA.start.Utils
@@ -346,7 +347,22 @@ classdef DataPreparationIO
 end
 
 function [inCsvDir, inXlsxDir, outCsvDir, outXlsxDir, subj_ids, d_names, m_names, raw_mats, cfg_obj] = build_prepare_io_fixture(tmpDir)
+    % BUILD_PREPARE_IO_FIXTURE - Builds deterministic CSV/XLSX fixtures for prepare_data tests.
     % Builds deterministic 5-metric CSV/XLSX input fixtures and custom JSON prepare config.
+    %
+    % Inputs:
+    %   tmpDir     - (char) Temporary workspace root for generated input/output folders.
+    %
+    % Outputs:
+    %   inCsvDir   - (char) Folder containing generated input CSV metric files.
+    %   inXlsxDir  - (char) Folder containing generated input XLSX metric files.
+    %   outCsvDir  - (char) Output directory path for CSV export tests.
+    %   outXlsxDir - (char) Output directory path for XLSX export tests.
+    %   subj_ids   - (string vector) Subject identifier column ('Subj_01'..'Subj_15').
+    %   d_names    - (cellstr) Dataset column names.
+    %   m_names    - (cellstr) Metric names (3 higher-is-better, 2 lower-is-better).
+    %   raw_mats   - (cell array) Underlying numeric metric matrices with one injected NaN.
+    %   cfg_obj    - (struct) Custom prepare_data configuration struct.
     inCsvDir = fullfile(tmpDir, 'csv_in');
     inXlsxDir = fullfile(tmpDir, 'xlsx_in');
     outCsvDir = fullfile(tmpDir, 'csv_out');

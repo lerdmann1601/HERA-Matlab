@@ -175,10 +175,19 @@ classdef LexicographicAxioms
 end
 
 function [d_5, pairs5, names_5] = build_five_candidate_lex_data(n)
+    % BUILD_FIVE_CANDIDATE_LEX_DATA - Builds 5-candidate 3-metric fixture for M1_M3B_M3B tests.
     % Builds deterministic 5-candidate, 3-metric dataset for M1_M3B_M3B axiom checks.
     % A(1) strictly beats {B(2),C(3),D(4),E(5)} on M1 (cluster neutral on M1, deterministic Cliff's d order).
     % On M2, {D,E} beat {B,C} AND beat A (M1 barrier must block overtaking A).
     % On M3, C(70) > B(50) > E(30) > D(10) > A(5): E beats D, C beats B, while M2 barrier blocks {B,C} overtaking {D,E}.
+    %
+    % Inputs:
+    %   n       - (double) Number of observations (subjects) per candidate.
+    %
+    % Outputs:
+    %   d_5     - (cell array) 3 metric matrices ([n x 5] each).
+    %   pairs5  - (double matrix) [10 x 2] pairwise index combinations.
+    %   names_5 - (cellstr) Candidate labels {'A', 'B', 'C', 'D', 'E'}.
     import HERA.test.TestHelper
 
     m1_5 = TestHelper.generate_exact_data(n, [30.00, 10.04, 10.03, 10.02, 10.01], 0.001);

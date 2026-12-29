@@ -24,6 +24,8 @@ classdef RankingModeWorkflows
             fprintf('\n[SystemTest] Lexicographic Mode M1_M3B (End-to-End)...\n');
 
             n = 25;
+            % Means [1.00, 0.99, 0.98] (SD=0) yield pairwise RelDiff ~1-2% < rel_thresh (0.10),
+            % keeping all 3 candidates M1-neutral so M2 [5, 15, 25] resolves the full cluster to [3, 2, 1].
             m1_a = HERA.test.TestHelper.generate_exact_data(n, [1.00, 0.99, 0.98], 0.0);
             m2_a = HERA.test.TestHelper.generate_exact_data(n, [5.0, 15.0, 25.0], 1.0);
             outA = fullfile(tempDir, 'Lex2M');
@@ -83,6 +85,8 @@ classdef RankingModeWorkflows
             fprintf('\n[SystemTest] Lexicographic Mode M1_M3B_M3B (End-to-End)...\n');
 
             n = 25;
+            % Mirrors LexicographicAxioms.build_five_candidate_lex_data: A strictly wins M1;
+            % {D,E} beat {B,C} on M2; M3 ranks C>B>E>D>A without breaking M1 or M2 barriers.
             m1_b = HERA.test.TestHelper.generate_exact_data(n, [30.00, 10.04, 10.03, 10.02, 10.01], 0.001);
             m2_b = HERA.test.TestHelper.generate_exact_data(n, [ 5.00, 10.02, 10.01, 20.02, 20.01], 0.001);
             m3_b = HERA.test.TestHelper.generate_exact_data(n, [ 5.00, 50.00, 70.00, 10.00, 30.00], 0.5);
@@ -149,6 +153,11 @@ classdef RankingModeWorkflows
             fprintf('\n[SystemTest] Pooled Mode M1_POOLED (End-to-End)...\n');
 
             n = 25;
+            % Pooled win/loss/net tally (fixed d=0.2, rel=0.10):
+            %   A: M1 3W/0L, M2 0W/3L, M3 2W/1L -> 5W/4L (Net +1)
+            %   B: M1 0W/1L, M2 2W/0L, M3 3W/0L -> 5W/1L (Net +4, Rank 1)
+            %   C: M1 0W/1L, M2 2W/0L, M3 1W/2L -> 3W/3L (Net  0)
+            %   D: M1 0W/1L, M2 1W/2L, M3 0W/3L -> 1W/6L (Net -5, Rank 4)
             m1 = HERA.test.TestHelper.generate_exact_data(n, [50.0, 10.02, 10.01, 10.00], 0.001);
             m2 = HERA.test.TestHelper.generate_exact_data(n, [ 5.0, 40.02, 40.01, 20.00], 0.001);
             m3 = HERA.test.TestHelper.generate_exact_data(n, [20.0, 30.00, 10.00,  5.00], 0.5);

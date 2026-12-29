@@ -13,6 +13,7 @@ classdef PlotThresholdAndConvergence
     %   - threshold_distributions: All-fixed Plot 1 skip, SEM ConstantLines, and mixed placeholders
     %   - bca_convergence: Robust smoothing + elbow markers & simple/dark rendering
     %   - rank_convergence: Non-converged elbow guide line & converged/dark rendering
+    %   - threshold_convergence & bca_distributions: Mixed-mode placeholders & degenerate branches
     %
     % Author: Lukas von Erdmannsdorff
 
@@ -277,7 +278,11 @@ classdef PlotThresholdAndConvergence
 end
 
 function data = build_threshold_distribution_data()
+    % BUILD_THRESHOLD_DISTRIBUTION_DATA - Creates synthetic arrays for threshold histogram tests.
     % Builds shared synthetic raw/bootstrap effect-size arrays incl. constant & NaN columns.
+    %
+    % Outputs:
+    %   data - (struct) Contains boot_d, boot_r, d_mat, r_mat, d_thr, r_thr, and r_thr_b.
     d_vals = [-1.0; -0.8; -0.4; 0.0; 0.25; 0.6; 0.8; 1.0; NaN];
     rel_vals = [0.0; 0.12; 0.35; 0.55; 0.90; 1.40; 1.85; 2.0; NaN];
     data = struct();
@@ -291,7 +296,16 @@ function data = build_threshold_distribution_data()
 end
 
 function [B_vec, overall_stab, stab_mat, cfg, styles_light, styles_dark] = build_convergence_plot_data()
+    % BUILD_CONVERGENCE_PLOT_DATA - Creates synthetic stability curves and theme styles.
     % Builds shared synthetic stability curves, config, and theme styles for convergence plots.
+    %
+    % Outputs:
+    %   B_vec        - (double vector) Bootstrap sample-size grid [50..250].
+    %   overall_stab - (double vector) Global stability curve across B_vec.
+    %   stab_mat     - (double 3D array) [2 effect types x 2 metrics x 5 steps] curves.
+    %   cfg          - (struct) Base config with bootstrap_ci and bootstrap_ranks fields.
+    %   styles_light - (struct) Light theme design struct for N=4.
+    %   styles_dark  - (struct) Dark theme design struct for N=4.
     B_vec = [50, 100, 150, 200, 250];
     overall_stab = [0.12, 0.08, 0.05, 0.03, 0.025];
     % [2 effect types x 2 metrics x 5 steps]

@@ -11,9 +11,12 @@ function passed = t04_MathValidation(default_config, ~, ~, styles, lang)
 %   default_config - (struct) Base configuration
 %   styles         - (struct) Plot styles (mock)
 %   lang           - (struct) Language struct (mock)
+%   Note           - Positional arguments 2 (thresholds) and 3 (n_subj) are unused (~).
 %
 % Returns:
 %   passed - (logical) True if test passes
+%
+% Author: Lukas von Erdmannsdorff
 
     import HERA.test.TestHelper
     import HERA.*
