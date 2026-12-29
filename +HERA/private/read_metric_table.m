@@ -11,10 +11,16 @@ function [metric_data, dataset_names, subject_ids, subject_col_name] = read_metr
 %   and leading-zero Subject IDs, rejects non-numeric/Inf/complex tokens cleanly,
 %   and avoids MATLAB:table:ExtractDataCatError on mixed numeric + cell/string columns.
 %
+% Workflow:
+%   1. Detect import options preserving headers, leading-zero IDs, and error rules.
+%   2. Read table and validate minimum dataset/subject dimensions.
+%   3. Extract and validate numeric columns cell-by-cell against non-numeric/Inf tokens.
+%   4. Run final matrix-level real/finite-or-NaN safety verification.
+%
 % Inputs:
 %   filepath   - (char) Full path to the CSV or XLSX metric file.
 %   file_label - (char) Display filename used in localized error messages.
-%   err_prefix - (char) Error identifier prefix (e.g., 'HERA:LoadData' or 'HERA:PrepareData').
+%   err_prefix - (char/string) Error identifier prefix (e.g., 'HERA:LoadData' or 'HERA:PrepareData').
 %   lang       - (struct) Localized language pack containing load_data error strings.
 %
 % Outputs:
@@ -25,6 +31,9 @@ function [metric_data, dataset_names, subject_ids, subject_col_name] = read_metr
 %
 % Author: Lukas von Erdmannsdorff
 
+    err_prefix = char(err_prefix);
+
+    %% 1. Configure Import Options
     % Detect import options while preserving exact original candidate headers
     opts = detectImportOptions(filepath);
     opts.VariableNamingRule = 'preserve';
@@ -45,6 +54,7 @@ function [metric_data, dataset_names, subject_ids, subject_col_name] = read_metr
         end
     end
 
+    %% 2. Read Table and Validate Dimensions
     try
         T = readtable(filepath, opts);
     catch ME
@@ -68,6 +78,7 @@ function [metric_data, dataset_names, subject_ids, subject_col_name] = read_metr
     subject_col_name = T.Properties.VariableNames{1};
     num_cols = width(T) - 1;
 
+    %% 3. Extract Subject IDs and Validate Metric Columns
     % Extract column-by-column to prevent MATLAB:table:ExtractDataCatError on mixed
     % numeric + cell/string tables and avoid silently turning text into NaN via double(string).
     metric_data = NaN(num_subjects, num_cols);
@@ -110,6 +121,8 @@ function [metric_data, dataset_names, subject_ids, subject_col_name] = read_metr
         end
     end
 
+    %% 4. Final Matrix Verification
+    % Verify that the data matrix is numeric, real, and contains only finite or NaN values (no Inf)
     if ~isnumeric(metric_data) || ~isreal(metric_data) || any(isinf(metric_data), 'all')
         error([err_prefix ':NonNumeric'], lang.load_data.error_non_numeric, file_label);
     end

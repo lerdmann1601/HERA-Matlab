@@ -1,10 +1,11 @@
 classdef Utils
-    % UTILS - Static utility functions for HERA.start_ranking.
+    % UTILS - Shared stateless utility functions for the +HERA package.
     %
     % Description:
-    %   This class contains general utility functions used during the configuration phase
-    %   of the ranking process. It handles tasks such as merging user configurations with
-    %   default values and loading localization (language) files.
+    %   Centralizes configuration merging, recursive sanitization, deployment-aware
+    %   language loading, heuristic field stripping, metric file listing, and
+    %   preparation config unwrapping across start_ranking, prepare_data,
+    %   setup_environment, and export_results.
     %
     %   These methods are stateless and support both standard MATLAB execution and
     %   deployed environments (MATLAB Compiler).
@@ -88,14 +89,17 @@ classdef Utils
             % Outputs:
             %   lang - (struct) A structure containing all text strings.
 
+            language_code = char(language_code);
             current_path = fileparts(mfilename('fullpath'));
             hera_path = fileparts(current_path);
             file_name = [language_code, '.json'];
 
-            % Priority 1: Relative package path (standard IDE, unit tests, and preserved runtime layout)
+            % Priority 1: Relative package path (MATLAB IDE, unit tests, and preserved runtime layout)
             possible_paths = {fullfile(hera_path, 'language')};
 
-            % Priority 2+: Deployed runtime fallbacks (CTF root and standalone application root)
+            % Priority 2+: Deployed runtime fallbacks:
+            % - Python/Shared Runtime -> CTF root ('language' handles AdditionalFiles inclusion, '+HERA/language' mirrors source)
+            % - Standalone EXE/APP -> Application root via mcr.runtime.getApplicationRoot()
             if isdeployed
                 try
                     root = ctfroot();
@@ -115,7 +119,7 @@ classdef Utils
             file_path = '';
             for i = 1:numel(possible_paths)
                 candidate = fullfile(possible_paths{i}, file_name);
-                if exist(candidate, 'file')
+                if isfile(candidate)
                     file_path = candidate;
                     break;
                 end
@@ -123,7 +127,8 @@ classdef Utils
 
             if isempty(file_path)
                 error('HERA:Language:FileNotFound', ...
-                    'Language file for code "%s" could not be found.', language_code);
+                    'Language file for code "%s" could not be found. Searched: %s', ...
+                    language_code, strjoin(possible_paths, ', '));
             end
 
             try
@@ -138,12 +143,12 @@ classdef Utils
         function sys = strip_system_heuristics(sys)
             % strip_system_heuristics - Removes machine-specific tuning heuristics from a system struct.
             %
+            % Syntax:
+            %   sys = HERA.start.Utils.strip_system_heuristics(sys)
+            %
             % Description:
             %   Strips hardware/performance tuning fields before exporting configuration JSON
             %   or results metadata while preserving 'rng_chunk_size' for RNG reproducibility.
-            %
-            % Syntax:
-            %   sys = HERA.start.Utils.strip_system_heuristics(sys)
             %
             % Inputs:
             %   sys - (struct) The userInput.system or config.system structure.
@@ -167,12 +172,13 @@ classdef Utils
         function [metric_names, files] = list_metric_files(folderPath, fileType)
             % list_metric_files - Lists valid metric files in a folder excluding temp/hidden files.
             %
-            % Description:
-            %   Filters out Excel lock files ('~$*') and macOS AppleDouble files ('._*'),
-            %   and strips the escaped file extension case-insensitively to derive metric names.
-            %
             % Syntax:
             %   [metric_names, files] = HERA.start.Utils.list_metric_files(folderPath, fileType)
+            %
+            % Description:
+            %   Filters out directories, Excel lock files ('~$*'), and macOS AppleDouble
+            %   files ('._*'), and strips the escaped file extension case-insensitively
+            %   to derive metric names.
             %
             % Inputs:
             %   folderPath - (char/string) Folder containing metric files.
@@ -187,7 +193,7 @@ classdef Utils
                 metric_names = {};
                 return;
             end
-            valid_mask = ~startsWith({files.name}, '~$') & ~startsWith({files.name}, '._');
+            valid_mask = ~[files.isdir] & ~startsWith({files.name}, '~$') & ~startsWith({files.name}, '._');
             files = files(valid_mask);
             ext_pattern = [regexptranslate('escape', ext_str) '$'];
             metric_names = regexprep({files.name}, ext_pattern, '', 'ignorecase');
@@ -199,20 +205,25 @@ classdef Utils
             % Syntax:
             %   cfg = HERA.start.Utils.unwrap_prepare_struct(raw_cfg, lang)
             %
+            % Description:
+            %   Accepts flat prepare_data structs as well as JSON payloads wrapped under
+            %   'prepareConfig', 'prepare', or 'userInput', rejecting non-scalar or
+            %   non-struct payloads fail-fast with HERA:PrepareData:InvalidConfig.
+            %
             % Inputs:
             %   raw_cfg - Candidate JSON-decoded or programmatic configuration struct.
             %   lang    - (struct) Localized language pack containing prepare_data error strings.
             %
             % Outputs:
-            %   cfg     - (struct) Unwrapped preparation configuration struct.
+            %   cfg     - (struct) Unwrapped scalar preparation configuration struct.
             if ~isstruct(raw_cfg) || ~isscalar(raw_cfg)
                 error('HERA:PrepareData:InvalidConfig', '%s', lang.prepare_data.err_invalid_config_payload);
             end
-            if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig)
+            if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig) && isscalar(raw_cfg.prepareConfig)
                 cfg = raw_cfg.prepareConfig;
-            elseif isfield(raw_cfg, 'prepare') && isstruct(raw_cfg.prepare)
+            elseif isfield(raw_cfg, 'prepare') && isstruct(raw_cfg.prepare) && isscalar(raw_cfg.prepare)
                 cfg = raw_cfg.prepare;
-            elseif isfield(raw_cfg, 'userInput') && isstruct(raw_cfg.userInput)
+            elseif isfield(raw_cfg, 'userInput') && isstruct(raw_cfg.userInput) && isscalar(raw_cfg.userInput)
                 cfg = raw_cfg.userInput;
             else
                 cfg = raw_cfg;

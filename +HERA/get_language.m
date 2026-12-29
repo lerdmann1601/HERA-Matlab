@@ -11,11 +11,8 @@ function lang = get_language()
 %   It can be extended to support other languages in the future.
 %
 % Workflow:
-%   1.  Set the default language code to 'en'.
-%   2.  Determine the application's base path to locate the 'language' folder.
-%   3.  Construct the full path to the 'en.json' file.
-%   4.  Validate the file's existence.
-%   5.  Read and parse the JSON file into a MATLAB struct.
+%   1. Delegate to HERA.start.Utils.language_code('en') and map FileNotFound to
+%      the public HERA:Language:DefaultFileNotFound identifier (preserving searched paths).
 %
 % Outputs:
 %   lang - A struct containing all localized text strings for the English language.
