@@ -641,7 +641,8 @@ classdef ConfigValidator
             %   HERA.prepare_data JSON configurations.
             %
             % Inputs:
-            %   cfg           - (struct) Loaded preparation configuration struct.
+            %   cfg           - (struct) Loaded preparation configuration struct pre-populated
+            %                   via HERA.start.Utils.fill_defaults.
             %   prep_defaults - (struct) Defaults from HERA.default().prepare.
             %   lang          - (struct) Localized string table loaded via HERA.get_language().
             %
@@ -649,14 +650,15 @@ classdef ConfigValidator
             %   isValid       - (logical) True if all fields satisfy their contracts.
             %   error_msg     - (char) Localized validation error message when invalid.
             %   cfg           - (struct) Normalized configuration struct.
-            %
-            % Author: Lukas von Erdmannsdorff
 
-            import HERA.start.ConfigValidator
             import HERA.start.Utils
             isValid = false;
             error_msg = '';
 
+            if ~(ischar(cfg.fileType) || (isstring(cfg.fileType) && isscalar(cfg.fileType)))
+                error_msg = sprintf(lang.prepare_data.err_invalid_file_type, '<non-string>');
+                return;
+            end
             ft = char(cfg.fileType);
             if ~any(strcmpi(ft, {'.csv', '.xlsx'}))
                 error_msg = sprintf(lang.prepare_data.err_invalid_file_type, ft);
@@ -664,7 +666,11 @@ classdef ConfigValidator
             end
             cfg.fileType = lower(ft);
 
-            [np_ok, np_err, np_val] = ConfigValidator.validate_nan_policy(cfg.nan_policy, prep_defaults.nan_policy, lang);
+            if ~(ischar(cfg.nan_policy) || (isstring(cfg.nan_policy) && isscalar(cfg.nan_policy)))
+                error_msg = lang.prepare_data.error_invalid_nan_policy;
+                return;
+            end
+            [np_ok, np_err, np_val] = HERA.start.ConfigValidator.validate_nan_policy(cfg.nan_policy, prep_defaults.nan_policy, lang);
             if ~np_ok
                 error_msg = np_err;
                 return;
@@ -672,28 +678,34 @@ classdef ConfigValidator
             cfg.nan_policy = np_val;
 
             if ~isnumeric(cfg.collinearity_threshold) || ~isscalar(cfg.collinearity_threshold) || ...
-                    ~isfinite(cfg.collinearity_threshold) || cfg.collinearity_threshold <= 0 || cfg.collinearity_threshold > 1
+                    ~isreal(cfg.collinearity_threshold) || ~isfinite(cfg.collinearity_threshold) || ...
+                    cfg.collinearity_threshold <= 0 || cfg.collinearity_threshold > 1
                 error_msg = sprintf(lang.prepare_data.err_collinearity_range, safe_scalar_num(cfg.collinearity_threshold));
                 return;
             end
             if ~isnumeric(cfg.min_data_completeness) || ~isscalar(cfg.min_data_completeness) || ...
-                    ~isfinite(cfg.min_data_completeness) || cfg.min_data_completeness < 0 || cfg.min_data_completeness > 1
+                    ~isreal(cfg.min_data_completeness) || ~isfinite(cfg.min_data_completeness) || ...
+                    cfg.min_data_completeness < 0 || cfg.min_data_completeness > 1
                 error_msg = sprintf(lang.prepare_data.err_completeness_range, safe_scalar_num(cfg.min_data_completeness));
                 return;
             end
             if ~isnumeric(cfg.min_pairwise_subjects) || ~isscalar(cfg.min_pairwise_subjects) || ...
-                    ~isfinite(cfg.min_pairwise_subjects) || cfg.min_pairwise_subjects < 1 || ...
-                    cfg.min_pairwise_subjects ~= floor(cfg.min_pairwise_subjects)
+                    ~isreal(cfg.min_pairwise_subjects) || ~isfinite(cfg.min_pairwise_subjects) || ...
+                    cfg.min_pairwise_subjects < 1 || cfg.min_pairwise_subjects ~= floor(cfg.min_pairwise_subjects)
                 error_msg = sprintf(lang.prepare_data.err_pairwise_subjects_range, safe_scalar_num(cfg.min_pairwise_subjects));
                 return;
             end
             if ~isnumeric(cfg.constant_tol) || ~isscalar(cfg.constant_tol) || ...
-                    ~isfinite(cfg.constant_tol) || cfg.constant_tol < 0
+                    ~isreal(cfg.constant_tol) || ~isfinite(cfg.constant_tol) || cfg.constant_tol < 0
                 error_msg = sprintf(lang.prepare_data.err_constant_tol_range, safe_scalar_num(cfg.constant_tol));
                 return;
             end
 
-            [cn_ok, cn_err, cn_val] = ConfigValidator.validate_composite_name(cfg.composite_name, prep_defaults.composite_name, lang);
+            if ~(ischar(cfg.composite_name) || (isstring(cfg.composite_name) && isscalar(cfg.composite_name)))
+                error_msg = lang.prepare_data.error_invalid_composite_name;
+                return;
+            end
+            [cn_ok, cn_err, cn_val] = HERA.start.ConfigValidator.validate_composite_name(cfg.composite_name, prep_defaults.composite_name, lang);
             if ~cn_ok
                 error_msg = cn_err;
                 return;
@@ -719,8 +731,8 @@ classdef ConfigValidator
 end
 
 function v = safe_scalar_num(x)
-% SAFE_SCALAR_NUM - Returns scalar double if numeric scalar, otherwise NaN (prevents sprintf char-code expansion).
-    if isnumeric(x) && isscalar(x)
+% SAFE_SCALAR_NUM - Returns real scalar double if valid, otherwise NaN (prevents sprintf char-code expansion).
+    if isnumeric(x) && isscalar(x) && isreal(x)
         v = double(x);
     else
         v = NaN;

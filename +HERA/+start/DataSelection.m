@@ -54,7 +54,7 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
                 return; % clean exit
             end
             
-            [isValid, error_msg, ~] = ConfigValidator.validate_folder_content(folderPath, userInput.fileType, lang);
+            [isValid, error_msg, files] = ConfigValidator.validate_folder_content(folderPath, userInput.fileType, lang);
             
             if isValid
                 userInput.folderPath = folderPath; % Store the valid path.
@@ -63,8 +63,9 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
                 fprintf('%s\n', error_msg);
             end
         end
-        % Extract metric names using centralized temp/hidden-file filter and suffix stripping.
-        available_metrics = HERA.start.Utils.list_metric_files(folderPath, userInput.fileType);
+        % Reuse the already-filtered dir() entries to avoid a second filesystem scan.
+        ext_pattern = [regexptranslate('escape', char(userInput.fileType)) '$'];
+        available_metrics = regexprep({files.name}, ext_pattern, '', 'ignorecase');
         userInput.available_metrics = available_metrics;
         fprintf('\n%s\n', lang.prompts.found_metrics);
         % Display the available metrics to the user.
@@ -188,6 +189,7 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
             all_perms = flipud(perms(order_choice));
             all_perms(ismember(all_perms, order_choice, 'rows'), :) = [];
             if strcmpi(main_choice, lang.general.standard_char)
+                % In standard mode, automatically include all possible permutations with primary hierarchy in row 1.
                 userInput.selected_permutations = [order_choice; all_perms];
             else % In manual mode, let the user select which permutations to test.
                 fprintf('%s\n', lang.prompts.select_permutations);

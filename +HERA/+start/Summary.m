@@ -77,30 +77,25 @@ function Summary(userInput, configLoadedFromFile, lang)
     is_pooled_mode = isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED');
     if ~is_pooled_mode && userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1
         fprintf([' -> ' lang.summary.sensitivity_analysis '\n'], size(userInput.selected_permutations, 1));
-        can_display_perms = true;
         if configLoadedFromFile
-            % Re-read metric names from the folder to verify files before listing permutations.
+            % Re-read metric names and validate/display permutations inside try/catch so
+            % stale or mismatched loaded configs trigger files_changed_warning cleanly.
             try
                 available_metrics_check = HERA.start.Utils.list_metric_files(userInput.folderPath, userInput.fileType);
+                perms_mat = userInput.selected_permutations;
                 if any(~ismember(userInput.metric_names, available_metrics_check)) || ...
-                   any(userInput.selected_permutations(:) > numel(available_metrics_check))
+                        size(perms_mat, 2) ~= numel(userInput.metric_names) || ...
+                        any(perms_mat(:) < 1 | perms_mat(:) > numel(available_metrics_check)) || ...
+                        any(~ismember(perms_mat(:), perms_mat(1, :)))
                     error('HERA:Summary:FilesChanged', 'Metric files changed.');
                 end
+                print_selected_permutations(userInput);
             catch
                 fprintf([lang.start_ranking.files_changed_warning '\n']);
                 pause(0.5);
-                can_display_perms = false;
             end
-        end
-        if can_display_perms
-            primary_hierarchy_indices = userInput.selected_permutations(1, :);
-            for p = 1:size(userInput.selected_permutations, 1)
-                perm_indices = userInput.selected_permutations(p, :);
-                [~, local_indices] = ismember(perm_indices, primary_hierarchy_indices);
-                perm_names = userInput.metric_names(local_indices);
-                fprintf('       %s\n', strjoin(perm_names, ' -> '));
-                pause(0.5);
-            end
+        else
+            print_selected_permutations(userInput);
         end
     end
 
@@ -133,4 +128,19 @@ function Summary(userInput, configLoadedFromFile, lang)
     end
     fprintf(' -> %s: %s\n', lang.summary.create_reports, report_str);
     pause(0.5);
+end
+
+function print_selected_permutations(userInput)
+% PRINT_SELECTED_PERMUTATIONS - Prints each configured metric hierarchy permutation.
+%
+% Inputs:
+%   userInput - (struct) Configuration containing selected_permutations and metric_names.
+    primary_hierarchy_indices = userInput.selected_permutations(1, :);
+    for p = 1:size(userInput.selected_permutations, 1)
+        perm_indices = userInput.selected_permutations(p, :);
+        [~, local_indices] = ismember(perm_indices, primary_hierarchy_indices);
+        perm_names = userInput.metric_names(local_indices);
+        fprintf('       %s\n', strjoin(perm_names, ' -> '));
+        pause(0.5);
+    end
 end
