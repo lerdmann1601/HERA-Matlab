@@ -129,6 +129,16 @@ classdef RankingGuards
                 'ranking_mode', 'M1_M3B', 'output_dir', tempdir, 'quiet_mode', true);
             testCase.verifyError(@() HERA.run.setup_environment(bad_ui_m3b2), ...
                 'HERA:InvalidRankingMode', 'setup_environment must reject M1_M3B with 3 metrics');
+
+            bad_ui_pool1 = struct('custom_data', {all_d1}, 'metric_names', {{'M1'}}, ...
+                'ranking_mode', 'M1_POOLED', 'output_dir', tempdir, 'quiet_mode', true);
+            testCase.verifyError(@() HERA.run.setup_environment(bad_ui_pool1), ...
+                'HERA:InvalidRankingMode', 'setup_environment must reject explicit M1_POOLED with 1 metric');
+
+            bad_ui_m3a3 = struct('custom_data', {all_d3}, 'metric_names', {{'M1', 'M2', 'M3'}}, ...
+                'ranking_mode', 'M1_M3A', 'output_dir', tempdir, 'quiet_mode', true);
+            testCase.verifyError(@() HERA.run.setup_environment(bad_ui_m3a3), ...
+                'HERA:InvalidRankingMode', 'setup_environment must reject M1_M3A with 3 metrics');
         end
 
     end

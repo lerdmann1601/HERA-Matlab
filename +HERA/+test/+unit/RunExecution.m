@@ -67,6 +67,13 @@ classdef RunExecution
             [bs_ram, ~] = get_batch_config(cfg_ram, 500, 100 * 1024);
             testCase.verifyLessThanOrEqual(bs_ram, 10, 'RAM-safe mode must stay within effective_memory');
             testCase.verifyGreaterThanOrEqual(bs_ram, 1);
+
+            % NaN respect_ram_over_min_batch and min_batch_size > max_batch_size safety
+            cfg_nan = struct('num_workers', 1, 'system', struct( ...
+                'target_memory', 1, 'min_batch_size', 100, 'max_batch_size', 40, ...
+                'respect_ram_over_min_batch', NaN));
+            [bs_cap, ~] = get_batch_config(cfg_nan, 500, 100 * 1024);
+            testCase.verifyLessThanOrEqual(bs_cap, 40, 'batch_size must never exceed max_batch_size');
         end
 
         function test_worker_aware_splitting_and_parfor_limit(testCase)
@@ -178,6 +185,9 @@ classdef RunExecution
             testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_rel_thresh', Inf), 2, lang), 'HERA:InvalidThreshold');
             testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_d_thresh', [0.1, 0.2]), 3, lang), 'HERA:InvalidThreshold');
             testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_rel_sem_cap', 'yes'), 2, lang), 'HERA:InvalidThreshold');
+            testCase.verifyError(@() resolve_fixed_thresholds(struct('fixed_rel_sem_cap', complex(1, 0)), 2, lang), 'HERA:InvalidThreshold');
+            spec_miss = resolve_fixed_thresholds(struct('fixed_d_thresh', string(missing)), 2, lang);
+            testCase.verifyTrue(all(isnan(spec_miss.fixed_d)));
         end
 
         function test_setup_environment_guards_and_shuffle_rng(testCase)
@@ -196,6 +206,15 @@ classdef RunExecution
                 'custom_data', {{rand(5, 2), rand(5, 2), rand(5, 2), rand(5, 2)}}, ...
                 'metric_names', {{'M1', 'M2', 'M3', 'M4'}})), ...
                 'HERA:InvalidInput');
+            testCase.verifyError(@() HERA.run.setup_environment(struct( ...
+                'custom_data', {{rand(5, 2)}}, 'metric_names', 'AUC', 'output_dir', tmp_dir)), ...
+                'HERA:Setup:MissingMetricNames');
+            testCase.verifyError(@() HERA.run.setup_environment(struct( ...
+                'custom_data', {{rand(5, 2)}}, 'metric_names', {{'M1'}}, 'num_workers', 0, 'output_dir', tmp_dir)), ...
+                'HERA:Setup:InvalidWorkers');
+            testCase.verifyError(@() HERA.run.setup_environment(struct( ...
+                'custom_data', {{rand(5, 2)}}, 'metric_names', {{'M1'}}, 'create_reports', 'maybe', 'output_dir', tmp_dir)), ...
+                'HERA:InvalidInput');
 
             % Shuffled RNG initialization (preserve outer diary and global stream)
             origLog = get(0, 'DiaryFile');
@@ -207,22 +226,35 @@ classdef RunExecution
                 'custom_data', {{rand(8, 3)}}, ...
                 'metric_names', {{'M1'}}, ...
                 'output_dir', tmp_dir, ...
-                'create_reports', false, ...
+                'create_reports', 'false', ...
                 'quiet_mode', true, ...
                 'check_updates', false, ...
                 'reproducible', false, ...
                 'num_workers', 'auto');
             [ui_out, sd] = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run.setup_environment(ui));
-            % Trigger setup_environment's diary_cleanup destructor BEFORE restoreGuard restores the outer diary
             if isfield(sd, 'diary_cleanup')
                 sd = rmfield(sd, 'diary_cleanup');
             end
-            clear restoreGuard;
-
+            testCase.verifyFalse(ui_out.create_reports, 'String "false" must parse to logical false');
             testCase.verifyEqual(ui_out.ranking_mode, 'M1');
             testCase.verifyTrue(isstruct(sd.stage_streams));
             testCase.verifyTrue(all(isfield(sd.stage_streams, {'thresholds', 'bca', 'ranks', 'power'})));
             testCase.verifyTrue(isfolder(sd.csv_dir));
+
+            % Verify JSON 1D-array column-vector round-trip for selected_permutations ([2; 1] -> [2, 1] / [1, 2])
+            ui_perm_off = struct('custom_data', {{rand(8, 3), rand(8, 3)}}, 'metric_names', {{'M1', 'M2'}}, ...
+                'ranking_mode', 'M1_M2', 'run_sensitivity_analysis', false, 'selected_permutations', [2; 1], ...
+                'output_dir', tmp_dir, 'create_reports', false, 'quiet_mode', true, 'check_updates', false, 'num_workers', 'auto');
+            [ui_poff, sd_poff] = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run.setup_environment(ui_perm_off));
+            if isfield(sd_poff, 'diary_cleanup'), sd_poff = rmfield(sd_poff, 'diary_cleanup'); end
+            testCase.verifyTrue(isfolder(sd_poff.csv_dir));
+            testCase.verifyEqual(ui_poff.selected_permutations, [1, 2]);
+            ui_perm_on = ui_perm_off; ui_perm_on.run_sensitivity_analysis = true;
+            [ui_pon, sd_pon] = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run.setup_environment(ui_perm_on));
+            if isfield(sd_pon, 'diary_cleanup'), sd_pon = rmfield(sd_pon, 'diary_cleanup'); end
+            testCase.verifyTrue(isfolder(sd_pon.csv_dir));
+            testCase.verifyEqual(ui_pon.selected_permutations, [2, 1]);
+            clear restoreGuard;
         end
 
         function test_start_ranking_noninteractive_dispatch_and_guards(testCase)

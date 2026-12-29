@@ -69,34 +69,54 @@ end
     fprintf('\n');
 
     %% 1. Dependency Check
-    % Ensure all required toolboxes are present before starting expensive tests.
-    required_toolboxes = {'Statistics and Machine Learning Toolbox', 'Parallel Computing Toolbox'};
-    installed_ver = ver;
-    installed_toolboxes = {installed_ver.Name};
-    missing_toolboxes = required_toolboxes(~ismember(required_toolboxes, installed_toolboxes));
-    
-    if ~isempty(missing_toolboxes)
-        error_msg = sprintf('HERA requires the following missing toolboxes:\n');
-        for i = 1:length(missing_toolboxes)
-            error_msg = sprintf('%s - %s\n', error_msg, missing_toolboxes{i});
+    % Ensure all required toolboxes are present before starting expensive tests (skip in deployed Runtime).
+    if ~isdeployed
+        required_toolboxes = {'Statistics and Machine Learning Toolbox', 'Parallel Computing Toolbox'};
+        installed_ver = ver;
+        installed_toolboxes = {installed_ver.Name};
+        missing_toolboxes = required_toolboxes(~ismember(required_toolboxes, installed_toolboxes));
+        
+        if ~isempty(missing_toolboxes)
+            error_msg = sprintf('HERA requires the following missing toolboxes:\n');
+            for i = 1:length(missing_toolboxes)
+                error_msg = sprintf('%s - %s\n', error_msg, missing_toolboxes{i});
+            end
+            error('HERA:RunUnitTest:MissingToolboxes', '%s\nPlease install them via the Add-On Explorer.', error_msg);
+        else
+            fprintf('[System] All dependencies verified.\n');
         end
-        error('HERA:RunUnitTest:MissingToolboxes', '%s\nPlease install them via the Add-On Explorer.', error_msg);
-    else
-        fprintf('[System] All dependencies verified.\n');
     end
 
     %% 2. Setup Logging
-    [log_folder, path_source] = TestHelper.get_writable_log_path();
-    % Handle arguments for custom path
+    % Handle arguments for custom path before creating ~/Documents/HERA_Ranking_Logs as a side effect.
     if log_path_or_mode ~= ""
         if strcmpi(log_path_or_mode, 'interactive')
+            % Detect headless sessions without usejava('desktop') so JVM-free Standalone Runtime (-R -nojvm) GUI dialogs still work.
+            is_headless_gui = batchStartupOptionUsed || ~feature('ShowFigureWindows') || (~ispc && ~ismac && isempty(getenv('DISPLAY')));
+            if is_headless_gui
+                error('HERA:RunUnitTest:InteractiveNotSupported', ...
+                    'Interactive log folder selection is unavailable in headless mode. Provide an explicit logPath.');
+            end
             selected_dir = uigetdir(pwd, 'Select Log Folder');
-            if ~isequal(selected_dir, 0), log_folder = selected_dir; end
+            if ~isequal(selected_dir, 0)
+                log_folder = selected_dir;
+                path_source = 'Interactive';
+            else
+                [log_folder, path_source] = TestHelper.get_writable_log_path();
+            end
         else
             custom_dir = char(log_path_or_mode);
-            if ~exist(custom_dir, 'dir'), mkdir(custom_dir); end
+            if ~exist(custom_dir, 'dir')
+                [mk_ok, mk_msg] = mkdir(custom_dir);
+                if ~mk_ok
+                    error('HERA:RunUnitTest:InvalidLogPath', 'Failed to create log directory "%s": %s', custom_dir, mk_msg);
+                end
+            end
             log_folder = custom_dir;
+            path_source = 'Custom Path';
         end
+    else
+        [log_folder, path_source] = TestHelper.get_writable_log_path();
     end
 
     timestamp_str = string(datetime('now'), 'yyyyMMdd_HHmmss');
@@ -193,9 +213,7 @@ end
         % Re-throw to ensure the wrapper script sees the failure
         rethrow(ME);
     end
-    
-    diary off;
-    delete(gcp('nocreate'));
+    % cleanUpEnv (onCleanup) closes diary and shuts down the parallel pool automatically.
 end
 
 function cleanup_test_runner()

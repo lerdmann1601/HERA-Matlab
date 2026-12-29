@@ -198,13 +198,18 @@
         "stats_unknown_metric_type": "Unknown metric type. Use 'delta' or 'rel'.",
         "elbow_dim_mismatch": "Curve lengths must match the length of X.",
         "borda_invalid_input": "Invalid Borda input: expected %d dataset name(s) and integer ranks in [1, %d].",
+        "invalid_workers": "Invalid num_workers value. Expected 'auto' or a positive finite integer.",
+        "invalid_target_memory": "Invalid system.target_memory value. Expected empty, 'auto', or a positive finite number (MB).",
+        "invalid_permutations": "Invalid selected_permutations: expected an [P x %d] integer matrix where every row permutes row 1.",
+        "invalid_file_type_config": "Invalid or missing fileType \"%s\". Expected '.csv' or '.xlsx'.",
         "user_exit": "User aborted the configuration."
     },
     "warnings": {
         "incomplete_config": "WARNING: Paths and metrics are missing in the loaded file.\nThese must now be set interactively.",
         "pair_index_not_found": "Pair index not found for %s vs %s",
         "cycle_detected_m2": "Ranking stopped at max iterations. Cycle detected. Reverting to initial order.",
-        "cycle_detected_m3": "Ranking stopped at max iterations. Cycle detected. Reverting to previous order."
+        "cycle_detected_m3": "Ranking stopped at max iterations. Cycle detected. Reverting to previous order.",
+        "workers_clamped": "Requested num_workers (%d) exceeds local cluster limit (%d); clamping to %d."
     },
     "summary": {
         "title": "Configuration Summary",

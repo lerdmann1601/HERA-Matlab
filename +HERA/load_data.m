@@ -56,6 +56,8 @@ end
     is_in_memory = isfield(userInput, 'custom_data') && ~isempty(userInput.custom_data);
     quiet_mode = isfield(userInput, 'quiet_mode') && userInput.quiet_mode;
     is_batch_mode = isfield(userInput, 'non_interactive') && userInput.non_interactive;
+    % Avoid usejava('desktop') here: Standalone Runtime (-R -nojvm) always reports false,
+    % while JSON batch and Python callers already set userInput.non_interactive = true.
     is_headless = batchStartupOptionUsed;
     is_diagnostic_batch = isfield(userInput, 'create_reports') && ~userInput.create_reports;
     use_pause = ~is_in_memory && ~quiet_mode && ~is_diagnostic_batch && ~is_batch_mode && ~is_headless;
@@ -84,9 +86,15 @@ end
             % Set Dimensions
             [num_subjects, num_datasets] = size(all_data{1});
             
-            % Handle Dataset Names (Optional in struct, generate if missing)
+            % Handle Dataset Names (Optional in struct, generate if missing; normalize string arrays to row cellstr)
             if isfield(userInput, 'dataset_names') && ~isempty(userInput.dataset_names)
-                dataset_names = userInput.dataset_names;
+                if isstring(userInput.dataset_names)
+                    dataset_names = cellstr(userInput.dataset_names(:)');
+                elseif iscell(userInput.dataset_names) && all(cellfun(@(c) ischar(c) || (isstring(c) && isscalar(c)), userInput.dataset_names))
+                    dataset_names = cellstr(string(userInput.dataset_names(:)'));
+                else
+                    error('HERA:LoadData:DatasetNamesLength', '%s', lang.load_data.error_dataset_names_length);
+                end
                 if numel(dataset_names) ~= num_datasets
                     error('HERA:LoadData:DatasetNamesLength', '%s', lang.load_data.error_dataset_names_length);
                 end
@@ -205,8 +213,11 @@ end
     
     % Define threshold based on user config (removes Magic Number)
     % Default is 0.80 (80% valid pairs required) if not specified.
-    if isfield(userInput, 'min_data_completeness')
-        min_n_threshold = userInput.min_data_completeness;
+    if isfield(userInput, 'min_data_completeness') && ~isempty(userInput.min_data_completeness) ...
+            && isnumeric(userInput.min_data_completeness) && isscalar(userInput.min_data_completeness) ...
+            && isreal(userInput.min_data_completeness) && isfinite(userInput.min_data_completeness) ...
+            && userInput.min_data_completeness >= 0 && userInput.min_data_completeness <= 1
+        min_n_threshold = double(userInput.min_data_completeness);
     else
         min_n_threshold = 0.80; % Fallback for legacy configs or direct calls
     end

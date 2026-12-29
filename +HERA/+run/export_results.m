@@ -97,6 +97,12 @@ function results = export_results(analysis_results, all_data, dataset_names, num
         % Avoid duplicating large raw subject matrices inside results.config and data_*.json.
         tmp_config = rmfield(tmp_config, 'custom_data');
     end
+    if isfield(tmp_config, 'config')
+        tmp_config = rmfield(tmp_config, 'config');
+    end
+    if isfield(tmp_config, 'prepare')
+        tmp_config = rmfield(tmp_config, 'prepare');
+    end
     if isfield(tmp_config, 'system')
         % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
         tmp_config.system = HERA.start.Utils.strip_system_heuristics(tmp_config.system);
@@ -138,7 +144,7 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     % Handle 'available_metrics' for metadata export.
     % In File-Based Mode (via start_ranking), this contains all metrics found in the folder.
     % In Direct-Developer Mode, this field might be missing. Fallback to the metrics actually analyzed.
-    if isfield(userInput, 'available_metrics')
+    if isfield(userInput, 'available_metrics') && ~isempty(userInput.available_metrics)
         shared_info.available_metrics = userInput.available_metrics;
     else
         shared_info.available_metrics = metric_names;

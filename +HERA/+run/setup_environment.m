@@ -64,9 +64,38 @@ function [userInput, setupData] = setup_environment(userInput)
     if ~isfield(userInput, 'metric_names') || isempty(userInput.metric_names)
         error('HERA:Setup:MissingMetricNames', '%s', lang.errors.metric_names_missing);
     end
+    % Normalize string arrays or cell arrays to {1 x M} cellstr before numel() so scalar char 'AUC' fails fast.
+    if isstring(userInput.metric_names)
+        userInput.metric_names = cellstr(userInput.metric_names(:)');
+    elseif iscell(userInput.metric_names) && all(cellfun(@(c) ischar(c) || (isstring(c) && isscalar(c)), userInput.metric_names))
+        userInput.metric_names = cellstr(string(userInput.metric_names(:)'));
+    else
+        error('HERA:Setup:MissingMetricNames', '%s', lang.errors.metric_names_missing);
+    end
     num_metrics = numel(userInput.metric_names);
     if num_metrics < 1 || num_metrics > 3
         error('HERA:InvalidInput', lang.errors.invalid_metric_count_range, num_metrics);
+    end
+
+    % Capture whether caller explicitly provided ranking_mode before fill_defaults inserts default 'M1_M2_M3'.
+    has_explicit_mode = isfield(userInput, 'ranking_mode') && ~isempty(userInput.ranking_mode);
+
+    % Migrate legacy split-brain nested userInput.config fields to root before fill_defaults and strip .config.
+    if isfield(userInput, 'config')
+        if isstruct(userInput.config) && isscalar(userInput.config)
+            legacy_fields = {'manual_B_thr', 'bootstrap_thresholds', ...
+                             'manual_B_ci', 'bootstrap_ci', ...
+                             'manual_B_rank', 'bootstrap_ranks', ...
+                             'fixed_d_thresh', 'fixed_rel_thresh', 'fixed_rel_sem_cap', ...
+                             'ci_level', 'alphas'};
+            for lf_idx = 1:numel(legacy_fields)
+                lf = legacy_fields{lf_idx};
+                if isfield(userInput.config, lf) && ~isfield(userInput, lf)
+                    userInput.(lf) = userInput.config.(lf);
+                end
+            end
+        end
+        userInput = rmfield(userInput, 'config');
     end
 
     % Use Utils helper for deep merge of defaults (ensures nested structs like 'system' are merged)
@@ -75,10 +104,42 @@ function [userInput, setupData] = setup_environment(userInput)
     % Sanitize configuration (handles string-to-number conversion for JSON or manual input)
     userInput = HERA.start.Utils.clean_struct(userInput);
 
-    % Normalize 1-metric mode defaults (sensitivity analysis and multi-metric modes are invalid for 1 metric)
-    if num_metrics == 1
-        userInput.ranking_mode = 'M1';
-        userInput.run_sensitivity_analysis = false;
+    % Strictly parse boolean flags so string 'false' never evaluates as true.
+    bool_fields = {'reproducible', 'create_reports', 'run_sensitivity_analysis', 'run_power_analysis', 'check_updates'};
+    for bf_idx = 1:numel(bool_fields)
+        bf = bool_fields{bf_idx};
+        userInput.(bf) = HERA.start.Utils.parse_logical_flag(userInput.(bf), bf, lang, 'HERA:InvalidInput');
+    end
+    for opt_bf = {'quiet_mode', 'create_csvs', 'non_interactive'}
+        bf = opt_bf{1};
+        if isfield(userInput, bf) && ~isempty(userInput.(bf))
+            userInput.(bf) = HERA.start.Utils.parse_logical_flag(userInput.(bf), bf, lang, 'HERA:InvalidInput');
+        end
+    end
+
+    % Validate fileType fail-fast in file-based mode before pool startup or folder creation.
+    has_custom_data = isfield(userInput, 'custom_data') && ~isempty(userInput.custom_data);
+    if ~has_custom_data
+        ft_ok = ischar(userInput.fileType) || (isstring(userInput.fileType) && isscalar(userInput.fileType));
+        ft_val = '';
+        if ft_ok
+            ft_val = lower(strtrim(char(userInput.fileType)));
+        end
+        if ~ft_ok || ~any(strcmp(ft_val, {'.csv', '.xlsx'}))
+            error('HERA:InvalidInput', lang.errors.invalid_file_type_config, ft_val);
+        end
+        userInput.fileType = ft_val;
+    end
+
+    % Default ranking_mode by metric count only when omitted by the caller (never mask explicit invalid modes).
+    if ~has_explicit_mode
+        if num_metrics == 1
+            userInput.ranking_mode = 'M1';
+        elseif num_metrics == 2
+            userInput.ranking_mode = 'M1_M2';
+        else
+            userInput.ranking_mode = 'M1_M2_M3';
+        end
     end
 
     % Validate ranking_mode fail-fast before initializing parallel pools or running bootstraps
@@ -89,32 +150,39 @@ function [userInput, setupData] = setup_environment(userInput)
     end
     userInput.ranking_mode = char(userInput.ranking_mode);
 
-    % Fail-fast metric-count compatibility check for strict lexicographic and pooled modes
-    if strcmp(userInput.ranking_mode, 'M1_M3B') && num_metrics ~= 2
+    % Fail-fast metric-count compatibility check for every ranking mode
+    if strcmp(userInput.ranking_mode, 'M1') && num_metrics ~= 1
+        error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_metric_count, userInput.ranking_mode, 1, num_metrics);
+    elseif any(strcmp(userInput.ranking_mode, {'M1_M2', 'M1_M3A', 'M1_M3B'})) && num_metrics ~= 2
         error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_metric_count, userInput.ranking_mode, 2, num_metrics);
-    elseif strcmp(userInput.ranking_mode, 'M1_M3B_M3B') && num_metrics ~= 3
+    elseif any(strcmp(userInput.ranking_mode, {'M1_M2_M3', 'M1_M3B_M3B'})) && num_metrics ~= 3
         error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_metric_count, userInput.ranking_mode, 3, num_metrics);
     elseif strcmp(userInput.ranking_mode, 'M1_POOLED') && num_metrics < 2
         error('HERA:InvalidRankingMode', lang.errors.invalid_ranking_mode_min_metrics, userInput.ranking_mode, 2, num_metrics);
     end
 
-    % Non-hierarchical pooled mode is strictly permutation-invariant across metrics;
-    % disable redundant hierarchy-permutation sensitivity analysis.
-    if strcmp(userInput.ranking_mode, 'M1_POOLED')
+    % Disable hierarchy-permutation sensitivity analysis for single-metric and permutation-invariant pooled modes.
+    if num_metrics == 1 || strcmp(userInput.ranking_mode, 'M1_POOLED')
         userInput.run_sensitivity_analysis = false;
         userInput.selected_permutations = 1:num_metrics;
     end
 
-    % Automatic Target Memory Calculation
-    % If target_memory is empty (default) or 'auto', calculate it based on system RAM
-    userInput = resolve_and_log_target_memory(userInput, lang);
-    
-    % Propagate system configuration (including computed target_memory) to config struct.
-    % In manual mode, .config needs to be synchronized with the fully defaulted userInput.system.
-    if isfield(userInput, 'config')
-        % Overwrite/Create system struct to ensure all defaults and computed values are present
-        userInput.config.system = userInput.system;
+    % Validate num_workers fail-fast before creating output folders or mutating global RNG stream.
+    [is_auto_workers, target_workers, max_local_workers] = validate_and_resolve_workers(userInput.num_workers, lang);
+    if is_auto_workers
+        is_auto = true;
+    else
+        is_auto = false;
+        if target_workers > max_local_workers
+            warning('HERA:Setup:WorkersClamped', lang.warnings.workers_clamped, ...
+                target_workers, max_local_workers, max_local_workers);
+            target_workers = max_local_workers;
+        end
+        userInput.num_workers = target_workers;
     end
+
+    % Validate and compute target memory (deferred logging runs after diary starts below).
+    [userInput, ram_log_info] = resolve_target_memory(userInput, lang);
 
     % Logic Auto-Correction (Dependencies that depend on User Input)
     % Ensure Alphas match metric count (if generic default was loaded)
@@ -137,21 +205,22 @@ function [userInput, setupData] = setup_environment(userInput)
     end
     userInput.fixed_rel_sem_cap = thr_spec.fixed_rel_sem_cap;
 
-    % Ensure Permutations exist (Row 1 is always the primary hierarchy [1, 2, ..., M])
-    if isempty(userInput.selected_permutations)
-        if userInput.run_sensitivity_analysis && num_metrics > 1
-            % Full permutations for sensitivity analysis with primary order in row 1
-            % flipud is required because MATLAB's perms() emits reverse lexicographic order ([1..M] last).
-            userInput.selected_permutations = flipud(perms(1:num_metrics));
-        else
-            % Only primary hierarchy if sensitivity is disabled
-            userInput.selected_permutations = 1:num_metrics;
-        end
+    % Normalize and validate selected_permutations (Row 1 is always the primary hierarchy).
+    % Handles jsondecode turning a 1-row JSON array [1, 2] into an [M x 1] column vector [1; 2].
+    if ~userInput.run_sensitivity_analysis || num_metrics == 1
+        userInput.selected_permutations = 1:num_metrics;
+    elseif isempty(userInput.selected_permutations)
+        % Full permutations for sensitivity analysis with primary order in row 1
+        % flipud is required because MATLAB's perms() emits reverse lexicographic order ([1..M] last).
+        userInput.selected_permutations = flipud(perms(1:num_metrics));
+    else
+        userInput.selected_permutations = validate_selected_permutations(userInput.selected_permutations, num_metrics, lang);
     end
 
-    % Ensure compatibility for direct calls. If input has no .config, wrap it to match expected structure.
-    if ~isfield(userInput, 'config')
-        userInput.config = userInput;
+    % Build synchronized config directly from root userInput (never carrying nested .config/.prepare).
+    userInput.config = userInput;
+    if isfield(userInput.config, 'prepare')
+        userInput.config = rmfield(userInput.config, 'prepare');
     end
     
     % Ensure metric_names and auto-corrected parameters are synced to config (critical for interactive mode)
@@ -234,14 +303,24 @@ function [userInput, setupData] = setup_environment(userInput)
     % Determine execution mode to suppress interactive console pauses in batch/developer runs
     is_in_memory = isfield(userInput, 'custom_data') && ~isempty(userInput.custom_data);
     is_quiet = isfield(userInput, 'quiet_mode') && userInput.quiet_mode;
+    is_batch_mode = isfield(userInput, 'non_interactive') && userInput.non_interactive;
     is_diagnostic_batch = isfield(userInput, 'create_reports') && ~userInput.create_reports;
-    use_pause = ~is_in_memory && ~is_quiet && ~is_diagnostic_batch;
+    use_pause = ~is_in_memory && ~is_quiet && ~is_diagnostic_batch && ~is_batch_mode && ~batchStartupOptionUsed;
 
     fprintf('=======================\n');
     fprintf('%s\n', lang.run_ranking.header);
     fprintf('=======================\n');
-    fprintf('Version: %s\n', HERA.get_version());
+    fprintf([lang.start_ranking.version_info '\n'], HERA.get_version());
     if use_pause, pause(0.5); end
+
+    % Log target memory inside diary so Ranking_*.txt records effective RAM budget.
+    if ram_log_info.has_manual
+        fprintf('%s', sprintf(lang.run_ranking.ram_manual, ram_log_info.target_memory));
+    elseif isnan(ram_log_info.ram_gb)
+        fprintf('%s', sprintf(lang.run_ranking.ram_fallback, ram_log_info.ram_status, ram_log_info.target_memory));
+    else
+        fprintf('%s', sprintf(lang.run_ranking.ram_auto, ram_log_info.ram_gb, ram_log_info.target_memory));
+    end
 
     % Optional: Automatic Update Check
     % Executed if enabled in userInput (default: true). Runs at most once per session.
@@ -268,6 +347,9 @@ function [userInput, setupData] = setup_environment(userInput)
         end
         if isfield(userInputToSave, 'custom_data')
             userInputToSave = rmfield(userInputToSave, 'custom_data');
+        end
+        if isfield(userInputToSave, 'prepare')
+            userInputToSave = rmfield(userInputToSave, 'prepare');
         end
         
         data_to_save = struct('userInput', userInputToSave);
@@ -354,18 +436,11 @@ function [userInput, setupData] = setup_environment(userInput)
         'ranks',      streams_cell{3}, ...
         'power',      streams_cell{4});
     RandStream.setGlobalStream(s); % Set the primary stream as the global default.
+    % Protect orig_stream if Section 4 (parpool startup) throws before run_ranking registers its cleanup.
+    stream_guard = onCleanup(@() RandStream.setGlobalStream(orig_stream));
 
     %% 4. Parallel Processing Initialization
-    % Determine intended number of workers (accept both char 'auto' and MATLAB string "auto")
-    is_auto_workers = (ischar(userInput.num_workers) && strcmpi(strtrim(userInput.num_workers), 'auto')) || ...
-                      (isstring(userInput.num_workers) && isscalar(userInput.num_workers) && strcmpi(strtrim(userInput.num_workers), "auto"));
-    if is_auto_workers
-        target_workers = max(1, parcluster('local').NumWorkers);
-        is_auto = true;
-    else
-        target_workers = double(userInput.num_workers);
-        is_auto = false;
-    end
+    % target_workers and is_auto were already validated and resolved in Section 1.
 
     % Check if a pool is already running 
     currentPool = gcp('nocreate');
@@ -426,35 +501,99 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
     setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions
+    % Disarm local stream_guard now that run_ranking.m will own restoration via setupData.orig_stream.
+    clear stream_guard;
 end
 
-function userInput = resolve_and_log_target_memory(userInput, lang)
-% RESOLVE_AND_LOG_TARGET_MEMORY - Logs manual target_memory or computes and logs automatic RAM-based budget.
+function [is_auto_workers, target_workers, max_local_workers] = validate_and_resolve_workers(raw_workers, lang)
+% VALIDATE_AND_RESOLVE_WORKERS - Strictly validates num_workers ('auto' or finite positive integer).
+%
+% Inputs:
+%   raw_workers - Candidate num_workers value from config.
+%   lang        - (struct) Localized language pack.
+%
+% Outputs:
+%   is_auto_workers   - (logical) True when 'auto' was requested.
+%   target_workers    - (double) Requested integer worker count (>= 1).
+%   max_local_workers - (double) Maximum worker count reported by parcluster('local').
+    max_local_workers = max(1, parcluster('local').NumWorkers);
+    is_auto_workers = (ischar(raw_workers) && strcmpi(strtrim(raw_workers), 'auto')) || ...
+                      (isstring(raw_workers) && isscalar(raw_workers) && strcmpi(strtrim(raw_workers), "auto"));
+    if is_auto_workers
+        target_workers = max_local_workers;
+        return;
+    end
+    if ~isnumeric(raw_workers) || ~isscalar(raw_workers) || ~isreal(raw_workers) || ...
+            ~isfinite(raw_workers) || raw_workers < 1 || raw_workers ~= floor(raw_workers)
+        error('HERA:Setup:InvalidWorkers', '%s', lang.errors.invalid_workers);
+    end
+    target_workers = double(raw_workers);
+end
+
+function perm_mat = validate_selected_permutations(raw_perms, num_metrics, lang)
+% VALIDATE_SELECTED_PERMUTATIONS - Normalizes 1D JSON column vectors and validates permutation rows.
+%
+% Inputs:
+%   raw_perms   - Candidate selected_permutations vector or matrix.
+%   num_metrics - (double) Number of selected metrics M.
+%   lang        - (struct) Localized language pack.
+%
+% Outputs:
+%   perm_mat    - [P x M] validated permutation matrix.
+    if ~isnumeric(raw_perms) || ~isreal(raw_perms) || ~ismatrix(raw_perms) || ...
+            any(~isfinite(raw_perms), 'all') || any(raw_perms ~= floor(raw_perms), 'all')
+        error('HERA:Setup:InvalidPermutations', lang.errors.invalid_permutations, num_metrics);
+    end
+    perm_mat = double(raw_perms);
+    % jsondecode turns a 1-row JSON array [1, 2] into an [M x 1] column vector [1; 2].
+    if isvector(perm_mat) && numel(perm_mat) == num_metrics
+        perm_mat = reshape(perm_mat, 1, num_metrics);
+    end
+    if size(perm_mat, 2) ~= num_metrics || numel(unique(perm_mat(1, :))) ~= num_metrics
+        error('HERA:Setup:InvalidPermutations', lang.errors.invalid_permutations, num_metrics);
+    end
+    ref_sorted = sort(perm_mat(1, :));
+    for r = 2:size(perm_mat, 1)
+        if ~isequal(sort(perm_mat(r, :)), ref_sorted)
+            error('HERA:Setup:InvalidPermutations', lang.errors.invalid_permutations, num_metrics);
+        end
+    end
+end
+
+function [userInput, log_info] = resolve_target_memory(userInput, lang)
+% RESOLVE_TARGET_MEMORY - Validates manual target_memory or computes automatic RAM-based budget.
 %
 % Inputs:
 %   userInput - (struct) User/default configuration containing optional system.target_memory.
-%   lang      - (struct) Localized language pack containing run_ranking RAM log strings.
+%   lang      - (struct) Localized language pack containing run_ranking error strings.
 %
 % Outputs:
 %   userInput - (struct) Updated configuration with numeric userInput.system.target_memory.
+%   log_info  - (struct) Deferred logging metadata emitted after diary startup.
     has_manual_mem = false;
     manual_mem = [];
     if isfield(userInput, 'system') && isstruct(userInput.system) && isfield(userInput.system, 'target_memory')
         manual_mem = userInput.system.target_memory;
-        is_auto = (isstring(manual_mem) && manual_mem == "auto") || (ischar(manual_mem) && strcmp(manual_mem, 'auto'));
-        has_manual_mem = ~isempty(manual_mem) && ~is_auto;
+        is_auto = (isstring(manual_mem) && isscalar(manual_mem) && strcmpi(strtrim(manual_mem), "auto")) || ...
+                  (ischar(manual_mem) && strcmpi(strtrim(manual_mem), 'auto'));
+        if ~isempty(manual_mem) && ~is_auto
+            if ~isnumeric(manual_mem) || ~isscalar(manual_mem) || ~isreal(manual_mem) || ...
+                    ~isfinite(manual_mem) || manual_mem <= 0
+                error('HERA:Setup:InvalidTargetMemory', '%s', lang.errors.invalid_target_memory);
+            end
+            has_manual_mem = true;
+            manual_mem = double(manual_mem);
+            userInput.system.target_memory = manual_mem;
+        end
     end
 
-    if has_manual_mem
-        fprintf([lang.run_ranking.ram_manual '\n'], manual_mem);
-    else
+    log_info = struct('has_manual', has_manual_mem, 'target_memory', manual_mem, 'ram_gb', NaN, 'ram_status', "");
+    if ~has_manual_mem
         [calc_mem, ram_gb, ram_status] = HERA.run.get_target_memory(userInput);
         userInput.system.target_memory = calc_mem;
-        if isnan(ram_gb)
-            fprintf([lang.run_ranking.ram_fallback '\n'], ram_status, calc_mem);
-        else
-            fprintf([lang.run_ranking.ram_auto '\n'], ram_gb, calc_mem);
-        end
+        log_info.target_memory = calc_mem;
+        log_info.ram_gb = ram_gb;
+        log_info.ram_status = ram_status;
     end
 end
 
@@ -471,7 +610,8 @@ function print_bootstrap_stage_summary(manual_B, stage_cfg, lang, use_pause)
         return;
     end
     fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
-    if isempty(stage_cfg.smoothing_window)
+    if ~isfield(stage_cfg, 'smoothing_window') || isempty(stage_cfg.smoothing_window) || ...
+            ~isfield(stage_cfg, 'convergence_streak_needed') || isempty(stage_cfg.convergence_streak_needed)
         fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
     else
         fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end

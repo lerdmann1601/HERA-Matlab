@@ -56,11 +56,15 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
             ram_bytes = sysview.PhysicalMemory.Total; 
             
         elseif ismac
-            % macOS: Use sysctl
-            [status, cmdout] = system('sysctl hw.memsize');
+            % macOS: Prefer /usr/sbin/sysctl in case GUI .app PATH omits /usr/sbin
+            sysctl_cmd = 'sysctl hw.memsize';
+            if isfile('/usr/sbin/sysctl')
+                sysctl_cmd = '/usr/sbin/sysctl hw.memsize';
+            end
+            [status, cmdout] = system(sysctl_cmd);
             if status == 0
-                % cmdout is typically "hw.memsize: 17179869184"
-                tokens = regexp(cmdout, '\d+', 'match');
+                % Anchor to hw.memsize: so shell/dyld startup digits are never parsed as RAM.
+                tokens = regexp(cmdout, 'hw\.memsize:\s*(\d+)', 'tokens', 'once');
                 if ~isempty(tokens)
                     ram_bytes = str2double(tokens{1});
                 else
@@ -71,11 +75,10 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
             end
             
         elseif isunix
-            % Linux: Read /proc/meminfo for host RAM
-            [status, cmdout] = system('grep MemTotal /proc/meminfo');
-            if status == 0
-                % Output example: "MemTotal:       16393932 kB"
-                tokens = regexp(cmdout, '\d+', 'match');
+            % Linux: Read /proc/meminfo directly (in-process, no shell spawn)
+            if isfile('/proc/meminfo')
+                meminfo_txt = fileread('/proc/meminfo');
+                tokens = regexp(meminfo_txt, 'MemTotal:\s*(\d+)', 'tokens', 'once');
                 if ~isempty(tokens)
                     kb_val = str2double(tokens{1});
                     ram_bytes = kb_val * 1024;
@@ -97,6 +100,10 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
             error('HERA:System:RamDetectionFailed', 'Unknown operating system.');
         end
         
+        if ~isfinite(ram_bytes) || ram_bytes <= 0
+            error('HERA:System:RamDetectionFailed', 'Detected physical RAM value is invalid.');
+        end
+
         % Convert to GB for the formula
         ram_gb = ram_bytes / (1024^3);
         
@@ -122,15 +129,12 @@ function cgroup_bytes = detect_linux_cgroup_limit()
 % DETECT_LINUX_CGROUP_LIMIT - Reads Linux cgroup v2 or v1 memory limit in bytes (NaN if unlimited/unavailable).
 %
 % Outputs:
-%   cgroup_bytes - (double) Effective container memory limit in bytes, or NaN if unrestricted/unavailable.
+%   cgroup_bytes - (double) Effective container/Slurm/systemd memory limit in bytes, or NaN if unrestricted.
     cgroup_bytes = NaN;
     % Sentinel threshold (~1 EiB) to ignore kernel "unlimited" integers (e.g., 9223372036854771712)
     unlimited_threshold = 2^60;
-    % Probe cgroup v2 before v1 to avoid reading stale hybrid v1 mounts on modern Linux kernels.
-    cgroup_paths = {
-        '/sys/fs/cgroup/memory.max', ...                      % cgroup v2
-        '/sys/fs/cgroup/memory/memory.limit_in_bytes' ...     % cgroup v1
-    };
+    % Build candidate paths: process-specific /proc/self/cgroup hierarchy first (Slurm/systemd), then root mounts.
+    cgroup_paths = build_cgroup_candidate_paths();
 
     for idx = 1:numel(cgroup_paths)
         fp = cgroup_paths{idx};
@@ -141,13 +145,54 @@ function cgroup_bytes = detect_linux_cgroup_limit()
                 if ~isempty(raw_txt) && ~strcmpi(raw_txt, 'max')
                     val = str2double(raw_txt);
                     if isfinite(val) && val > 0 && val < unlimited_threshold
-                        cgroup_bytes = val;
-                        return;
+                        if isnan(cgroup_bytes)
+                            cgroup_bytes = val;
+                        else
+                            cgroup_bytes = min(cgroup_bytes, val);
+                        end
                     end
                 end
             catch
-                % Ignore unreadable cgroup files and fall back to host RAM
+                % Ignore unreadable cgroup files and continue checking parent/fallback paths
             end
         end
     end
+end
+
+function paths = build_cgroup_candidate_paths()
+% BUILD_CGROUP_CANDIDATE_PATHS - Collects cgroup v2/v1 memory limit files from /proc/self/cgroup and root mounts.
+%
+% Outputs:
+%   paths - (cellstr) Ordered candidate memory.max / memory.limit_in_bytes file paths.
+    max_candidates = 32;
+    proc_paths = cell(1, max_candidates);
+    count = 0;
+    if isfile('/proc/self/cgroup')
+        try
+            lines = strsplit(fileread('/proc/self/cgroup'), {'\r', '\n'});
+            for i = 1:numel(lines)
+                ln = strtrim(lines{i});
+                if isempty(ln), continue; end
+                if startsWith(ln, '0::/')
+                    rel = strtrim(ln(5:end));
+                    while ~isempty(rel) && count < max_candidates
+                        count = count + 1;
+                        proc_paths{count} = ['/sys/fs/cgroup/' rel '/memory.max'];
+                        slash_idx = find(rel == '/', 1, 'last');
+                        if isempty(slash_idx), break; end
+                        rel = rel(1:slash_idx - 1);
+                    end
+                else
+                    tok = regexp(ln, '^\d+:[^:]*\bmemory\b[^:]*:/(.*)$', 'tokens', 'once');
+                    if ~isempty(tok) && ~isempty(tok{1}) && count < max_candidates
+                        count = count + 1;
+                        proc_paths{count} = ['/sys/fs/cgroup/memory/' tok{1} '/memory.limit_in_bytes'];
+                    end
+                end
+            end
+        catch
+        end
+    end
+    % Append root container mounts after process-specific paths (v2 before v1).
+    paths = [proc_paths(1:count), {'/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'}];
 end

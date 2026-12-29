@@ -94,10 +94,13 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
             rng_chunk_size = round(double(sys.rng_chunk_size(1)));
         end
         if isfield(sys, 'respect_ram_over_min_batch') && ~isempty(sys.respect_ram_over_min_batch) ...
-                && (islogical(sys.respect_ram_over_min_batch) || isnumeric(sys.respect_ram_over_min_batch))
+                && (islogical(sys.respect_ram_over_min_batch) || isnumeric(sys.respect_ram_over_min_batch)) ...
+                && isreal(sys.respect_ram_over_min_batch) && isfinite(sys.respect_ram_over_min_batch(1))
             respect_ram_over_min_batch = logical(sys.respect_ram_over_min_batch(1));
         end
     end
+    % Guarantee min_batch_size never exceeds max_batch_size when a small cap is configured.
+    min_batch_size = min(min_batch_size, max_batch_size);
 
     % 2. Determine Number of Workers
     %    Used to scale effective memory down (assuming parallel workers share system RAM).

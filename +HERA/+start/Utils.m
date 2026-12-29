@@ -311,11 +311,12 @@ classdef Utils
             end
         end
 
-        function flag = parse_logical_flag(val, field_name, lang)
+        function flag = parse_logical_flag(val, field_name, lang, err_id)
             % parse_logical_flag - Strictly parses boolean configuration values without MATLAB logical(str) pitfalls.
             %
             % Syntax:
             %   flag = HERA.start.Utils.parse_logical_flag(val, field_name, lang)
+            %   flag = HERA.start.Utils.parse_logical_flag(val, field_name, lang, err_id)
             %
             % Description:
             %   Safely converts logical scalars, finite 0/1 numeric scalars, or recognized
@@ -326,13 +327,17 @@ classdef Utils
             %   val        - Candidate boolean value (logical, numeric, char, or string scalar).
             %   field_name - (char/string) Parameter name used in localized error messages.
             %   lang       - (struct) Localized language pack containing prepare_data.err_invalid_boolean_flag.
+            %   err_id     - (char/string, optional) Error identifier (default: 'HERA:PrepareData:InvalidBooleanFlag').
             %
             % Outputs:
             %   flag       - (logical) Scalar true or false.
+            if nargin < 4 || isempty(err_id)
+                err_id = 'HERA:PrepareData:InvalidBooleanFlag';
+            end
             if islogical(val) && isscalar(val)
                 flag = val;
                 return;
-            elseif isnumeric(val) && isscalar(val) && isfinite(val) && ismember(val, [0, 1])
+            elseif isnumeric(val) && isscalar(val) && isreal(val) && isfinite(val) && ismember(val, [0, 1])
                 flag = (val ~= 0);
                 return;
             elseif ischar(val) || (isstring(val) && isscalar(val))
@@ -345,7 +350,7 @@ classdef Utils
                     return;
                 end
             end
-            error('HERA:PrepareData:InvalidBooleanFlag', lang.prepare_data.err_invalid_boolean_flag, field_name);
+            error(char(err_id), lang.prepare_data.err_invalid_boolean_flag, field_name);
         end
         
     end

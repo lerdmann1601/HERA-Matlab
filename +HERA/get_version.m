@@ -37,12 +37,19 @@ function version_str = get_version()
         % This prevents Git error messages (like "fatal: not a git repository") from appearing in the
         % MATLAB Command Window and allows us to handle them logic-wise.
         hera_root = fileparts(fileparts(mfilename('fullpath')));
+        % Only query git when hera_root itself is a git repository so installs inside a user's
+        % enclosing repo never inherit an unrelated parent Git tag.
+        if ~exist(fullfile(hera_root, '.git'), 'dir') && ~isfile(fullfile(hera_root, '.git'))
+            version_str = fallback_version;
+            return;
+        end
         cmd = sprintf('git -C "%s" describe --tags --abbrev=0 2>&1', hera_root);
         [status, cmdout] = system(cmd);
         
         % Check if the command was successful (status 0) and outcome is valid
-        if status == 0 && ~isempty(cmdout)
-            version_str = strtrim(cmdout);
+        trimmed_out = strtrim(cmdout);
+        if status == 0 && ~isempty(trimmed_out)
+            version_str = trimmed_out;
         else
             % Fallback if Git returns non-zero status or empty output
             version_str = fallback_version;

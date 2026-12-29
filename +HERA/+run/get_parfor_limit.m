@@ -57,7 +57,7 @@ function [parfor_limit, active_workers] = get_parfor_limit(config)
 
     % 2. Apply user-configured worker cap if provided
     if isfield(config, 'num_workers') && isnumeric(config.num_workers) && ~isempty(config.num_workers) ...
-            && isfinite(config.num_workers(1)) && config.num_workers(1) > 0
+            && isreal(config.num_workers) && isfinite(config.num_workers(1)) && config.num_workers(1) > 0
         parfor_limit = min(current_pool_size, config.num_workers(1));
     else
         parfor_limit = current_pool_size;

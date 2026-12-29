@@ -132,7 +132,7 @@ function results = run_ranking(userInput)
     
     existing_figs = findall(groot, 'Type', 'figure');
     
-    tic; % Start a timer to measure the total execution time.
+    t_run = tic; % Handle-scoped timer so caller's active tic timer is never clobbered.
     [userInput, setupData] = HERA.run.setup_environment(userInput);
     
     % Ensure resources (diary, global RandStream, and any leaked invisible figures) are cleaned up automatically on exit.
@@ -164,7 +164,7 @@ function results = run_ranking(userInput)
     %% 13. Finalize
     % Stop the timer and display the total execution time.
     fprintf(['\n' setupData.lang.run_ranking.ranking_finished '\n'], setupData.output_dir);
-    total_duration_seconds = toc;
+    total_duration_seconds = toc(t_run);
     minutes = floor(total_duration_seconds / 60);
     seconds = rem(total_duration_seconds, 60);
     fprintf(['\n' setupData.lang.run_ranking.total_execution_time '\n'], minutes, seconds);

@@ -111,6 +111,9 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
             % Map global folder metric IDs to local 1:M indices because all_data, effect sizes,
             % thresholds, and alphas are stored in primary-hierarchy order (row 1), avoiding recomputation.
             [~, local_indices] = ismember(current_permutation, primary_hierarchy_indices);
+            if any(local_indices == 0)
+                error('HERA:ExecuteAnalysis:InvalidPermutation', lang.errors.invalid_permutations, numel(metric_names));
+            end
 
             perm_metric_names = metric_names(local_indices);
             perm_all_data = all_data(local_indices);

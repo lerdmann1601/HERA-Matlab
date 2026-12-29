@@ -75,7 +75,7 @@ function spec = resolve_fixed_thresholds(config, num_metrics, lang)
     % Strict check avoids MATLAB's logical('false') == true and arbitrary non-zero coercion pitfalls.
     if islogical(raw_sem_cap) && isscalar(raw_sem_cap)
         fixed_rel_sem_cap = raw_sem_cap;
-    elseif isnumeric(raw_sem_cap) && isscalar(raw_sem_cap) && isfinite(raw_sem_cap) && (raw_sem_cap == 0 || raw_sem_cap == 1)
+    elseif isnumeric(raw_sem_cap) && isscalar(raw_sem_cap) && isreal(raw_sem_cap) && isfinite(raw_sem_cap) && (raw_sem_cap == 0 || raw_sem_cap == 1)
         fixed_rel_sem_cap = logical(raw_sem_cap);
     else
         error('HERA:InvalidThreshold', '%s', get_err_msg(lang, 'invalid_fixed_sem_cap', ...
@@ -209,6 +209,10 @@ function v = parse_single_entry(entry, field_name, lang)
         return;
     end
     if ischar(entry) || (isstring(entry) && isscalar(entry))
+        if isstring(entry) && ismissing(entry)
+            v = NaN;
+            return;
+        end
         tok = strtrim(char(entry));
         % Unify MATLAB CLI ('auto'), JSON ('null'), and Python/numeric ('nan') dynamic sentinels into NaN.
         if isempty(tok) || strcmpi(tok, 'auto') || strcmpi(tok, 'nan') || strcmpi(tok, 'null')
