@@ -282,11 +282,20 @@ end
 
 function export_pdf_report(handles, target_dir, file_tpl, ts, styles, lang)
 % EXPORT_PDF_REPORT - Deletes any stale PDF and appends each valid figure handle as a vector page.
+%
+% Inputs:
+%   handles    - Array of candidate figure handles (filtered via isgraphics before export).
+%   target_dir - (char) Destination folder for the PDF report.
+%   file_tpl   - (char) Localized filename template from lang.files.
+%   ts         - (char) Timestamp string appended to the filename.
+%   styles     - (struct) Theme/font style specification (uses background color).
+%   lang       - (struct) Localized string table containing pdf_saved log format.
     [~, fName, fExt] = fileparts(file_tpl);
     pdf_filename = fullfile(target_dir, [fName, '_', ts, fExt]);
     if exist(pdf_filename, 'file')
         delete(pdf_filename);
     end
+    handles = handles(isgraphics(handles));
     if isempty(handles)
         return;
     end
