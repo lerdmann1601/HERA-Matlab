@@ -29,17 +29,33 @@ function start_ranking(varargin)
              'or use run_ranking(config_dict).']);
     end
     if nargin == 1 && isstruct(varargin{1})
-        HERA.run_ranking(varargin{1});
+        cfg = varargin{1};
+        if isscalar(cfg) && ~isfield(cfg, 'non_interactive')
+            cfg.non_interactive = true;
+        end
+        HERA.run_ranking(cfg);
     else
-        % Reject interactive 'prepare' mode (only JSON config files are supported under Python)
+        % Reject interactive-only 'prepare' and 'logPath' options under Python
         for idx = 1:2:(nargin - 1)
-            if (ischar(varargin{idx}) || (isstring(varargin{idx}) && isscalar(varargin{idx}))) ...
-                    && strcmpi(strtrim(char(varargin{idx})), 'prepare')
-                prep_val = char(string(varargin{idx + 1}));
-                if ~endsWith(prep_val, '.json', 'IgnoreCase', true)
+            key = varargin{idx};
+            if ~(ischar(key) || (isstring(key) && isscalar(key)))
+                continue;
+            end
+            key_str = strtrim(char(key));
+            val = varargin{idx + 1};
+            if strcmpi(key_str, 'prepare')
+                is_scalar_text = ischar(val) || (isstring(val) && isscalar(val));
+                if ~is_scalar_text || ~endsWith(char(val), '.json', 'IgnoreCase', true)
                     error('HERA:PythonWrapper:InteractiveNotSupported', ...
                         ['Interactive prepare mode is not supported via the Python interface. ', ...
                          'Pass ''prepare'', ''path/to/prepare_config.json'' or use prepare_data(config_dict).']);
+                end
+            elseif strcmpi(key_str, 'logPath')
+                is_scalar_text = ischar(val) || (isstring(val) && isscalar(val));
+                if is_scalar_text && strcmpi(strtrim(char(val)), 'interactive')
+                    error('HERA:PythonWrapper:InteractiveNotSupported', ...
+                        ['Interactive logPath selection is not supported via the Python interface. ', ...
+                         'Pass an explicit directory path instead.']);
                 end
             end
         end

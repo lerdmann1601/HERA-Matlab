@@ -18,6 +18,9 @@ function results = run_ranking(varargin)
 %
 % Author: Lukas von Erdmannsdorff
 
+    if nargin >= 1 && isstruct(varargin{1}) && isscalar(varargin{1}) && ~isfield(varargin{1}, 'non_interactive')
+        varargin{1}.non_interactive = true;
+    end
     if nargout > 0
         results = HERA.run_ranking(varargin{:});
         results = sanitize_for_python(results, '');

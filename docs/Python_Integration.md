@@ -249,7 +249,7 @@ hera = hera_matlab.initialize()
 # Run Convergence Analysis
 # Arguments: 'convergence', 'true'
 # Optional: 'sims', 50 (for higher precision)
-# Optional: 'logPath', '/path/to/log' (or 'interactive')
+# Optional: 'logPath', '/path/to/log'
 hera.start_ranking('convergence', 'true', nargout=0)
 
 # Run with custom JSON configuration (Advanced)
