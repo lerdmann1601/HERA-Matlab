@@ -388,6 +388,11 @@ classdef ConfigValidator
         
         function [isValid, error_msg, value] = validate_permutation_choice(user_input, num_started_perms, lang)
             % validate_permutation_choice - Validates selection of alternative hierarchies.
+            %
+            % Inputs:
+            %   user_input        - (char/string) Index list or 'all' (empty defaults to 'all').
+            %   num_started_perms - (double) Number of selectable alternative permutations.
+            %   lang              - (struct) Localized language pack.
             
             isValid = false;
             error_msg = '';
@@ -418,6 +423,11 @@ classdef ConfigValidator
         
         function [isValid, error_msg, value] = validate_bootstrap_method(user_input, lang, allow_fixed)
             % validate_bootstrap_method - Validates choice: manual, robust, simple, or (optionally) fixed.
+            %
+            % Inputs:
+            %   user_input  - (char/string) Method selector character (empty defaults to robust).
+            %   lang        - (struct) Localized language pack.
+            %   allow_fixed - (logical, optional) Permits the fixed-threshold option when true (default: false).
             
             if nargin < 3 || isempty(allow_fixed)
                 allow_fixed = false;
@@ -458,6 +468,7 @@ classdef ConfigValidator
             value = NaN;
             
             clean_str = strtrim(char(user_input));
+            % Empty or 'auto' maps to NaN, the canonical dynamic-threshold sentinel consumed by resolve_fixed_thresholds.
             if isempty(clean_str) || strcmpi(clean_str, lang.general.auto)
                 value = NaN;
                 isValid = true;
@@ -465,6 +476,7 @@ classdef ConfigValidator
             end
             
             num_val = str2double(clean_str);
+            % Require isreal because str2double parses complex tokens like '0.5+1i' into numeric scalars.
             if ~isnan(num_val) && isfinite(num_val) && isscalar(num_val) && isreal(num_val) ...
                     && num_val >= min_val && num_val <= max_val
                 value = num_val;
@@ -480,6 +492,11 @@ classdef ConfigValidator
         
         function [isValid, error_msg, value] = validate_convergence_b_end(b_end, b_start, lang)
             % validate_convergence_b_end - Ensures B_end is strictly greater than B_start.
+            %
+            % Inputs:
+            %   b_end   - (double) Candidate maximum bootstrap sample count.
+            %   b_start - (double) Configured starting bootstrap sample count.
+            %   lang    - (struct) Localized language pack.
             
             isValid = false;
             error_msg = '';
@@ -530,6 +547,11 @@ classdef ConfigValidator
 
         function [isValid, error_msg, value] = validate_nan_policy(user_input, default_policy, lang)
             % validate_nan_policy - Validates NaN policy ('strict' or 'omitnan') for HERA.prepare_data.
+            %
+            % Inputs:
+            %   user_input     - (char/string) Policy token ('strict'/'s' or 'omitnan'/'o'/'partial').
+            %   default_policy - (char/string) Fallback policy returned when user_input is empty.
+            %   lang           - (struct) Localized language pack.
 
             isValid = false;
             error_msg = '';
@@ -574,12 +596,18 @@ classdef ConfigValidator
 
         function [isValid, error_msg, value] = validate_metric_selection_multi(user_input, max_idx, lang)
             % validate_metric_selection_multi - Validates selection of >= 2 unique metrics (or 'all').
+            %
+            % Inputs:
+            %   user_input - (char/string) Delimited metric indices or 'all'.
+            %   max_idx    - (double) Total number of available metrics (>= 2 required).
+            %   lang       - (struct) Localized language pack.
 
             isValid = false;
             error_msg = '';
             value = [];
 
             clean_str = lower(strtrim(char(user_input)));
+            % Multi-metric aggregation in HERA.prepare_data requires at least two distinct metrics.
             if isempty(clean_str) || strcmp(clean_str, lower(lang.general.all)) || strcmp(clean_str, 'all')
                 if max_idx >= 2
                     value = 1:max_idx;
@@ -590,9 +618,12 @@ classdef ConfigValidator
                 return;
             end
 
+            % Safe numeric vector parsing via regexp + str2double (avoids eval-based str2num).
             tokens = regexp(clean_str, '[\s,;]+', 'split');
             tokens = tokens(~cellfun(@isempty, tokens));
             indices = str2double(tokens);
+
+            % Require >= 2 unique, finite, in-bounds integer indices.
 
             if numel(indices) >= 2 && all(isfinite(indices)) && all(indices == floor(indices)) ...
                     && all(indices >= 1) && all(indices <= max_idx) ...
@@ -606,6 +637,11 @@ classdef ConfigValidator
 
         function [isValid, error_msg, value] = validate_composite_name(user_input, default_name, lang)
             % validate_composite_name - Validates a safe output composite metric filename stem.
+            %
+            % Inputs:
+            %   user_input   - (char/string) Desired output filename stem (empty uses default_name).
+            %   default_name - (char/string) Default stem from HERA.default().prepare.
+            %   lang         - (struct) Localized language pack.
 
             isValid = false;
             error_msg = '';
@@ -620,6 +656,8 @@ classdef ConfigValidator
             clean_str = regexprep(clean_str, '\.(csv|xlsx)$', '', 'ignorecase');
             clean_str = strtrim(clean_str);
 
+            % Reject Windows/POSIX reserved filename chars, ASCII control chars, hidden dotfiles,
+            % and '..' segments to guarantee cross-platform filename safety and prevent path traversal.
             has_illegal_chars = ~isempty(regexp(clean_str, '[<>:"/\\|?*\x00-\x1f]', 'once'));
             if isempty(clean_str) || startsWith(clean_str, '.') || contains(clean_str, '..') || has_illegal_chars
                 error_msg = lang.prepare_data.error_invalid_composite_name;
@@ -655,6 +693,7 @@ classdef ConfigValidator
             isValid = false;
             error_msg = '';
 
+            % 1. Validate and normalize fileType before char() so non-string JSON values fail cleanly.
             if ~(ischar(cfg.fileType) || (isstring(cfg.fileType) && isscalar(cfg.fileType)))
                 error_msg = sprintf(lang.prepare_data.err_invalid_file_type, '<non-string>');
                 return;
@@ -666,6 +705,7 @@ classdef ConfigValidator
             end
             cfg.fileType = lower(ft);
 
+            % 2. Validate NaN handling policy ('strict' or 'omitnan').
             if ~(ischar(cfg.nan_policy) || (isstring(cfg.nan_policy) && isscalar(cfg.nan_policy)))
                 error_msg = lang.prepare_data.error_invalid_nan_policy;
                 return;
@@ -677,6 +717,12 @@ classdef ConfigValidator
             end
             cfg.nan_policy = np_val;
 
+            % 3. Validate diagnostic threshold domains:
+            %    - collinearity_threshold in (0, 1]: Spearman |rho| bound (0 would flag every pair).
+            %    - min_data_completeness in [0, 1]: valid paired fraction.
+            %    - min_pairwise_subjects integer >= 1: minimum valid subjects per candidate pair.
+            %    - constant_tol >= 0: spread guard (0 disables near-constant collapsing).
+            %    safe_scalar_num prevents sprintf from interpreting char/vector values as ASCII codes.
             if ~isnumeric(cfg.collinearity_threshold) || ~isscalar(cfg.collinearity_threshold) || ...
                     ~isreal(cfg.collinearity_threshold) || ~isfinite(cfg.collinearity_threshold) || ...
                     cfg.collinearity_threshold <= 0 || cfg.collinearity_threshold > 1
@@ -701,6 +747,7 @@ classdef ConfigValidator
                 return;
             end
 
+            % 4. Validate composite filename stem.
             if ~(ischar(cfg.composite_name) || (isstring(cfg.composite_name) && isscalar(cfg.composite_name)))
                 error_msg = lang.prepare_data.error_invalid_composite_name;
                 return;
@@ -712,11 +759,14 @@ classdef ConfigValidator
             end
             cfg.composite_name = cn_val;
 
+            % Empty directions is the sentinel for all +1 (higher-is-better); non-empty must match metric_names 1-to-1.
             if ~isempty(cfg.directions) && numel(cfg.directions) ~= numel(cfg.metric_names)
                 error_msg = sprintf(lang.prepare_data.err_direction_length, numel(cfg.directions), numel(cfg.metric_names));
                 return;
             end
 
+            % 5. Strictly parse save_reports (avoiding bare logical('false') == true) and translate
+            %    thrown validation errors into this method's stateless [isValid, error_msg, cfg] contract.
             try
                 cfg.save_reports = Utils.parse_logical_flag(cfg.save_reports, 'save_reports', lang);
             catch ME
@@ -732,6 +782,12 @@ end
 
 function v = safe_scalar_num(x)
 % SAFE_SCALAR_NUM - Returns real scalar double if valid, otherwise NaN (prevents sprintf char-code expansion).
+%
+% Inputs:
+%   x - (any) Candidate threshold value to normalize for formatting.
+%
+% Outputs:
+%   v - (double) Real scalar double value, or NaN if invalid/non-numeric.
     if isnumeric(x) && isscalar(x) && isreal(x)
         v = double(x);
     else

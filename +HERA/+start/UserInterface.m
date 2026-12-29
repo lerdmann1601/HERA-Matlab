@@ -82,6 +82,14 @@ classdef UserInterface
             %
             % Syntax:
             %   num_workers = HERA.start.UserInterface.get_worker_input(prompt, default_val, lang);
+            %
+            % Inputs:
+            %   prompt      - (char) Worker count prompt description.
+            %   default_val - (char/double) Default value displayed in brackets (e.g., 'auto').
+            %   lang        - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   num_workers - (double or 'auto') Validated parallel worker count setting.
             
             while true
                 user_input = input(sprintf('%s [%s]: ', prompt, default_val), 's');
@@ -103,6 +111,15 @@ classdef UserInterface
             %
             % Syntax:
             %   val = HERA.start.UserInterface.get_optional_threshold_input(prompt, min_val, max_val, lang);
+            %
+            % Inputs:
+            %   prompt  - (char) Threshold prompt string.
+            %   min_val - (double) Inclusive lower domain bound.
+            %   max_val - (double) Inclusive upper domain bound (Inf for unbounded).
+            %   lang    - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   val     - (double) Validated threshold scalar, or NaN for empty/'auto' (dynamic bootstrap).
             
             while true
                 val_str = input(prompt, 's');
@@ -187,6 +204,7 @@ classdef UserInterface
                         break;
                     elseif strcmpi(choice, lang.general.simple_char)
                         % If Simple: Disable smoothing/streak and optionally adjust parameters.
+                        % Empty [] sentinels are preserved by Utils.fill_defaults and signal Simple mode downstream.
                         fprintf([lang.prompts.simple_search_selected '\n'], name);
                         auto_config.smoothing_window = [];
                         auto_config.convergence_streak_needed = [];
@@ -204,8 +222,18 @@ classdef UserInterface
         function cfg_custom = get_convergence_params(default_cfg, lang)
             % get_convergence_params - detailed configuration for convergence parameters.
             %
+            % Syntax:
+            %   cfg_custom = HERA.start.UserInterface.get_convergence_params(default_cfg, lang);
+            %
             % Description:
             %   Prompts the user for advanced settings like B_start, B_end, steps, tolerances, etc.
+            %
+            % Inputs:
+            %   default_cfg - (struct) Default automatic convergence parameters for the stage.
+            %   lang        - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   cfg_custom  - (struct) Updated automatic convergence configuration struct.
             
             cfg_custom = default_cfg; 
             
@@ -289,6 +317,8 @@ classdef UserInterface
                     % Fall back to bootstrap summary if partial/unvalidated config is displayed
                 end
             end
+            % Only skip the bootstrap summary when ALL thresholds are fixed; in mixed mode thr_all_fixed stays
+            % false so both the fixed/mixed vector AND the bootstrap method for remaining 'auto' entries print.
             if ~thr_all_fixed
                 if isfield(config, 'manual_B_thr') && ~isempty(config.manual_B_thr)
                     parts{end+1} = sprintf(['    ' lang.summary.percentile_manual], config.manual_B_thr);
@@ -331,6 +361,10 @@ classdef UserInterface
         function check_exit_command(user_input, lang)
             % check_exit_command - Checks if the user wants to abort the process.
             % Throws a specific error 'HERA:UserExit' if detected.
+            %
+            % Inputs:
+            %   user_input - (char/string) Raw terminal entry checked against exit/quit/q.
+            %   lang       - (struct, optional) Localized language pack providing errors.user_exit.
             
             if any(strcmpi(user_input, {'exit', 'quit', 'q'}))
                  msg = 'User aborted the configuration.';
@@ -375,6 +409,8 @@ classdef UserInterface
                     fprintf('%s\n', lang.errors.selection_cancelled);
                     return;
                 end
+                % Perform a real create/write/delete probe rather than fileattrib because OS ACLs,
+                % network mounts, and Windows permissions can report writable metadata yet fail actual writes.
                 test_filename = fullfile(candidate, 'permission_test.tmp');
                 try
                     fid = fopen(test_filename, 'w');

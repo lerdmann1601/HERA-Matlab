@@ -59,6 +59,10 @@ classdef Utils
                 elseif isempty(loadedInput.(fieldName))
                      % Define a list of "dynamic" / sentinel fields that should NOT be auto-filled if explicitly empty.
                      % Includes paths/selections, optional manual/fixed overrides, and Simple-mode sentinels.
+                     %   - smoothing_window / convergence_streak_needed: [] encodes Simple (unsmoothed) mode.
+                     %   - manual_B_* / fixed_* / min_valid_metrics / directions / output_file_type: [] means auto/inherit/+1.
+                     %   - folderPath / output_dir / metric_names / fileType / ranking_mode / selected_permutations:
+                     %     kept empty so incomplete configs trigger re-prompting or fail-fast validation.
                      is_dynamic_path = any(strcmpi(fieldName, {'output_dir', 'folderPath', 'metric_names', 'fileType', ...
                          'selected_permutations', 'ranking_mode', 'manual_B_thr', 'manual_B_ci', 'manual_B_rank', ...
                          'fixed_d_thresh', 'fixed_rel_thresh', 'smoothing_window', 'convergence_streak_needed', ...
@@ -158,6 +162,8 @@ classdef Utils
             if ~isstruct(sys)
                 return;
             end
+            % Strip host-specific RAM/batching/parfor tuning heuristics so portable JSON configs stay clean;
+            % rng_chunk_size is intentionally excluded because it governs chunked RNG substream reproducibility.
             heuristic_fields = {'target_memory', 'mem_per_gb_ram', 'min_target_memory', ...
                 'min_batch_size', 'max_batch_size', 'respect_ram_over_min_batch', ...
                 'jack_parfor_thr', 'jack_vec_limit', 'delta_mat_limit'};
@@ -193,8 +199,10 @@ classdef Utils
                 metric_names = {};
                 return;
             end
+            % Exclude Excel lock files ('~$*') and macOS AppleDouble sidecars ('._*') that match *.xlsx/*.csv.
             valid_mask = ~[files.isdir] & ~startsWith({files.name}, '~$') & ~startsWith({files.name}, '._');
             files = files(valid_mask);
+            % Escape the literal leading dot in '.csv'/'.xlsx' so regexprep does not treat '.' as a wildcard.
             ext_pattern = [regexptranslate('escape', ext_str) '$'];
             metric_names = regexprep({files.name}, ext_pattern, '', 'ignorecase');
         end
@@ -216,9 +224,12 @@ classdef Utils
             %
             % Outputs:
             %   cfg     - (struct) Unwrapped scalar preparation configuration struct.
+            % Require scalar struct because jsondecode maps JSON object arrays to non-scalar struct arrays.
             if ~isstruct(raw_cfg) || ~isscalar(raw_cfg)
                 error('HERA:PrepareData:InvalidConfig', '%s', lang.prepare_data.err_invalid_config_payload);
             end
+            % Priority matches PrepareWizard exports ('prepareConfig'), default().prepare ('prepare'),
+            % start_ranking exports ('userInput'), and flat programmatic structs.
             if isfield(raw_cfg, 'prepareConfig') && isstruct(raw_cfg.prepareConfig) && isscalar(raw_cfg.prepareConfig)
                 cfg = raw_cfg.prepareConfig;
             elseif isfield(raw_cfg, 'prepare') && isstruct(raw_cfg.prepare) && isscalar(raw_cfg.prepare)
@@ -249,6 +260,7 @@ classdef Utils
             %   s - (struct) The sanitized structure.
             
             % Identifier, path, and label fields must never be coerced to numeric types
+            % Otherwise numeric-looking labels (e.g., ID '001', composite_name '2026') lose leading zeros or break string comparisons.
             text_fields = {'folderPath', 'output_dir', 'fileType', 'language', ...
                            'plot_theme', 'ranking_mode', 'metric_names', ...
                            'available_metrics', 'dataset_names', 'subject_ids', 'timestamp', ...
@@ -276,6 +288,7 @@ classdef Utils
                             val{k} = double(c_val);
                         elseif (isstring(c_val) || ischar(c_val)) && ~is_text_field
                              % Convert numeric strings (e.g. "3") to doubles
+                             % Require ~isinf and isreal because str2double('inf') -> Inf and str2double('i'/'j') -> 0+1i.
                              num_val = str2double(c_val);
                              if all(~isnan(num_val), 'all') && all(~isinf(num_val), 'all') && all(isreal(num_val), 'all')
                                  val{k} = num_val;
@@ -289,6 +302,7 @@ classdef Utils
                 
                 elseif (isstring(val) || ischar(val)) && ~is_text_field
                      % Convert numeric strings (e.g. "3") to doubles
+                     % Require ~isinf and isreal because str2double('inf') -> Inf and str2double('i'/'j') -> 0+1i.
                      num_val = str2double(val);
                      if all(~isnan(num_val), 'all') && all(~isinf(num_val), 'all') && all(isreal(num_val), 'all')
                          s.(fields{i}) = num_val;

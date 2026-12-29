@@ -9,8 +9,16 @@ function check_updates(lang)
 %   Notifies the user in the console if an update exists.
 %   It runs only once per session, skips on clusters, and never blocks due to a 2-second timeout.
 %
+% Workflow:
+%   1. Guard against repeat checks, worker/batch contexts, CI environments, and opt-out env vars.
+%   2. Query GitHub latest release tag with a strict 2-second timeout and compare via SemVer.
+%   3. Print a localized notice when latest > current, silently ignoring all network/API errors.
+%
 % Inputs:
 %   lang - (struct) Language structure for localized notifications.
+%
+% Outputs:
+%   None (prints localized notice to console when a newer release exists).
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -68,15 +76,25 @@ end
 
 function tf = is_newer_version(latest_str, current_str)
 % IS_NEWER_VERSION - SemVer comparison returning true iff latest_str > current_str.
+%
+% Inputs:
+%   latest_str  - (char) Latest release tag fetched from GitHub.
+%   current_str - (char) Local HERA toolbox version string.
+%
+% Outputs:
+%   tf          - (logical) True strictly when latest_str represents a newer version.
     latest_parts = parse_semver(latest_str);
     current_parts = parse_semver(current_str);
     if isempty(latest_parts) || isempty(current_parts)
+        % Fall back to string inequality for non-SemVer custom tags.
         tf = ~strcmp(latest_str, current_str);
         return;
     end
     len = max(numel(latest_parts), numel(current_parts));
+    % Zero-pad shorter tuples (e.g., v1.4 vs v1.4.0) to prevent false mismatch alerts.
     latest_parts(end+1:len) = 0;
     current_parts(end+1:len) = 0;
+    % Strict '>' ensures dev/pre-release versions ahead of the latest tag never trigger downgrade prompts.
     for k = 1:len
         if latest_parts(k) > current_parts(k)
             tf = true;
@@ -90,6 +108,14 @@ function tf = is_newer_version(latest_str, current_str)
 end
 
 function parts = parse_semver(ver_str)
+% PARSE_SEMVER - Parses numeric major.minor.patch tuple from a version tag string.
+%
+% Inputs:
+%   ver_str - (char) Version tag (e.g., 'v1.6.0' or '1.6.0-rc1').
+%
+% Outputs:
+%   parts   - (double row vector) Parsed numeric components, or [] if unparseable.
+    % Strips optional leading 'v' and ignores prerelease/build suffixes after the numeric tuple.
     tok = regexp(ver_str, 'v?(\d+(?:\.\d+)*)', 'tokens', 'once');
     if isempty(tok)
         parts = [];

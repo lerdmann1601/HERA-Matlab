@@ -8,6 +8,11 @@ function Summary(userInput, configLoadedFromFile, lang)
 %   Prints a comprehensive summary of all settings (data path, metrics, statistics, output)
 %   to the console, allowing the user to review their choices.
 %
+% Workflow:
+%   1. Resolve localized ranking mode label, metric separator, and report-theme visibility.
+%   2. Print data folder, RNG reproducibility, bootstrap settings, hierarchy, and optional analyses.
+%   3. Validate loaded permutation indices against current folder contents before listing them.
+%
 % Inputs:
 %   userInput            - (struct) Fully configured user input.
 %   configLoadedFromFile - (logical) Flag if config was loaded.
@@ -45,6 +50,7 @@ function Summary(userInput, configLoadedFromFile, lang)
         end
     end
     metric_sep = ' -> ';
+    % Pooled mode is non-hierarchical and permutation-invariant, so priority arrows would misrepresent it.
     if isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED')
         metric_sep = ', ';
     end
@@ -87,6 +93,8 @@ function Summary(userInput, configLoadedFromFile, lang)
                         size(perms_mat, 2) ~= numel(userInput.metric_names) || ...
                         any(perms_mat(:) < 1 | perms_mat(:) > numel(available_metrics_check)) || ...
                         any(~ismember(perms_mat(:), perms_mat(1, :)))
+                        % Row 1 holds the canonical primary-hierarchy indices into available_metrics; verifying all rows
+                        % permute row 1 guarantees valid non-zero local_indices inside print_selected_permutations.
                     error('HERA:Summary:FilesChanged', 'Metric files changed.');
                 end
                 print_selected_permutations(userInput);
@@ -138,6 +146,8 @@ function print_selected_permutations(userInput)
     primary_hierarchy_indices = userInput.selected_permutations(1, :);
     for p = 1:size(userInput.selected_permutations, 1)
         perm_indices = userInput.selected_permutations(p, :);
+        % selected_permutations stores 1-based indices into the folder's full available_metrics list,
+        % while metric_names holds only the selected subset in row-1 order; ismember maps global to local 1:M.
         [~, local_indices] = ismember(perm_indices, primary_hierarchy_indices);
         perm_names = userInput.metric_names(local_indices);
         fprintf('       %s\n', strjoin(perm_names, ' -> '));

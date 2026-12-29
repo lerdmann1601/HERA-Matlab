@@ -9,6 +9,10 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
 %   identifies available metrics, and allows the user to define the hierarchical order.
 %   Also handles sensitivity analysis configuration (permutations) if applicable.
 %
+% Workflow:
+%   1. Prompt for file format (.csv/.xlsx), source folder, metric count (1-3), order, and ranking mode.
+%   2. Configure sensitivity analysis hierarchy permutations (skipped for 1-metric or M1_POOLED mode).
+%
 % Inputs:
 %   userInput            - (struct) Current user input structure.
 %   configLoadedFromFile - (logical) Flag if config was loaded.
@@ -73,6 +77,7 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
             pause(0.5);
         end
         
+        % Hierarchical ranking modes support 1-3 metrics; > 3 metrics require HERA.prepare_data upstream.
         max_possible_metrics = min(3, numel(available_metrics));
         
         % Get the number of metrics for the hierarchy. 
@@ -186,6 +191,8 @@ function userInput = DataSelection(userInput, configLoadedFromFile, main_choice,
         
         if userInput.run_sensitivity_analysis % This is only true if num_metrics > 1
             % Build alternative permutations once with primary hierarchy excluded from alternatives.
+            % perms() emits reverse lexicographic order, so flipud restores ascending display order;
+            % deleting order_choice keeps the primary hierarchy unique in row 1.
             all_perms = flipud(perms(order_choice));
             all_perms(ismember(all_perms, order_choice, 'rows'), :) = [];
             if strcmpi(main_choice, lang.general.standard_char)

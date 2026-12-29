@@ -34,6 +34,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
     proceed = false;
 
     while true
+        %% 1. Display Defaults & Select Mode (Standard / Manual / Load)
         clc;
         fprintf('========================================================================\n');
         fprintf('%s\n', lang.prepare_data.header);
@@ -76,6 +77,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                     break;
 
                 case lang.general.manual_char
+                    %% 2. Manual Threshold & Output Configuration
                     fprintf('\n--- %s ---\n', lang.prepare_data.manual_header);
                     % 1. NaN policy
                     while true
@@ -161,6 +163,9 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                             fprintf(['\n' lang.prompts.loading_config '\n'], full_cfg_path);
                             json_text = fileread(full_cfg_path);
                             raw_cfg = jsondecode(json_text);
+                            % Stage in candidate_cfg in strict order: unwrap wrapper keys first, backfill
+                            % defaults second, coerce numeric strings (respecting text_fields) third, and
+                            % validate before assigning so invalid files never corrupt prepConfig.
                             loaded = Utils.unwrap_prepare_struct(raw_cfg, lang);
                             candidate_cfg = Utils.fill_defaults(loaded, prep_defaults);
                             candidate_cfg = Utils.clean_struct(candidate_cfg);
@@ -190,6 +195,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
             end
         end
 
+        %% 3. Data, Metric, Polarity & Output Selection
         % Data & Polarity selection if not loaded from file
         if ~configLoaded
             fprintf('\n%s\n', lang.prompts.select_data);
@@ -238,6 +244,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
             end
 
             % Guard manual min_valid_metrics against actual selected metric count M
+            % Manual mode prompts with max_m = Inf before metrics are picked; values > M would drop every cell under omitnan.
             num_m = numel(prepConfig.metric_names);
             if strcmp(prepConfig.nan_policy, 'omitnan') && ~isempty(prepConfig.min_valid_metrics) ...
                     && prepConfig.min_valid_metrics > num_m
@@ -294,6 +301,7 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
             end
         end
 
+        %% 4. Display Summary & Confirm Execution
         % Display configuration summary (handles numeric, string, and JSON cell directions cleanly)
         fprintf('\n--- %s ---\n', lang.prepare_data.summary_header);
         fprintf([lang.prepare_data.summary_input_folder '\n'], char(prepConfig.folderPath), char(prepConfig.fileType));
@@ -345,6 +353,13 @@ end
 
 function val = prompt_min_valid_metrics(max_m, lang)
 % PROMPT_MIN_VALID_METRICS - Prompts for an optional integer min_valid_metrics in [1, max_m] (empty = auto).
+%
+% Inputs:
+%   max_m - (double) Maximum valid metric count (upper bound).
+%   lang  - (struct) Localized language pack for prompt and error text.
+%
+% Outputs:
+%   val   - (double or empty) Validated integer in [1, max_m], or [] for auto.
     while true
         raw_mvm = strtrim(input(lang.prepare_data.prompt_min_valid_metrics, 's'));
         HERA.start.UserInterface.check_exit_command(raw_mvm, lang);
@@ -363,9 +378,17 @@ end
 
 function labels = format_polarity_list(raw_dirs, lang)
 % FORMAT_POLARITY_LIST - Formats numeric, string, or JSON cell polarity arrays cleanly for display.
+%
+% Inputs:
+%   raw_dirs - (numeric/cell array) Per-metric polarity indicators (+1/-1 or tokens).
+%   lang     - (struct) Localized language pack passed to tern_polarity.
+%
+% Outputs:
+%   labels   - (cellstr) Display labels ('higher(+1)' or 'lower(-1)') per metric.
     n_d = numel(raw_dirs);
     labels = cell(1, n_d);
     for k = 1:n_d
+        % jsondecode produces cell arrays for string/mixed polarity arrays vs numeric vectors for all-numeric arrays.
         if iscell(raw_dirs)
             item = raw_dirs{k};
         else
@@ -377,6 +400,13 @@ end
 
 function lbl = tern_polarity(d, lang)
 % TERN_POLARITY - Formats a polarity indicator (+1/-1 or string token) using ConfigValidator.validate_polarity.
+%
+% Inputs:
+%   d    - (numeric scalar or text) Single metric polarity indicator.
+%   lang - (struct) Localized language pack passed to validate_polarity.
+%
+% Outputs:
+%   lbl  - (char) Display label ('lower(-1)' or 'higher(+1)').
     if isnumeric(d) && isscalar(d)
         if d < 0
             lbl = 'lower(-1)';

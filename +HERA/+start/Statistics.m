@@ -10,6 +10,11 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
 %   thresholds, power analysis settings, reporting options, and prompts the user to select
 %   the output directory.
 %
+% Workflow:
+%   1. Configure CI level, per-metric alphas, optional fixed thresholds, power analysis, and report theme.
+%   2. Select and verify a writable output directory when not loaded from a config file.
+%   3. Synchronize config with userInput and return both structures.
+%
 % Inputs:
 %   userInput            - (struct) Current user input structure.
 %   config               - (struct) Current detailed configuration.
@@ -61,6 +66,7 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
                 fixed_rel(i) = UserInterface.get_optional_threshold_input(r_prompt, 0, Inf, lang);
             end
 
+            % Collapse all-NaN vectors to canonical [] ("all dynamic") sentinel expected by resolve_fixed_thresholds and JSON export.
             if any(~isnan(fixed_d))
                 userInput.fixed_d_thresh = fixed_d;
             else
@@ -68,6 +74,7 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
             end
             if any(~isnan(fixed_rel))
                 userInput.fixed_rel_thresh = fixed_rel;
+                % Only prompt SEM cap when at least one fixed RelDiff exists (dynamic thresholds always enforce the SEM floor).
                 userInput.fixed_rel_sem_cap = UserInterface.get_yes_no_input(lang.prompts.fixed_rel_sem_cap, defaults.fixed_rel_sem_cap, lang);
             else
                 userInput.fixed_rel_thresh = [];
@@ -78,9 +85,11 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
             if any(isnan(fixed_d)) || any(isnan(fixed_rel))
                 fprintf('%s\n', lang.prompts.fixed_mixed_bootstrap_prompt);
                 if ~isempty(defaults.manual_B_thr), manual_b_thr_default = defaults.manual_B_thr; else, manual_b_thr_default = 2000; end
+                % Pass allow_fixed = false to prevent recursive re-entry into fixed-threshold mode.
                 [userInput.manual_B_thr, userInput.bootstrap_thresholds] = UserInterface.configure_bootstrap_step( ...
                     defaults.bootstrap_thresholds, manual_b_thr_default, lang.prompts.bootstrap_thresholds, lang, false);
             else
+                % Threshold bootstrap is skipped completely when every threshold is fixed.
                 userInput.manual_B_thr = [];
             end
         end 

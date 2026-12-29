@@ -8,6 +8,11 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
 %   Display the main menu to the user, offering "Standard", "Manual", or "Load Config" modes.
 %   Initializes the `userInput` and `config` structures based on the selection.
 %
+% Workflow:
+%   1. Display centralized default settings from HERA.default().
+%   2. Prompt for Standard [s], Manual [m], or Load Config [l] mode.
+%   3. Initialize/merge userInput and synchronized config structs (plus legacy JSON field migration).
+%
 % Inputs:
 %   defaults - (struct) Default configuration values.
 %   lang     - (struct) Language pack for prompts and messages.
@@ -29,6 +34,7 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
     configLoadedFromFile = false;
     useFixedThresholds = false;
 
+    %% 1. Display Defaults & Main Menu Selection
     % Display a summary of the standard (default) settings to the user.
     fprintf('\n%s\n', lang.start_ranking.default_intro); pause(0.5);
     if defaults.reproducible
@@ -65,6 +71,7 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
         end
         
         switch lower(main_choice)
+            %% 2. Handle Selected Mode (Standard / Manual / Load Config)
             % Case 1: Use standard settings.
             case lang.general.standard_char
                 % For standard mode, ensure manual bootstrap and fixed threshold overrides are cleared.
@@ -142,6 +149,7 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
                         userInput_defaults = HERA.default();
                         userInput = Utils.fill_defaults(loadedData.userInput, userInput_defaults);
                         % Ensure compatibility for direct calls. If input has no .config, wrap it to match expected structure.
+                        % Downstream Summary.m reads userInput.config when calling UserInterface.get_bootstrap_string.
                         if ~isfield(userInput, 'config')
                             userInput.config = userInput;
                         end
@@ -156,6 +164,8 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
                             userInput.output_dir = '';
                             % userInput.ranking_mode = ''; % Keep loaded ranking_mode if possible, or reset? logic says reset.
                             % user code reset it.
+                            % Clearing ranking_mode is required because incomplete configs re-run DataSelection,
+                            % preventing a stale mode from conflicting with a newly chosen metric count.
                             userInput.ranking_mode = '';
                         else
                             fprintf('%s\n', lang.prompts.load_success);
@@ -164,6 +174,8 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
                         
                         % Restore the specific nested config structure fields from older
                         % split-brain JSON files to the root level.
+                        % Use an explicit whitelist so legacy nested copies never clobber freshly
+                        % defaulted or reset root-level paths and selections.
                         if isfield(userInput, 'config')
                             % Only copy the fields that were stored in 'config' in prior versions
                             target_fields = {'manual_B_thr', 'bootstrap_thresholds', ...
