@@ -28,9 +28,10 @@ function print_header(thresholds, shared_info)
     num_metrics = numel(metric_names);
     pair_idx_all = shared_info.pair_idx_all;
     num_datasets = shared_info.num_datasets;
-    if isfield(shared_info, 'num_subjects')
+    if isfield(shared_info, 'num_subjects') && ~isempty(shared_info.num_subjects)
         num_subjects = shared_info.num_subjects;
     else
+        % Backward-compatible fallback for legacy num_probanden callers
         num_subjects = shared_info.num_probanden;
     end
     

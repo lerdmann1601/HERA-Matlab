@@ -24,8 +24,6 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
 %
 % Author: Lukas von Erdmannsdorff
 
-    import HERA.output.format_text
-
     if nargin < 10 || isempty(quiet_mode)
         quiet_mode = false;
     end
@@ -124,7 +122,7 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
 end
 
 function stats_cells = format_factor_stats(vec)
-% FORMAT_FACTOR_STATS - Formats [median, mean, min, max] summary strings for one BCa correction factor vector.
+% FORMAT_FACTOR_STATS - Formats [median, mean, min, max] summary strings with explicit sign formatting.
     stats_cells = { ...
         sprintf('%+.3f', median(vec, 'omitnan')), ...
         sprintf('%+.3f', mean(vec, 'omitnan')), ...
@@ -134,6 +132,11 @@ end
 
 function print_formatted_table(header_parts, table_data, alignments)
 % PRINT_FORMATTED_TABLE - Prints an ASCII table with dynamic column widths and specified alignments.
+%
+% Inputs:
+%   header_parts - {1 x C} cell array of header strings.
+%   table_data   - {R x C} cell array of formatted row strings.
+%   alignments   - {1 x C} alignment specs ('l', 'c', 'r') applied to both headers and data rows.
     num_cols = numel(header_parts);
     col_widths = cellfun(@strlength, header_parts);
     for r = 1:size(table_data, 1)
@@ -141,7 +144,7 @@ function print_formatted_table(header_parts, table_data, alignments)
             col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
         end
     end
-    col_widths = col_widths + 2;
+    col_widths = col_widths + 2; % Add 2 spaces for padding.
     header_line = strjoin(arrayfun(@(c) HERA.output.format_text(header_parts{c}, col_widths(c), alignments{c}), 1:num_cols, 'UniformOutput', false), '|');
     fprintf('%s\n', header_line);
     fprintf('%s\n', repmat('-', 1, strlength(header_line)));

@@ -157,6 +157,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
                 if ~isempty(row_idx)
                     d_val = swap_details.results_metric1{row_idx, 4};
                     idx1 = swap_details.results_metric1{row_idx, 6};
+                    % Define epsilon for floating point comparison associated with zero
                     d_epsilon = 1e-9;
                     if isnan(d_val) || abs(d_val) <= d_epsilon
                         % Fallback to Metric 1 mean when Cliff's d is unavailable (NaN) or tied within epsilon.
@@ -165,6 +166,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
                         elseif safe_mean_m1(l) > safe_mean_m1(k)
                             is_l_better = true;
                         end
+                    % Check Cliff's Delta (Logic 2a: beyond epsilon)
                     elseif (idx1 == k && d_val > d_epsilon) || (idx1 == l && d_val < -d_epsilon)
                         is_k_better = true;
                     elseif (idx1 == l && d_val > d_epsilon) || (idx1 == k && d_val < -d_epsilon)
@@ -273,7 +275,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
                 lang.output.tables.delta_short, lang.output.log.headers_no_power{7}, ...
                 lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
                 
-            print_swap_table(swaps_to_print, 2, false, header_parts, ...
+            print_swap_table(swaps_to_print, 2, false, header_parts, ... % Use M2 CI
                 dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang);
         end
         % Output of the final ranking after all corrections.
@@ -307,7 +309,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
                 lang.output.log.headers_no_power{2}, lang.output.log.headers_no_power{4}, ...
                 lang.output.tables.delta_short, lang.output.log.headers_no_power{7}, ...
                 lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
-            print_swap_table(swaps_to_print, 2, false, header_parts, ...
+            print_swap_table(swaps_to_print, 2, false, header_parts, ... % Use M2 CI
                 dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang);
         end
         % Output of the final ranking after cluster resolution.
@@ -372,6 +374,20 @@ end
 
 function print_swap_table(swaps, metric_idx, has_prefix, header_parts, dataset_names, pair_idx_all, ci_d_all, ci_r_all, lang, prefixes)
 % PRINT_SWAP_TABLE - Builds and prints a formatted pairwise swap table for console reporting.
+%
+% Inputs:
+%   swaps         - [K x 5] matrix with columns [i1, i2, p, d, r].
+%   metric_idx    - (double) Metric index into ci_d_all / ci_r_all (2 for 2-metric 3A/3B).
+%   has_prefix    - (logical) Prepends the logic prefix column when true.
+%   header_parts  - {1 x C} cell array of localized column headers.
+%   dataset_names - {1 x N} cell array of candidate names.
+%   pair_idx_all  - [P x 2] dataset pair index matrix.
+%   ci_d_all, ci_r_all - [P x 2 x M] BCa confidence interval arrays.
+%   lang          - (struct) Localized language pack.
+%   prefixes      - (Optional) {K x 1} cell array of row prefixes (used when has_prefix is true).
+    if nargin < 10
+        prefixes = {};
+    end
     n_rows = size(swaps, 1);
     n_cols = numel(header_parts);
     offset = double(has_prefix);
@@ -401,6 +417,11 @@ end
 
 function print_ascii_table(header_parts, table_data, data_alignments)
 % PRINT_ASCII_TABLE - Renders a centered-header ASCII table with dynamic column widths.
+%
+% Inputs:
+%   header_parts    - {1 x C} cell array of header strings (always rendered centered 'c').
+%   table_data      - {R x C} cell array of formatted row strings.
+%   data_alignments - {1 x C} alignment specs ('l', 'c', 'r') applied to data rows only.
     num_cols = numel(header_parts);
     col_widths = cellfun(@strlength, header_parts);
     for r = 1:size(table_data, 1)
@@ -408,7 +429,7 @@ function print_ascii_table(header_parts, table_data, data_alignments)
             col_widths(c) = max(col_widths(c), strlength(table_data{r, c}));
         end
     end
-    col_widths = col_widths + 2;
+    col_widths = col_widths + 2; % 2 spaces for padding
     header_line = strjoin(arrayfun(@(c) HERA.output.format_text(header_parts{c}, col_widths(c), 'c'), 1:num_cols, 'UniformOutput', false), '|');
     fprintf('%s\n', header_line);
     fprintf('%s\n', repmat('-', 1, strlength(header_line)));

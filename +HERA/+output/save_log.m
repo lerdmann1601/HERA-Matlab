@@ -82,13 +82,19 @@ function save_log(results, thresholds, config, shared_info)
         % Print the header for the detailed log table to the console
         fprintf(['\n' lang.output.log.header '\n\n']);
 
-        % Build O(1) symmetric pair lookup table (with warning fallback if missing)
+        % Build O(1) symmetric pair lookup table (with warning fallback if missing).
+        % Guard bounds/finiteness/integer indices and keep first occurrence to match find(..., 1).
         m = size(pair_idx_all, 1);
         num_datasets_log = size(all_sig_matrices{1}, 1);
         pair_lookup = zeros(num_datasets_log, num_datasets_log, 'int32');
         for p_idx = 1:m
-            pair_lookup(pair_idx_all(p_idx, 1), pair_idx_all(p_idx, 2)) = p_idx;
-            pair_lookup(pair_idx_all(p_idx, 2), pair_idx_all(p_idx, 1)) = p_idx;
+            u = pair_idx_all(p_idx, 1);
+            v = pair_idx_all(p_idx, 2);
+            if isfinite(u) && isfinite(v) && u >= 1 && u <= num_datasets_log && ...
+                    v >= 1 && v <= num_datasets_log && u == floor(u) && v == floor(v) && pair_lookup(u, v) == 0
+                pair_lookup(u, v) = p_idx;
+                pair_lookup(v, u) = p_idx;
+            end
         end
 
         % Bundle immutable formatting context for row/stage helpers
@@ -110,6 +116,7 @@ function save_log(results, thresholds, config, shared_info)
             ctx.power_matrices = {};
         end
 
+        % Pre-allocate a single array to collect all log rows so they can be sorted globally before output.
         log_data = cell(m * num_metrics, num_log_cols);
         log_idx = 0;
 
@@ -149,6 +156,7 @@ function save_log(results, thresholds, config, shared_info)
                 end
             end
 
+            % Sort globally by [metric index, internal logic sort_key] for structured stage grouping.
             sort_key_col_idx = size(log_data, 2);
             sort_matrix = [test_types, cell2mat(log_data(:, sort_key_col_idx))];
             [~, sorted_indices] = sortrows(sort_matrix);
@@ -159,6 +167,7 @@ function save_log(results, thresholds, config, shared_info)
 
             table_data_console = cell(size(sorted_log_data, 1), numel(header_line2_parts));
             for i = 1:size(sorted_log_data, 1)
+                % Slice 1:(end-1) drops the trailing internal sort_key column.
                 row_data_orig = sorted_log_data(i, 1:(end-1));
                 table_data_console{i, 1} = row_data_orig{1};
                 table_data_console{i, 2} = 'vs';
@@ -243,6 +252,19 @@ end
 
 function row = build_log_row(res, m_idx, k, is_sig, swap_flag, reason, sort_key, ctx)
 % BUILD_LOG_ROW - Formats one pairwise log entry using O(1) pair lookup and shared CI/power formatting.
+%
+% Inputs:
+%   res       - {1 x 7} result row: {name_i, name_j, p_obs, d_obs, rel_obs, i_idx, j_idx}.
+%   m_idx     - (double) Metric index (1..M).
+%   k         - (double) Pair row index within swap_details.results_metric{m_idx}.
+%   is_sig    - (logical) True when the pair is statistically significant and practically relevant.
+%   swap_flag - (char) Swap indicator ('0', '1', or ' ').
+%   reason    - (char) Localized decision rationale string.
+%   sort_key  - (double) Internal secondary sorting priority (stripped before output).
+%   ctx       - (struct) Immutable formatting context (matrices, thresholds, power, lang).
+%
+% Outputs:
+%   row - {1 x 16} (with power) or {1 x 15} (without power) cell row including trailing sort_key.
     name_i = res{1};
     name_j = res{2};
     p_obs = res{3};
@@ -273,7 +295,17 @@ function row = build_log_row(res, m_idx, k, is_sig, swap_flag, reason, sort_key,
 end
 
 function [winner, loser] = resolve_winner_loser(sig_mat, i_idx, j_idx)
-% RESOLVE_WINNER_LOSER - Returns [winner, loser] indices from a metric's significance matrix.
+% RESOLVE_WINNER_LOSER - Returns [winner, loser] indices from a metric's win matrix.
+%
+% Precondition: Caller must verify the pair is statistically significant and practically
+% relevant (sig_mat(i_idx, j_idx) || sig_mat(j_idx, i_idx) == true).
+%
+% Inputs:
+%   sig_mat      - [N x N] logical win matrix for the active metric.
+%   i_idx, j_idx - Dataset indices of the compared pair.
+%
+% Outputs:
+%   winner, loser - Ordered dataset indices for the winning and losing datasets.
     if sig_mat(i_idx, j_idx)
         winner = i_idx;
         loser = j_idx;
@@ -285,6 +317,17 @@ end
 
 function [log_data, log_idx] = append_pooled_rows(log_data, log_idx, swap_details, m, num_metrics, num_datasets_log, ctx)
 % APPEND_POOLED_ROWS - Appends log rows for non-hierarchical M1_POOLED mode.
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing pooled scores and results_metric*.
+%   m                 - (double) Number of dataset pairs.
+%   num_metrics       - (double) Number of metrics M.
+%   num_datasets_log  - (double) Number of datasets N.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     if isfield(swap_details, 'pooled_net_scores') && numel(swap_details.pooled_net_scores) == num_datasets_log
         p_wins = swap_details.pooled_wins;
         p_losses = swap_details.pooled_losses;
@@ -301,6 +344,7 @@ function [log_data, log_idx] = append_pooled_rows(log_data, log_idx, swap_detail
         p_net = p_wins - p_losses;
     end
 
+    % Compute mean pairwise Cliff's Delta across metrics to identify tie-break stage accurately.
     d_all_log = NaN(m, num_metrics);
     for m_idx = 1:num_metrics
         res_m = swap_details.(sprintf('results_metric%d', m_idx));
@@ -333,6 +377,15 @@ end
 
 function [log_data, log_idx] = append_m1_rows(log_data, log_idx, swap_details, m, ctx)
 % APPEND_M1_ROWS - Appends log rows for Stage 1 (Metric 1).
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing results_metric1 and metric1_wins.
+%   m                 - (double) Number of dataset pairs.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     for k = 1:m
         res = swap_details.results_metric1(k, :);
         d_obs = res{4}; i_idx = res{6}; j_idx = res{7};
@@ -341,6 +394,7 @@ function [log_data, log_idx] = append_m1_rows(log_data, log_idx, swap_details, m
         wins_j = swap_details.metric1_wins(j_idx);
 
         if wins_i ~= wins_j
+            % Case 1: Decided directly by higher Metric 1 win count.
             if contains(ctx.lang.output.log.reason_m1_wins, '%d')
                 reason = sprintf(ctx.lang.output.log.reason_m1_wins, wins_i, wins_j);
             else
@@ -348,6 +402,7 @@ function [log_data, log_idx] = append_m1_rows(log_data, log_idx, swap_details, m
             end
             sort_key = 1;
         elseif abs(d_obs) > 1e-9
+            % Case 2: Equal win counts; tie-break by Stochastic Dominance (Cliff's Delta).
             if contains(ctx.lang.output.log.reason_m1_tiebreak_d, '%d')
                 reason = sprintf(ctx.lang.output.log.reason_m1_tiebreak_d, wins_i, wins_j);
             else
@@ -355,6 +410,7 @@ function [log_data, log_idx] = append_m1_rows(log_data, log_idx, swap_details, m
             end
             sort_key = 2;
         else
+            % Case 3: Exact d == 0 tie within epsilon; fallback to Metric 1 mean difference.
             if contains(ctx.lang.output.log.reason_m1_tiebreak_mean, '%d')
                 reason = sprintf(ctx.lang.output.log.reason_m1_tiebreak_mean, ctx.metric_names{1}, wins_i, wins_j);
             else
@@ -363,12 +419,21 @@ function [log_data, log_idx] = append_m1_rows(log_data, log_idx, swap_details, m
             sort_key = 3;
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 1, k, is_sig, ' ', reason, sort_key, ctx);
+        log_data(log_idx, :) = build_log_row(res, 1, k, is_sig, ' ', reason, sort_key, ctx); % Swap column unused for M1
     end
 end
 
 function [log_data, log_idx] = append_m2_global_rows(log_data, log_idx, swap_details, m, ctx)
 % APPEND_M2_GLOBAL_ROWS - Appends log rows for compensatory Stage 2 (Metric 2).
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing results_metric2 and metric2_global_swaps.
+%   m                 - (double) Number of dataset pairs.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     for k = 1:m
         res = swap_details.results_metric2(k, :);
         i_idx = res{6}; j_idx = res{7};
@@ -379,13 +444,17 @@ function [log_data, log_idx] = append_m2_global_rows(log_data, log_idx, swap_det
         if is_sig
             [winner, loser] = resolve_winner_loser(ctx.all_sig_matrices{2}, i_idx, j_idx);
             if swap_details.cycle_m2 && (ctx.point_estimate_ranks(winner) > ctx.point_estimate_ranks(loser))
+                % Win contradicted Stage 1 order, but swap rolled back due to cycle detection.
                 reason = ctx.lang.output.log.reason_m2_cycle; sort_key = 4;
             elseif ~swap_detected
+                % Statistically significant and practically relevant win already agrees with current order.
                 reason = ctx.lang.output.log.reason_m2_correct; sort_key = 2;
             else
+                % Statistically significant and practically relevant win triggered a swap (blank reason intentionally).
                 reason = ' '; sort_key = 1;
             end
         else
+            % No statistically significant and practically relevant win on Metric 2.
             reason = sprintf(ctx.lang.output.log.reason_m2_no_win, ctx.metric_names{2}); sort_key = 3;
         end
         log_idx = log_idx + 1;
@@ -395,6 +464,15 @@ end
 
 function [log_data, log_idx] = append_m2_stage3b_rows(log_data, log_idx, swap_details, m, ctx)
 % APPEND_M2_STAGE3B_ROWS - Appends log rows for M1_M3B_M3B Stage 2 (Metric 2 under M1 neutrality).
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing results_metric2 and metric2_swaps_b.
+%   m                 - (double) Number of dataset pairs.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     for k = 1:m
         res = swap_details.results_metric2(k, :);
         i_idx = res{6}; j_idx = res{7};
@@ -419,6 +497,7 @@ function [log_data, log_idx] = append_m2_stage3b_rows(log_data, log_idx, swap_de
             sort_key = 5;
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_win, ctx.metric_names{2});
         else
+            % M1 already decided the pair; M2 is not allowed to override M1 wins.
             sort_key = 3;
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_comp, ctx.metric_names{1});
         end
@@ -429,6 +508,15 @@ end
 
 function [log_data, log_idx] = append_m1_m3a_rows(log_data, log_idx, swap_details, m, ctx)
 % APPEND_M1_M3A_ROWS - Appends log rows for 2-metric M1_M3A tie-breaking (uses Metric 2 data).
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing results_metric2 and metric3_swaps_a.
+%   m                 - (double) Number of dataset pairs.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     for k = 1:m
         res = swap_details.results_metric2(k, :);
         i_idx = res{6}; j_idx = res{7};
@@ -451,6 +539,7 @@ function [log_data, log_idx] = append_m1_m3a_rows(log_data, log_idx, swap_detail
             sort_key = 4;
             reason = sprintf(ctx.lang.output.log.reason_m3_no_win, ctx.metric_names{2});
         else
+            % M1 already decided the rank. Log for completeness to avoid missing pairs in the output.
             sort_key = 3;
             reason = sprintf(ctx.lang.output.log.reason_m3_no_comp1_m1m3a, ctx.metric_names{1});
         end
@@ -461,6 +550,15 @@ end
 
 function [log_data, log_idx] = append_m1_m3b_rows(log_data, log_idx, swap_details, m, ctx)
 % APPEND_M1_M3B_ROWS - Appends log rows for 2-metric M1_M3B cluster resolution (uses Metric 2 data).
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing results_metric2 and metric3_swaps_b.
+%   m                 - (double) Number of dataset pairs.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     for k = 1:m
         res = swap_details.results_metric2(k, :);
         i_idx = res{6}; j_idx = res{7};
@@ -485,6 +583,7 @@ function [log_data, log_idx] = append_m1_m3b_rows(log_data, log_idx, swap_detail
             sort_key = 5;
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_win, ctx.metric_names{2});
         else
+            % M1 already decided the pair; M2 cannot override M1 wins.
             sort_key = 3;
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_comp, ctx.metric_names{1});
         end
@@ -495,6 +594,15 @@ end
 
 function [log_data, log_idx] = append_m1_m2_m3_rows(log_data, log_idx, swap_details, m, ctx)
 % APPEND_M1_M2_M3_ROWS - Appends log rows for 3-metric M1_M2_M3 Stage 3 (Metric 3).
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing results_metric3 and stage-3 swaps.
+%   m                 - (double) Number of dataset pairs.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     for k = 1:m
         res = swap_details.results_metric3(k, :);
         i_idx = res{6}; j_idx = res{7};
@@ -502,6 +610,7 @@ function [log_data, log_idx] = append_m1_m2_m3_rows(log_data, log_idx, swap_deta
         is_swap_b = is_pair_in_list(swap_details.metric3_swaps_b, i_idx, j_idx);
         metric1_neutral = ~ctx.all_sig_matrices{1}(i_idx, j_idx) && ~ctx.all_sig_matrices{1}(j_idx, i_idx);
         metric2_neutral = ~ctx.all_sig_matrices{2}(i_idx, j_idx) && ~ctx.all_sig_matrices{2}(j_idx, i_idx);
+        % Log if the pair was tied on M1 and M2, making this a "peer comparison".
         is_a_peer_comparison = metric1_neutral && metric2_neutral;
         is_sig = ctx.all_sig_matrices{3}(i_idx, j_idx) || ctx.all_sig_matrices{3}(j_idx, i_idx);
         swap_flag = '0';
@@ -530,14 +639,17 @@ function [log_data, log_idx] = append_m1_m2_m3_rows(log_data, log_idx, swap_deta
             if is_sig
                 [winner, loser] = resolve_winner_loser(ctx.all_sig_matrices{3}, i_idx, j_idx);
                 if ctx.point_estimate_ranks(winner) < ctx.point_estimate_ranks(loser)
+                    % M3 confirmed the existing rank order from M1.
                     sort_key = 3; reason = ctx.lang.output.log.reason_m3_correct;
                 else
+                    % M3 contradicted M1, and no swap occurred (e.g., not adjacent).
                     sort_key = 4; reason = ctx.lang.output.log.reason_m3_no_direct;
                 end
             else
                 sort_key = 7; reason = sprintf(ctx.lang.output.log.reason_m3_no_win, ctx.metric_names{3});
             end
         else
+            % A previous metric already decided the rank. M3 is ignored regardless of its outcome.
             is_swap_m2 = is_pair_in_list(swap_details.metric2_global_swaps, i_idx, j_idx);
             if ~metric1_neutral && ~is_swap_m2
                 sort_key = 6;
@@ -554,6 +666,15 @@ end
 
 function [log_data, log_idx] = append_m3_stage3b_rows(log_data, log_idx, swap_details, m, ctx)
 % APPEND_M3_STAGE3B_ROWS - Appends log rows for 3-metric M1_M3B_M3B Stage 3 (Metric 3).
+%
+% Inputs:
+%   log_data, log_idx - Preallocated output cell buffer and running row cursor.
+%   swap_details      - (struct) Ranking diagnostics containing results_metric3 and metric3_swaps_b.
+%   m                 - (double) Number of dataset pairs.
+%   ctx               - (struct) Immutable formatting context.
+%
+% Outputs:
+%   log_data, log_idx - Updated cell buffer and row cursor.
     for k = 1:m
         res = swap_details.results_metric3(k, :);
         i_idx = res{6}; j_idx = res{7};
@@ -581,9 +702,11 @@ function [log_data, log_idx] = append_m3_stage3b_rows(log_data, log_idx, swap_de
                 sort_key = 7; reason = sprintf(ctx.lang.output.log.reason_m3b_no_win, ctx.metric_names{3});
             end
         elseif ~metric1_neutral
+            % Lexicographic protection: M1 win cannot be overridden by M3.
             sort_key = 5;
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_comp, ctx.metric_names{1});
         else
+            % Lexicographic protection: M2 win inside M1-neutral cluster cannot be overridden by M3.
             sort_key = 6;
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_comp, ctx.metric_names{2});
         end
