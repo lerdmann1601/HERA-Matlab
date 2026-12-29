@@ -9,6 +9,11 @@ function results = export_results(analysis_results, all_data, dataset_names, num
 %   11. Result Aggregation & Output (CSV, Plots, PDF)
 %   12. JSON Export
 %
+% Workflow:
+%   1. Compute descriptive metric summaries (mean/SD) and assemble the canonical results struct.
+%   2. Build shared_info, emit console/CSV/plot outputs, and close off-screen figures if reports are off.
+%   3. Serialize the machine-readable analysis summary to UTF-8 JSON (non-fatal on I/O error).
+%
 % Inputs:
 %   analysis_results - Struct from execute_analysis containing calculation results.
 %   all_data         - Raw metric data.
@@ -89,6 +94,7 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     % Add config information directly to results (strip heuristics and raw in-memory matrices)
     tmp_config = config;
     if isfield(tmp_config, 'custom_data')
+        % Avoid duplicating large raw subject matrices inside results.config and data_*.json.
         tmp_config = rmfield(tmp_config, 'custom_data');
     end
     if isfield(tmp_config, 'system')
@@ -243,6 +249,7 @@ function results = export_results(analysis_results, all_data, dataset_names, num
         
         % Generate JSON filename.
         [~, fName, fExt] = fileparts(lang.files.json_analysis_data);
+        % Strip optional leading '%s_' placeholder shared with localized templates so timestamp is a trailing suffix.
         fName = strrep(fName, '%s_', '');
         json_filename = fullfile(csv_dir, [fName, '_', char(setupData.timestamp), fExt]);
         
@@ -256,6 +263,7 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     
     catch ME
         % Catch and display any errors during the JSON export.
+        % Non-fatal so a serialization/disk issue never discards computed results after CSV/PDF succeeded.
         fprintf([lang.errors.json_save_error_details '\n'], ME.message);
     end
 end

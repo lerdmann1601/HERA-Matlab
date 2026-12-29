@@ -118,14 +118,17 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
 
     % 4. Estimate Total Memory Needed
     %    How much RAM would satisfying the full request take?
+    % Guard against <= 0 byte estimates so max_items_fitting never divides by zero or yields Inf.
     safe_bytes = max(1, double(bytes_per_iteration));
     total_memory_needed = (double(num_iterations) * safe_bytes) / (1024^2); % in MB
 
     % 5. Determine Physical Batch Size (Aligned to Logical RNG Chunks when Split)
     if total_memory_needed <= double(effective_memory)
         if double(num_iterations) <= max_batch_size
+            % Single-batch pass never splits across chunk boundaries, so chunk alignment is unnecessary.
             batch_size = double(num_iterations);
         else
+            % Align multi-batch splits to rng_chunk_size to avoid redundant partial-chunk RNG draws.
             batch_size = align_to_chunk(max_batch_size, rng_chunk_size, 1);
         end
     else
@@ -145,6 +148,7 @@ function [batch_size, num_batches, rng_chunk_size] = get_batch_config(config, nu
     % 5b. Worker-Aware Single-Wave Splitting (Optional, for outer parfor-over-batches loops)
     %     Caps batch_size downward to a clean multiple of rng_chunk_size so active workers
     %     execute in one balanced parallel wave without ever exceeding the RAM-safe limit.
+    % Splitting a job smaller than one RNG chunk breaks chunk alignment and adds IPC overhead exceeding compute gain.
     if target_min_batches > 1 && num_iterations > rng_chunk_size
         total_chunks = ceil(double(num_iterations) / rng_chunk_size);
         chunks_per_worker = max(1, ceil(total_chunks / target_min_batches));
@@ -171,6 +175,15 @@ end
 
 function out_val = align_to_chunk(val, chunk_sz, min_val)
 % ALIGN_TO_CHUNK - Floors val to a multiple of chunk_sz while staying >= min_val.
+% Floors downward so batch_size never exceeds the RAM budget; leaves val unchanged if flooring drops below min_val.
+%
+% Inputs:
+%   val      - (double) Candidate batch size before chunk alignment.
+%   chunk_sz - (double) RNG chunk size to align downward to.
+%   min_val  - (double) Lower bound; flooring is skipped if it would fall below min_val.
+%
+% Outputs:
+%   out_val  - (double) Chunk-aligned batch size or original val.
     out_val = val;
     if val >= chunk_sz
         aligned = floor(val / chunk_sz) * chunk_sz;

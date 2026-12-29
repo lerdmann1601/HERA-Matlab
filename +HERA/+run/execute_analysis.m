@@ -12,6 +12,11 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
 %   9. Bootstrap Analysis of Ranks
 %   10. Power Analysis
 %
+% Workflow:
+%   1. Resolve independent per-stage RNG streams and compute effect-size thresholds and BCa CIs.
+%   2. Evaluate primary hierarchy and sensitivity permutations (fast 2-output path for p > 1).
+%   3. Run Borda consensus (if enabled), cluster-bootstrap rank stability, and post-hoc power analysis.
+%
 % Inputs:
 %   all_data       - Cell array of data matrices.
 %   num_subjects   - Number of subjects.
@@ -37,6 +42,8 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
     base_name = setupData.base_name;
 
     % Resolve independent per-stage RNG streams (fallback to single stream for custom callers)
+    % Isolating stages guarantees changes in one stage (e.g., fixed thresholds or toggling power)
+    % never shift the random draws of downstream stages.
     if isfield(setupData, 'stage_streams') && isstruct(setupData.stage_streams)
         s_thr   = setupData.stage_streams.thresholds;
         s_bca   = setupData.stage_streams.bca;
@@ -63,6 +70,8 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
             num_subjects, config, metric_names, graphics_dir, csv_dir, config.manual_B_ci, s_bca, styles, lang, base_name);
 
     % Bundle results into structs for clean passing to other functions.
+    % Re-resolve fixed-threshold flags to attach metadata (is_fixed_*, fixed_rel_sem_cap) so
+    % downstream plots, logs, and JSON exports distinguish fixed vs bootstrapped thresholds.
     thr_spec = HERA.run.resolve_fixed_thresholds(config, numel(all_data), lang);
     effect_sizes = struct('d_vals_all', d_vals_all, 'rel_vals_all', rel_vals_all);
     thresholds   = struct( ...
@@ -88,6 +97,7 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
 
     primary_hierarchy_indices = userInput.selected_permutations(1, :);
     perm_sep = ' -> ';
+    % Pooled mode treats metrics as an unordered set rather than a directed hierarchy.
     if strcmp(userInput.ranking_mode, 'M1_POOLED'), perm_sep = ', '; end
 
     for p = 1:num_permutations
@@ -98,6 +108,8 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
             all_permutation_ranks(:, p) = final_rank;
         else
             current_permutation = userInput.selected_permutations(p, :);
+            % Map global folder metric IDs to local 1:M indices because all_data, effect sizes,
+            % thresholds, and alphas are stored in primary-hierarchy order (row 1), avoiding recomputation.
             [~, local_indices] = ismember(current_permutation, primary_hierarchy_indices);
 
             perm_metric_names = metric_names(local_indices);
@@ -111,6 +123,7 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
             perm_config.ranking_mode = userInput.ranking_mode;
 
             fprintf([' -> ' lang.run_ranking.permutation_progress '\n'], p, num_permutations, strjoin(perm_metric_names, perm_sep));
+            % Request only 2 outputs to trigger calculate_ranking's fast path (skips swap/matrix logging).
             [~, single_run_rank] = calculate_ranking(perm_all_data, perm_effect_sizes, perm_thresholds, perm_config, dataset_names, pair_idx_all, lang);
             all_permutation_ranks(:, p) = single_run_rank;
         end

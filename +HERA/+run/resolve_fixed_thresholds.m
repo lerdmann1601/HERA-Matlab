@@ -22,6 +22,11 @@ function spec = resolve_fixed_thresholds(config, num_metrics, lang)
 %   - `fixed_rel_thresh`: Finite values must be >= 0 (ratio-scale relative difference).
 %   - `fixed_rel_sem_cap`: Scalar logical (or numeric 0/1); defaults to `false`.
 %
+% Workflow:
+%   1. Extract raw fixed-threshold fields and SEM lower-bound toggle from config.
+%   2. Parse, broadcast, and domain-validate fixed_d_thresh ([0, 1]) and fixed_rel_thresh ([0, Inf)).
+%   3. Strictly validate fixed_rel_sem_cap and return derived is_fixed/any/all flags.
+%
 % Inputs:
 %   config      - (struct) Configuration struct optionally containing fixed threshold fields.
 %   num_metrics - (double) Number of active metrics (1, 2, or 3).
@@ -67,6 +72,7 @@ function spec = resolve_fixed_thresholds(config, num_metrics, lang)
     fixed_rel = parse_threshold_vector(raw_rel, num_metrics, 0, Inf, 'fixed_rel_thresh', lang);
 
     % 4. Validate SEM lower-bound toggle
+    % Strict check avoids MATLAB's logical('false') == true and arbitrary non-zero coercion pitfalls.
     if islogical(raw_sem_cap) && isscalar(raw_sem_cap)
         fixed_rel_sem_cap = raw_sem_cap;
     elseif isnumeric(raw_sem_cap) && isscalar(raw_sem_cap) && isfinite(raw_sem_cap) && (raw_sem_cap == 0 || raw_sem_cap == 1)
@@ -95,12 +101,25 @@ end
 
 function vec = parse_threshold_vector(raw_val, num_metrics, min_bound, max_bound, field_name, lang)
 % PARSE_THRESHOLD_VECTOR - Converts scalar, numeric vector, or JSON/Python cell array into [1 x M] double.
+%
+% Inputs:
+%   raw_val     - Empty, scalar, numeric vector, string/char, or cell array from config/JSON/Python.
+%   num_metrics - (double) Active metric count M.
+%   min_bound   - (double) Inclusive lower domain bound.
+%   max_bound   - (double) Inclusive upper domain bound (Inf for unbounded).
+%   field_name  - (char) Field name used in localized error messages.
+%   lang        - (struct) Localized language pack.
+%
+% Outputs:
+%   vec         - [1 x M] double vector (NaN entries represent dynamic bootstrap metrics).
     % Empty or blank sentinel -> all metrics dynamic
     if isempty(raw_val)
         vec = NaN(1, num_metrics);
         return;
     end
 
+    % Route non-scalar string arrays with cell arrays because jsondecode yields cells for mixed
+    % [0.2, null] vs string arrays for ["0.2", "auto"]; scalar strings fall through to broadcast below.
     if iscell(raw_val) || (isstring(raw_val) && ~isscalar(raw_val) && isvector(raw_val))
         % Handles mixed JSON arrays such as [0.2, null, 0.15] and string vectors uniformly
         if isstring(raw_val)
@@ -158,6 +177,12 @@ end
 
 function validate_threshold_length(n_elem, num_metrics, field_name, lang)
 % VALIDATE_THRESHOLD_LENGTH - Ensures threshold vector length is scalar or matches num_metrics.
+%
+% Inputs:
+%   n_elem      - (double) Element count supplied for the threshold parameter.
+%   num_metrics - (double) Expected metric count.
+%   field_name  - (char) Parameter name for localized error reporting.
+%   lang        - (struct) Localized language pack.
     if n_elem ~= 1 && n_elem ~= num_metrics
         error('HERA:InvalidThreshold', get_err_msg(lang, 'invalid_fixed_threshold_length', ...
             'Invalid "%s": expected empty, scalar, or %d element(s) matching metric_names, got %d.'), ...
@@ -167,6 +192,14 @@ end
 
 function v = parse_single_entry(entry, field_name, lang)
 % PARSE_SINGLE_ENTRY - Converts one cell/string/scalar element to double (NaN for dynamic sentinels).
+%
+% Inputs:
+%   entry      - Single cell, numeric scalar, or char/string token.
+%   field_name - (char) Parameter name for localized error messages.
+%   lang       - (struct) Localized language pack.
+%
+% Outputs:
+%   v          - (double) Parsed real threshold scalar or NaN for dynamic sentinels.
     if isempty(entry)
         v = NaN;
         return;
@@ -177,11 +210,13 @@ function v = parse_single_entry(entry, field_name, lang)
     end
     if ischar(entry) || (isstring(entry) && isscalar(entry))
         tok = strtrim(char(entry));
+        % Unify MATLAB CLI ('auto'), JSON ('null'), and Python/numeric ('nan') dynamic sentinels into NaN.
         if isempty(tok) || strcmpi(tok, 'auto') || strcmpi(tok, 'nan') || strcmpi(tok, 'null')
             v = NaN;
             return;
         end
         num_val = str2double(tok);
+        % Require isreal because MATLAB's str2double parses strings like '1+2i' into finite non-NaN complex doubles.
         if ~isnan(num_val) && isreal(num_val)
             v = num_val;
             return;
@@ -193,6 +228,14 @@ end
 
 function msg = get_err_msg(lang, key, fallback)
 % GET_ERR_MSG - Returns localized error format string from lang.errors if available.
+%
+% Inputs:
+%   lang     - (struct) Localized language pack (may be empty or partial).
+%   key      - (char) Field name to look up under lang.errors.
+%   fallback - (char) Default English format string if key is absent.
+%
+% Outputs:
+%   msg      - (char) Resolved format string.
     if isstruct(lang) && isfield(lang, 'errors') && isstruct(lang.errors) && isfield(lang.errors, key)
         msg = lang.errors.(key);
     else

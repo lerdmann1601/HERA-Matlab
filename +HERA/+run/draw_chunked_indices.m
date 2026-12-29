@@ -57,6 +57,9 @@ function indices = draw_chunked_indices(s_stream, base_offset, n_rows, start_col
     c_last  = floor((end_col - 1) / rng_chunk_size) + 1;
 
     % 3. Fill output columns deterministically from each logical chunk's substream
+    % Note: RandStream is a MATLAB handle class, so s_local aliases s_stream rather than deep-copying;
+    % determinism holds because every chunk explicitly sets Substream = base_offset + c before drawing
+    % (and parfor workers receive independent deserialized stream instances).
     s_local = s_stream;
     out_pos = 1;
     for c = c_first:c_last
@@ -73,6 +76,8 @@ function indices = draw_chunked_indices(s_stream, base_offset, n_rows, start_col
         s_local.Substream = base_offset + c;
 
         % Column-major generation guarantees bit-identical slices even for partial chunks
+        % Drawing up to local_end skips unused tail columns; when local_start > 1, columns
+        % 1:(local_start - 1) must still be drawn and discarded to advance the PRNG to local_start.
         if local_start == 1
             indices(:, out_pos:(out_pos + n_take - 1)) = randi(s_local, n_rows, [n_rows, local_end], 'int32');
         else

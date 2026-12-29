@@ -13,6 +13,11 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
 %   bounded below by min_target_memory (default: 200 MB).
 %   (Example: 16 GB -> 400 MB target).
 %
+% Workflow:
+%   1. Resolve customizable RAM heuristic parameters (mem_per_gb_ram, min_target_memory).
+%   2. Query host physical RAM per OS and cap by Linux cgroup v2/v1 limit when containerized.
+%   3. Compute rounded target memory with minimum safety floor (or fall back safely on error).
+%
 % Inputs:
 %   config     - (struct, optional) Configuration struct optionally containing:
 %                .system.mem_per_gb_ram    (default: 25 MB per GB RAM)
@@ -82,6 +87,8 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
             end
 
             % Container/HPC awareness: Cap host RAM by Linux cgroup v2 or v1 memory limit if active
+            % Inside Docker/Kubernetes/Slurm, /proc/meminfo reports full physical host RAM, so ignoring
+            % the cgroup quota would oversize batches and trigger container OOM-kills.
             cgroup_bytes = detect_linux_cgroup_limit();
             if isfinite(cgroup_bytes) && cgroup_bytes > 0
                 ram_bytes = min(ram_bytes, cgroup_bytes);
@@ -94,9 +101,11 @@ function [target_mem, ram_gb, status_msg] = get_target_memory(config)
         ram_gb = ram_bytes / (1024^3);
         
         % Formula: mem_per_gb MB per GB RAM (Default: 16 GB -> 400 MB, 128 GB -> 3200 MB)
+        % ~2.5% of total RAM reserves headroom for MATLAB/JVM, OS buffers, and concurrent workers.
         calc_mem = ram_gb * mem_per_gb;
         
         % Enforce minimum safety floor
+        % Prevents excessive micro-batching overhead on low-RAM VMs or failed detections.
         target_mem = max(calc_mem, min_mem);
         
         % Round to nearest integer for cleanliness
@@ -111,9 +120,13 @@ end
 
 function cgroup_bytes = detect_linux_cgroup_limit()
 % DETECT_LINUX_CGROUP_LIMIT - Reads Linux cgroup v2 or v1 memory limit in bytes (NaN if unlimited/unavailable).
+%
+% Outputs:
+%   cgroup_bytes - (double) Effective container memory limit in bytes, or NaN if unrestricted/unavailable.
     cgroup_bytes = NaN;
     % Sentinel threshold (~1 EiB) to ignore kernel "unlimited" integers (e.g., 9223372036854771712)
     unlimited_threshold = 2^60;
+    % Probe cgroup v2 before v1 to avoid reading stale hybrid v1 mounts on modern Linux kernels.
     cgroup_paths = {
         '/sys/fs/cgroup/memory.max', ...                      % cgroup v2
         '/sys/fs/cgroup/memory/memory.limit_in_bytes' ...     % cgroup v1
@@ -124,6 +137,7 @@ function cgroup_bytes = detect_linux_cgroup_limit()
         if isfile(fp)
             try
                 raw_txt = strtrim(fileread(fp));
+                % Skip cgroup v2's 'max' sentinel string indicating no configured memory limit.
                 if ~isempty(raw_txt) && ~strcmpi(raw_txt, 'max')
                     val = str2double(raw_txt);
                     if isfinite(val) && val > 0 && val < unlimited_threshold

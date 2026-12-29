@@ -10,6 +10,12 @@ function [userInput, setupData] = setup_environment(userInput)
 %   and initializes the parallel pool. It ensures full system configuration 
 %   propagation (including internal limits) to the analysis struct.
 %
+% Workflow:
+%   1. Load language pack and defaults, deep-merge/sanitize userInput, and validate modes/thresholds.
+%   2. Create unique timestamped output folders, start diary logging, and persist configuration.json.
+%   3. Create four independent substream-capable RNG streams (Thresholds, BCa, Ranks, Power).
+%   4. Start or reuse the parallel pool, synchronize +HERA on workers, and pack setupData.
+%
 % Inputs:
 %   userInput - (struct) Initial configuration structure provided by the user.
 %
@@ -25,6 +31,9 @@ function [userInput, setupData] = setup_environment(userInput)
 %       .lang         - Language structure.
 %       .config       - Validated configuration struct.
 %       .s             - Random number stream.
+%       .stage_streams - Struct of 4 independent RNG streams (.thresholds, .bca, .ranks, .power).
+%       .orig_stream   - Original global RandStream captured for RAII restoration on exit.
+%       .num_workers   - Active parallel pool worker count.
 %       .timestamp     - Timestamp string used for folder naming.
 %       .diary_cleanup - RAII onCleanup handle keeping the diary active until run_ranking exits.
 %
@@ -132,6 +141,7 @@ function [userInput, setupData] = setup_environment(userInput)
     if isempty(userInput.selected_permutations)
         if userInput.run_sensitivity_analysis && num_metrics > 1
             % Full permutations for sensitivity analysis with primary order in row 1
+            % flipud is required because MATLAB's perms() emits reverse lexicographic order ([1..M] last).
             userInput.selected_permutations = flipud(perms(1:num_metrics));
         else
             % Only primary hierarchy if sensitivity is disabled
@@ -323,9 +333,11 @@ function [userInput, setupData] = setup_environment(userInput)
     config.timestamp = char(timestamp_folder);
     
     %% 3. Reproducibility Setup
+    % Capture caller's global stream so run_ranking's onCleanup restores it without global side effects.
     orig_stream = RandStream.getGlobalStream();
     % Create four independent substream-capable streams (Thresholds, BCa, Ranking, Power)
     % to guarantee stage isolation without cross-stage substream collisions.
+    % 'mlfg6331_64' is used because it supports independent parallel streams and Substream (unlike default 'mt19937ar').
     if userInput.reproducible
         % Use a fixed seed for reproducible results.
         streams_cell = RandStream.create('mlfg6331_64', 'NumStreams', 4, 'Seed', userInput.seed, 'CellOutput', true);
@@ -386,6 +398,7 @@ function [userInput, setupData] = setup_environment(userInput)
     config.num_workers = currentPool.NumWorkers;
     
     % Explicitly tell the parallel workers where the +HERA package is located.
+    % Wrapped in try/catch because deployed CTF runtimes manage packaged paths internally and may disallow addpath.
     try
         % Resolve package root two levels above .../+HERA/+run/ (parent of +HERA).
         [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
@@ -393,6 +406,7 @@ function [userInput, setupData] = setup_environment(userInput)
         % Ensure the root is on the client path and wait until all workers register it.
         addpath(packageParentDir);
         F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
+        % wait(F) blocks until every worker registers +HERA, preventing intermittent Undefined function races in parfor.
         wait(F);
     catch ME
         fprintf([lang.run_ranking.path_warning '\n'], ME.message);
@@ -471,6 +485,13 @@ end
 
 function out_str = format_threshold_list(vals, lang)
 % FORMAT_THRESHOLD_LIST - Formats a [1 x M] threshold vector with 'auto' for NaN entries.
+%
+% Inputs:
+%   vals    - [1 x M] double vector of threshold values (NaN = dynamic/auto).
+%   lang    - (struct) Localized language pack providing lang.general.auto.
+%
+% Outputs:
+%   out_str - (char) Bracketed comma-separated threshold summary string.
     tokens = cell(1, numel(vals));
     for idx = 1:numel(vals)
         if isnan(vals(idx))

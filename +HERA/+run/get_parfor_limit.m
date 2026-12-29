@@ -16,6 +16,11 @@ function [parfor_limit, active_workers] = get_parfor_limit(config)
 %   for client-side parallel execution (1 when running inside a worker or without
 %   an active parallel pool).
 %
+% Workflow:
+%   1. Detect worker context and active parallel pool size (safe when PCT is absent).
+%   2. Apply config.num_workers cap and clamp to a finite non-negative integer for parfor.
+%   3. Compute active_workers for downstream worker-aware batch splitting.
+%
 % Inputs:
 %   config         - (struct) Configuration struct optionally containing .num_workers.
 %
@@ -65,8 +70,11 @@ function [parfor_limit, active_workers] = get_parfor_limit(config)
         parfor_limit = 0;
     else
         if ~isfinite(parfor_limit)
+            % MATLAB parfor rejects Inf and requires a finite non-negative integer; 500 allows auto-pool
+            % startup without capping typical desktop/HPC clusters.
             parfor_limit = 500;
         end
+        % Clamp via int32 to stay within MATLAB's parfor limit bound while returning uniform double.
         parfor_limit = double(int32(max(0, round(parfor_limit))));
         if parfor_limit <= 1
             parfor_limit = 0;
@@ -74,6 +82,8 @@ function [parfor_limit, active_workers] = get_parfor_limit(config)
     end
 
     % 4. Effective active worker count for worker-aware batch splitting
+    % Treat non-finite current_pool_size (no active pool or missing PCT) as 1 so callers do not
+    % fragment batches for non-existent workers.
     if is_on_worker || ~isfinite(current_pool_size)
         active_workers = 1;
     else
