@@ -93,8 +93,8 @@ end
     else
         collinearity_thr = options.CollinearityThreshold;
     end
-    if ~isfinite(collinearity_thr) || collinearity_thr <= 0 || collinearity_thr > 1
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_collinearity_range, collinearity_thr);
+    if ~isreal(collinearity_thr) || ~isfinite(collinearity_thr) || collinearity_thr <= 0 || collinearity_thr > 1
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_collinearity_range, real(collinearity_thr));
     end
 
     if isnan(options.MinDataCompleteness)
@@ -102,8 +102,8 @@ end
     else
         min_completeness = options.MinDataCompleteness;
     end
-    if ~isfinite(min_completeness) || min_completeness < 0 || min_completeness > 1
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_completeness_range, min_completeness);
+    if ~isreal(min_completeness) || ~isfinite(min_completeness) || min_completeness < 0 || min_completeness > 1
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_completeness_range, real(min_completeness));
     end
 
     if isnan(options.MinPairwiseSubjects)
@@ -111,8 +111,8 @@ end
     else
         min_pairwise_subj = options.MinPairwiseSubjects;
     end
-    if ~isfinite(min_pairwise_subj) || min_pairwise_subj < 1 || min_pairwise_subj ~= floor(min_pairwise_subj)
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_pairwise_subjects_range, min_pairwise_subj);
+    if ~isreal(min_pairwise_subj) || ~isfinite(min_pairwise_subj) || min_pairwise_subj < 1 || min_pairwise_subj ~= floor(min_pairwise_subj)
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_pairwise_subjects_range, real(min_pairwise_subj));
     end
 
     if isnan(options.ConstantTol)
@@ -120,8 +120,8 @@ end
     else
         constant_tol = options.ConstantTol;
     end
-    if ~isfinite(constant_tol) || constant_tol < 0
-        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_constant_tol_range, constant_tol);
+    if ~isreal(constant_tol) || ~isfinite(constant_tol) || constant_tol < 0
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang_prep.err_constant_tol_range, real(constant_tol));
     end
 
     %% 2. Validate Input Matrices and Dimensions
@@ -174,7 +174,7 @@ end
         end
     else
         if ~isnumeric(options.MinValidMetrics) || ~isscalar(options.MinValidMetrics) || ...
-                ~isfinite(options.MinValidMetrics) || options.MinValidMetrics ~= floor(options.MinValidMetrics) || ...
+                ~isreal(options.MinValidMetrics) || ~isfinite(options.MinValidMetrics) || options.MinValidMetrics ~= floor(options.MinValidMetrics) || ...
                 options.MinValidMetrics < 1 || options.MinValidMetrics > num_metrics
             error('HERA:Stats:AggregateMetrics:InvalidMinValidMetrics', lang_prep.err_invalid_min_valid_metrics, num_metrics);
         end
@@ -487,6 +487,9 @@ function dir_vec = parse_directions(raw_dir, num_metrics, lang_prep)
     end
 
     if isnumeric(raw_dir)
+        if ~isreal(raw_dir)
+            error('HERA:Stats:AggregateMetrics:InvalidDirection', lang_prep.err_direction_numeric, num_metrics);
+        end
         vals = double(raw_dir(:)');
         if numel(vals) ~= num_metrics || any(~ismember(vals, [-1, 1]))
             error('HERA:Stats:AggregateMetrics:InvalidDirection', lang_prep.err_direction_numeric, num_metrics);
@@ -510,13 +513,13 @@ function dir_vec = parse_directions(raw_dir, num_metrics, lang_prep)
         dir_vec = zeros(1, num_metrics);
         for m = 1:num_metrics
             tok = tokens{m};
-            if isnumeric(tok) && isscalar(tok) && ismember(double(tok), [-1, 1])
+            if isnumeric(tok) && isscalar(tok) && isreal(tok) && ismember(double(tok), [-1, 1])
                 dir_vec(m) = double(tok);
             elseif ischar(tok) || (isstring(tok) && isscalar(tok))
                 s = lower(strtrim(char(tok)));
-                if ismember(s, {'higher', 'high', 'max', '+', '+1', '1', 'up'})
+                if ismember(s, {'higher', 'high', 'h', 'max', '+', '+1', '1', 'up'})
                     dir_vec(m) = 1;
-                elseif ismember(s, {'lower', 'low', 'min', '-', '-1', 'down', 'invert'})
+                elseif ismember(s, {'lower', 'low', 'l', 'min', '-', '-1', 'down', 'invert'})
                     dir_vec(m) = -1;
                 else
                     error('HERA:Stats:AggregateMetrics:InvalidDirection', lang_prep.err_direction_token, s, m);

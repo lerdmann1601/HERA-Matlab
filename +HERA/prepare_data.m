@@ -106,7 +106,10 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         fprintf([lang.prepare_data.loading_config '\n'], loaded_config_path);
     end
 
-    % Validate composite_name early (prevents path traversal or empty stems).
+    % Validate composite_name type and content early (prevents char(65) -> 'A', path traversal, or empty stems).
+    if ~(ischar(cfg.composite_name) || (isstring(cfg.composite_name) && isscalar(cfg.composite_name)))
+        error('HERA:PrepareData:InvalidCompositeName', '%s', lang.prepare_data.error_invalid_composite_name);
+    end
     [name_ok, name_err, composite_name] = ConfigValidator.validate_composite_name( ...
         cfg.composite_name, prep_defaults.composite_name, lang);
     if ~name_ok
@@ -166,8 +169,12 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         end
     else
         source_mode = 'file';
-        if isempty(cfg.folderPath) || isempty(cfg.metric_names)
+        if isempty(cfg.folderPath) || isempty(cfg.metric_names) || ...
+                ~(ischar(cfg.folderPath) || (isstring(cfg.folderPath) && isscalar(cfg.folderPath)))
             error('HERA:PrepareData:IncompleteConfig', '%s', lang.prepare_data.err_incomplete_file_config);
+        end
+        if ischar(cfg.metric_names) || ~(iscell(cfg.metric_names) || isstring(cfg.metric_names))
+            error('HERA:PrepareData:MinMetrics', lang.prepare_data.err_min_metrics, 1);
         end
         metric_names = cellstr(string(cfg.metric_names(:)'));
         if numel(metric_names) < 2
@@ -175,6 +182,9 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         end
         if numel(unique(metric_names)) ~= numel(metric_names)
             error('HERA:PrepareData:DuplicateMetricNames', '%s', lang.prepare_data.err_duplicate_metric_names);
+        end
+        if ~(ischar(cfg.fileType) || (isstring(cfg.fileType) && isscalar(cfg.fileType)))
+            error('HERA:PrepareData:InvalidFileType', lang.prepare_data.err_invalid_file_type, '<non-string>');
         end
         file_ext = char(cfg.fileType);
         if ~any(strcmpi(file_ext, {'.csv', '.xlsx'}))
@@ -218,6 +228,9 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     end
 
     %% 4. Export HERA-Ready Composite Table & Diagnostic Reports (when output_dir is specified)
+    if ~isempty(cfg.output_dir) && ~(ischar(cfg.output_dir) || (isstring(cfg.output_dir) && isscalar(cfg.output_dir)))
+        error('HERA:PrepareData:InvalidOutputPath', lang.prepare_data.err_invalid_output_path, '<non-string>', 'Expected text path.');
+    end
     out_dir = strtrim(char(cfg.output_dir));
     if ~isempty(out_dir)
         % Guard against duplicate or reserved candidate headers before writing table
@@ -230,6 +243,9 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         end
 
         % Resolve output table extension
+        if ~isempty(cfg.output_file_type) && ~(ischar(cfg.output_file_type) || (isstring(cfg.output_file_type) && isscalar(cfg.output_file_type)))
+            error('HERA:PrepareData:InvalidOutputFileType', lang.prepare_data.err_invalid_output_file_type, '<non-string>');
+        end
         out_ext = strtrim(char(cfg.output_file_type));
         if isempty(out_ext)
             if strcmp(source_mode, 'file') && ~isempty(cfg.fileType)
@@ -265,7 +281,12 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         val_table = array2table(composite_matrix, 'VariableNames', dataset_names);
         out_table = [id_table, val_table];
 
-        writetable(out_table, data_file);
+        % Use replacefile for .xlsx so shrinking re-exports never leave stale trailing rows or columns.
+        if strcmpi(out_ext, '.xlsx')
+            writetable(out_table, data_file, 'WriteMode', 'replacefile');
+        else
+            writetable(out_table, data_file);
+        end
 
         output_files.output_dir = out_dir;
         output_files.data_file = data_file;
