@@ -12,18 +12,18 @@
 
 ## Ranking Logic & Hierarchy
 
-The final ranking is achieved through a multi-stage sequential process:
+The final ranking follows a multi-stage sequential process:
 
-1. **Primary Baseline Ranking (Metric 1)**: Datasets are sorted using a 3-step tie-break logic:
-    * **Step 1: Win Count**: Datasets are primarily sorted by the number of statistically significant and practically relevant wins.
-    * **Step 2: Cliff's Delta (d)**: If Win Counts are equal, the pairwise stochastic dominance (`d_val`) between adjacent tied datasets decides (requires `abs(d_val) > 1e-9`).
-    * **Step 3: Mean Value**: If `d_val` is neutral (within numerical tolerance $\epsilon = 10^{-9}$), the raw mean value of Metric 1 serves as the final tie-breaker.
-2. **Compensatory Correction (Metric 2)**: The baseline ranking from Stage 1 is iteratively adjusted via global pairwise comparisons. If a lower-ranked dataset shows a statistically significant and practically relevant win over a higher-ranked one according to Metric 2, their positions are swapped. Unlike weighted-sum approaches, a robust superiority in the secondary criterion always corrects the primary ordering independently of the advantage magnitude in Metric 1.
-3. **Local Adjustment and Refinement (Metric 3)**: Metric 3 (using Sublogic 1 / Logic 3A and Sublogic 2 / Logic 3B) specifically resolves local indifferences where the preceding hierarchy remained neutral:
-    * **Sublogic 1 (Logic 3A - Constrained Local Correction)**: One-time swap of adjacent datasets if Metric 2 was neutral (in `M1_M2_M3` mode, or Metric 1 in `M1_M3A` mode) and the active tie-breaker shows a statistically significant and practically relevant win.
-    * **Sublogic 2 (Logic 3B - Indifference / Cluster Resolution)**: Iterative swaps of adjacent datasets within neutral clusters where all higher-priority metrics were neutral (`M1` in `M1_M3B` and Stage 2 of `M1_M3B_M3B`; `M1` AND `M2` in `M1_M2_M3` and Stage 3 of `M1_M3B_M3B`), preserving all higher-priority wins as strict invariants.
-4. **Non-Hierarchical Pooled Stage 1 (`M1_POOLED`)**: Pools significant and practically relevant wins and losses equally across all loaded metrics into a symmetric Copeland net-win score (`Wins - Losses`), resolving equal-score ties via scale-invariant mean pairwise Cliff's Delta and mean pairwise signed RelDiff without imposing a metric hierarchy.
-5. **Intransitivity Safeguard**: Iterative stages (Stage 2 and Stage 3B) enforce a deterministic iteration limit ($I_{\max} = N^2$, with a safety margin); if cyclic rank shifts prevent convergence, the loop is aborted (`cycle_m2` / `cycle_m3b` set to `true`) and the ranking reverts to the validated ordering of the preceding stage.
+1. **Primary Baseline Ranking (Metric 1)**: Datasets are sorted in descending order of:
+    * **Step 1: Win Count**: Number of statistically significant and practically relevant wins.
+    * **Step 2: Cliff's Delta (d)**: Pairwise stochastic dominance (`d_val`) between adjacent tied datasets (requires `abs(d_val) > 1e-9`).
+    * **Step 3: Mean Value**: Raw mean of Metric 1 when `d_val` is neutral (within tolerance $\epsilon = 10^{-9}$).
+2. **Compensatory Correction (Metric 2)**: The Stage 1 order is iteratively adjusted via global pairwise comparisons. Whenever a lower-ranked dataset achieves a statistically significant and practically relevant win over a higher-ranked one in Metric 2, their positions are swapped, regardless of the Metric 1 margin.
+3. **Local Adjustment and Refinement (Metric 3)**: Metric 3 resolves local indifferences where preceding stages remained neutral, using two sublogics:
+    * **Sublogic 1 (Logic 3A: Constrained Local Correction)**: One-time swap of adjacent datasets ($\pm 1$ step max per candidate) if the preceding metric was neutral (Metric 2 in `M1_M2_M3`, or Metric 1 in `M1_M3A`) and the active tie-breaker shows a statistically significant and practically relevant win.
+    * **Sublogic 2 (Logic 3B: Indifference / Cluster Resolution)**: Iterative swaps of adjacent datasets within neutral clusters where all higher-priority metrics were neutral (`M1` in `M1_M3B` and Stage 2 of `M1_M3B_M3B`; `M1` AND `M2` in `M1_M2_M3` and Stage 3 of `M1_M3B_M3B`). All higher-priority wins remain invariants.
+4. **Non-Hierarchical Pooled Stage 1 (`M1_POOLED`)**: Pools statistically significant and practically relevant wins and losses equally across all loaded metrics into a Copeland net-win score (`Wins - Losses`), breaking ties via scale-invariant mean pairwise Cliff's Delta and mean pairwise signed RelDiff without imposing a metric hierarchy.
+5. **Intransitivity Safeguard**: Iterative stages (Stage 2 and Stage 3B) enforce an iteration cap ($I_{\max} = N^2$, with a safety margin). If cyclic rank shifts prevent convergence, the loop aborts (`cycle_m2` / `cycle_m3b` set to `true`) and reverts to the validated ordering of the preceding stage.
 
 For more details on the possible ranking logics, see [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained).
 
@@ -32,7 +32,25 @@ For more details on the possible ranking logics, see [Ranking Modes Explained](h
 When running `results = HERA.run_ranking(...)`, the returned structure contains the following fields.
 
 > [!IMPORTANT]
-> All fields listed below are returned directly at the top level of the MATLAB `results` struct (and Python dictionary). In the exported `data_*.json` metadata files, the statistical matrices (`d_vals_all` through `all_p_value_matrices`) are grouped under `.stats_calcs` and the ranking/diagnostic outputs (`final_rank` through `selected_permutations`) under `.results`.
+> **In-Memory `results` vs. Exported `Output/data_*.json`**:
+> All fields listed below sit directly at the top level of the MATLAB `results` struct (and Python dictionary) returned by `HERA.run_ranking(...)`. In `Output/data_*.json`, the same fields are organized into 7 top-level keys: `dataset_names`, `config`, `meta`, `stats`, and `thresholds` remain at top level, while `d_vals_all` through `all_p_value_matrices` are grouped under `.stats_calcs`, and `final_rank` through `selected_permutations` are grouped under `.results`.
+
+### Structure Map (`results` Struct vs. `Output/data_*.json`)
+
+```text
+In-Memory results (MATLAB / Python)         Exported Output/data_<ts>.json
+├── dataset_names                           ├── dataset_names
+├── config (heuristics stripped;            ├── config (same cleaned struct)
+│           rng_chunk_size kept)            ├── meta
+├── meta                                    │   ├── timestamp, version, n_datasets, n_subjects
+│   ├── stability_analysis.{thresholds,     │   ├── pair_indices, metric_list
+│   │                       ci, ranks}      │   ├── stability_analysis.{thresholds, ci, ranks}
+│   └── bootstrap_B.{thresholds, ci, ranks} │   └── bootstrap_B.{thresholds, ci, ranks}
+├── stats.{mean, std}                       ├── stats.{mean, std}
+├── thresholds.{d_thresh, rel_thresh, ...}  ├── thresholds.{d_thresh, rel_thresh, ...}
+├── d_vals_all .. all_p_value_matrices  ──► ├── stats_calcs.{d_vals_all .. all_p_value_matrices}
+└── final_rank .. selected_permutations ──► └── results.{final_rank .. selected_permutations}
+```
 
 | Field | Dimensions | Description |
 | --- | --- | --- |
@@ -135,15 +153,79 @@ Every run creates a timestamped directory `Ranking_<Timestamp>/` inside `output_
 | `PDF/Bootstrap_Report_<ts>.pdf` | `create_reports: true` | Distributions of bootstrapped thresholds, raw effect sizes, BCa bias ($z_0$), acceleration ($a$), and CI widths. |
 | `PDF/Convergence_Report_<ts>.pdf` | `create_reports: true` | Global and per-metric convergence trajectories (and elbow markers if triggered) for Thresholds, BCa CIs, and Rank Stability. |
 | `Final_Ranking_<ts>.png` & `Graphics/` | `create_reports: true` | Individual 300 DPI PNG exports organized by category (`Ranking/`, `Detail_Comparison/`, `CI_Histograms/`, `Threshold_Analysis/`). |
-| `Output/*_results.csv` | Always | Final ranking table with Rank CI bounds and `Mean ± SD` per metric. |
-| `Output/*_log.csv` | Always | Full pairwise comparison audit log (`p`, Holm threshold, `d`, `RelDiff`, BCa CIs, `Win`, `Power`, `Swap`, `Reason`). |
-| `Output/*_sensitivity_details.csv` | Sensitivity active | Borda consensus ranks, normalized scores, and ranks across all tested hierarchy permutations. |
-| `Output/*_BCa_Correction_Factors.csv` & `*_bootstrap_rank.csv` | `create_csvs: true` *(default unless `quiet_mode: true`)* | Detailed BCa ($z_0$, $a$) factors and empirical bootstrap rank frequencies. |
+| `Output/results_<ts>.csv` | Always | Final ranking table with Rank CI bounds and `Mean ± SD` per metric. |
+| `Output/log_<ts>.csv` | Always | Full pairwise comparison audit log (`p`, Holm threshold, `d`, `RelDiff`, BCa CIs, `Win`, `Power`, `Swap`, `Reason`). |
+| `Output/sensitivity_details_<ts>.csv` | Sensitivity active | Borda consensus ranks, normalized scores, and ranks across all tested hierarchy permutations. |
+| `Output/BCa_Correction_Factors_<ts>.csv` & `bootstrap_rank_<ts>.csv` | `create_csvs: true` *(default unless `quiet_mode: true`)* | Detailed BCa ($z_0$, $a$) factors and empirical bootstrap rank frequencies. |
 | `Output/data_<ts>.json` | Always | Complete machine-readable archive (inputs metadata, config, thresholds, `stats_calcs`, `results`). |
 | `configuration.json` | Always | Reusable config file to reproduce the exact run across MATLAB, Standalone, and Python. |
 | `Ranking_<ts>.txt` | Always | Complete console diary transcript (automatically backfilled in Python SDK runs). |
 
 ### Reading `Output/data_*.json` for Downstream Analysis
+
+Minimal layout preview (representative 3-dataset, 2-metric `data_<ts>.json` skeleton showing the exact key hierarchy):
+
+```json
+{
+  "dataset_names": ["Method_A", "Method_B", "Method_C"],
+  "config": {
+    "ranking_mode": "M1_M2",
+    "metric_names": ["Accuracy", "Latency_inv"],
+    "alphas": [0.05, 0.05],
+    "ci_level": 0.95,
+    "system": { "rng_chunk_size": 50 }
+  },
+  "meta": {
+    "version": "1.6.0",
+    "timestamp": "20261227_120000",
+    "n_datasets": 3,
+    "n_subjects": 50,
+    "pair_indices": [[1, 2], [1, 3], [2, 3]],
+    "metric_list": ["Accuracy", "Latency_inv"],
+    "stability_analysis": { "thresholds": {}, "ci": {}, "ranks": {} },
+    "bootstrap_B": { "thresholds": 1800, "ci": 4100, "ranks": 350 }
+  },
+  "stats": {
+    "mean": [[0.85, 1.2], [0.80, 1.0], [0.75, 0.9]],
+    "std":  [[0.03, 0.1], [0.04, 0.1], [0.05, 0.1]]
+  },
+  "thresholds": {
+    "d_thresh": [0.22, 0.18],
+    "rel_thresh": [0.04, 0.05],
+    "rel_thresh_b": [0.03, 0.05],
+    "min_rel_thresh": [0.04, 0.02],
+    "is_fixed_d": [false, false],
+    "is_fixed_rel": [false, false],
+    "fixed_rel_sem_cap": false
+  },
+  "stats_calcs": {
+    "d_vals_all": [[0.45, 0.30], [0.78, 0.62], [0.35, 0.25]],
+    "rel_vals_all": [[0.06, 0.18], [0.13, 0.29], [0.06, 0.11]],
+    "ci_d_all": [],
+    "ci_r_all": [],
+    "z0_d_all": [],
+    "a_d_all": [],
+    "z0_r_all": [],
+    "a_r_all": [],
+    "all_sig_matrices": [],
+    "all_alpha_matrices": [],
+    "all_p_value_matrices": []
+  },
+  "results": {
+    "final_rank": [1, 2, 3],
+    "ci_lower_rank": [1, 1, 2],
+    "ci_upper_rank": [2, 3, 3],
+    "final_order": [1, 2, 3],
+    "intermediate_orders": { "after_metric1": [1, 2, 3], "after_metric2": [1, 2, 3], "after_metric3": [1, 2, 3] },
+    "swap_details": {},
+    "final_bootstrap_ranks": [],
+    "borda_results": {},
+    "power_results": {},
+    "all_permutation_ranks": [],
+    "selected_permutations": []
+  }
+}
+```
 
 === "Python"
 
@@ -187,3 +269,22 @@ Calling `[C, diag, files] = HERA.prepare_data(...)` in MATLAB (or `prepared = he
 | `diagnostics.min_pairwise_valid_count` / `min_pairwise_completeness` | int / double | Lowest valid paired subject count (and fraction) across all candidate pairs. |
 | `diagnostics.partial_cell_count` | int | Number of cells aggregated with fewer than $M$ metrics under `omitnan`. |
 | `output_files` | struct / dict | Paths to exported `.csv`/`.xlsx` (`data_file`), `_preparation_report.json` (`report_json`), and `.txt` (`report_txt`). |
+
+When `save_reports` is `true`, `<composite_name>_preparation_report.json` stores three top-level keys (key `diagnostics` fields shown; additional metadata fields such as `method`, `formula`, `metric_names`, `value_range`, `pairwise_valid_counts`, `timestamp`, and `methodological_note` are included alongside them):
+
+```json
+{
+  "hera_version": "1.6.0",
+  "diagnostics": {
+    "spearman_corr": [],
+    "high_collinearity_pairs": [],
+    "constant_metrics": [],
+    "all_nan_metrics": [],
+    "valid_cell_fraction": 1.0,
+    "min_pairwise_valid_count": 50,
+    "min_pairwise_completeness": 1.0,
+    "partial_cell_count": 0
+  },
+  "config": {}
+}
+```

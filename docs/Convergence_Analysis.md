@@ -4,13 +4,12 @@ This document provides an overview of the validation performed for the *Robust C
 
 ## Overview
 
-The purpose of this analysis was to ensure that the default parameters used in the robust convergence mode are effective across a variety of data scenarios. Rather than a formal theoretical study, this was a practical validation using Monte Carlo simulations to verify that convergence is reliably achieved within the default iteration limits across typical use cases.
+This validation is a practical Monte Carlo study (rather than a formal theoretical proof) with two goals:
 
-Additionally, we evaluated the accuracy of the results by comparing them against reference values generated with a very high number of bootstrap iterations. This ensures that the convergence criteria not only stop at a reasonable time but also produce results with acceptable error relative to the reference values.
+1. Verify that the default parameters of HERA's *Robust Convergence Mode* reliably reach convergence within the default iteration limits across typical data scenarios.
+2. Quantify estimation accuracy by comparing converged estimates against high-iteration reference benchmarks, ensuring that stopping occurs both within a practical runtime and with acceptable error relative to those references.
 
-The results confirm that the default settings are appropriate for the vast majority of scenarios, yielding both stable and accurate outcomes.
-
-To ensure *reproducibility* and fair comparability, we utilized a *deterministic seeding scheme* for all simulations. A fixed base seed controls the synthetic data generation, guaranteeing that both the convergence checks and the reference benchmarks operate on *identical datasets*. The bootstrap resampling seeds, however, are deliberately offset to ensure *statistical independence* between the convergence tests and the high-precision reference computations. The detailed results of this validation study can be viewed in the repository under [tests](https://github.com/lerdmann1601/HERA-Matlab/tree/main/tests/Robustness_Report_Example).
+To ensure *reproducibility* and fair comparability, all simulations use a *deterministic seeding scheme*. A fixed base seed controls synthetic data generation so both convergence checks and reference benchmarks evaluate *identical datasets*. Bootstrap resampling seeds are offset to maintain *statistical independence* between convergence tests and reference runs. Detailed validation results are stored in the repository under [tests](https://github.com/lerdmann1601/HERA-Matlab/tree/main/tests/Robustness_Report_Example).
 
 ## Analysis Design & Constraints
 
@@ -61,27 +60,18 @@ We evaluated the performance of the Robust Mode based on two key criteria: *Conv
 
 ### 1. Convergence Frequency
 
-In our analysis, we observed that:
-
-* The **Robust Mode** achieved exceptionally high convergence rates.
-* The **Ranking** phase was the only area where non-convergence was observed, and even then, it occurred in *0.8%* of ranking cases. In these instances, the Elbow Method fallback was engaged, and the inclusion of these fallback estimates did not negatively impact the aggregate error rates.
-* For all other metrics (BCa Intervals, Thresholds), convergence rates were 100%.
+* **Thresholds and BCa Intervals**: 100% convergence rate across all simulated runs.
+* **Ranking**: Non-convergence occurred in *0.8%* of cases (99.2% convergence rate). In those cases, the Elbow Method fallback engaged without degrading aggregate error rates.
 
 ### 2. Accuracy
 
-Beyond simply checking for convergence, we also validated the *accuracy* of the results.
-
-We compared the outcomes of the Robust Mode against "Gold Standard" reference values generated with very high bootstrap iteration counts independently for each simulation within the different scenarios:
+For every simulation across all eight scenarios, converged Robust Mode estimates are compared against an independently computed high-iteration reference benchmark on the identical dataset, and the resulting deviations are pooled into an overall error distribution:
 
 * **Thresholds**: $B_{ref} = 25{,}000$ *(archived study with $B_{\text{end}} = 10{,}000$; for new runs with $B_{\text{end}} = 15{,}000$, the default reference was raised to $B_{ref} = 30{,}000$ to maintain a $2\times$ margin)*
 * **BCa Confidence Intervals**: $B_{ref} = 50{,}000$
 * **Ranking Stability**: $B_{ref} = 10{,}000$
 
-The goal was to analyze the pooled *distribution of errors* (deviation from reference) to ensure that the convergence method yields results that are not just stable, but also practically in line with high-precision reference benchmarks in a variety of data distributions and sample size scenarios.
-
-The results confirmed that the Robust Mode produces estimates with negligible deviation from reference values across all simulated scenarios. For BCa and Ranking, relative errors were typically well below 5%. For Cliff's Delta thresholds, the pooled *median signed deviation* (on the absolute $[0, 1]$ Cliff's Delta scale) was 0, with the *interquartile range (IQR)* typically below $0.02$, and 95% of the pooled estimates ranged within an absolute deviation of $\pm 0.10$ from the reference.
-
-This confirms that the averaged convergence criteria in HERA ensure high precision across all metrics.
+Across all tested distributions and sample sizes, deviations from these reference benchmarks were small. For BCa and Ranking, relative errors were typically well below 5%. For Cliff's Delta thresholds, the pooled *median signed deviation* (on the absolute $[0, 1]$ Cliff's Delta scale) was 0, with the *interquartile range (IQR)* typically below $0.02$; 95% of pooled estimates fell within $\pm 0.10$ of the reference.
 
 ### Pooled Results
 
@@ -96,22 +86,22 @@ This confirms that the averaged convergence criteria in HERA ensure high precisi
 
 ## Discussion
 
-The convergence analysis confirms that HERA's adaptive algorithm effectively determines stable estimates without *a priori* defined iteration counts. Pooled median errors remain near zero relative to high-precision reference values across all scenarios.
+The validation confirms that HERA's adaptive algorithm determines stable bootstrap iteration counts $B$ automatically without requiring *a priori* manual specification. Pooled median errors stayed near zero relative to high-precision reference values across all scenarios.
 
 ### Stability Drivers
 
-* **Precision of Thresholds**: Precision is exceptionally high because thresholds are derived from the distribution of *medians*, which naturally strongly resists resampling fluctuations (pooled median signed error was 0.00).
-* **Resistance of Ranks**: The minimal percentage error in Ranking results (pooled interquartile interval $[Q_1, Q_3]$ of $[-0.2\%, +0.2\%]$) is largely due to the *discrete, ordinal nature of ranks*. Unlike continuous metrics, ranks only shift when differences cross distinct, quantized intervals, making them inherently resistant to minor bootstrap fluctuations.
+* **Precision of Thresholds**: Thresholds are derived from the distribution of *medians*, which resists resampling fluctuations (pooled median signed error was 0.00).
+* **Resistance of Ranks**: The minimal percentage error in Ranking results (pooled interquartile interval $[Q_1, Q_3]$ of $[-0.2\%, +0.2\%]$) reflects the *discrete, ordinal nature of ranks*. Unlike continuous metrics, ranks only shift when differences cross quantized intervals, limiting sensitivity to minor bootstrap fluctuations.
 
 ### Parameter Sensitivity
 
-The validation utilized three experimental parameter sets—*Relaxed*, *Strict*, and the standard *Default*—to benchmark the algorithm's susceptibility to changes in `smoothing_window`, `n_trials`, and `convergence_streak_needed`. These are not intended as user-facing "modes" but served as a sensitivity analysis.
+The sensitivity analysis compares HERA's standard user-facing *Default* configuration against two additional non-user-facing benchmark profiles (*Relaxed* and *Strict*) that vary `smoothing_window`, `n_trials`, and `convergence_streak_needed`. While *Default* is HERA's built-in user-facing setting, *Relaxed* and *Strict* are not user-facing modes in standard HERA runs and are used solely for benchmarking sensitivity.
 
 * **Relaxed (Benchmarking Speed)**: Prioritizes speed. While significantly faster, this configuration carries a higher risk of terminating before true stability is reached, especially for BCa intervals.
 * **Strict (Benchmarking Rigor)**: Prioritizes high stability. It enforces rigorous checks that may lead to very high iteration counts, which can be computationally expensive and potentially redundant, leading to non-convergence in more cases when the algorithm fails to confirm the satisfaction of the specified tolerance.
 * **Default (Practical Standard)**: Designed to balance efficiency and reliability. Interestingly, the Default mode occasionally yielded better BCa interval accuracy than the Strict setting. This suggests that excessively high iteration counts can capture rare extreme bootstrap samples that increase variance without improving the central estimate.
 
-Overall, the results suggest that the algorithmic decisions are largely insensitive to variations in the tested parameters and confirm that the *Default* settings should provide a safe and effective balance for most general applications without requiring manual tuning.
+Overall, outcomes varied little across the tested parameter sets. The *Default* settings provide a practical balance between runtime and accuracy without manual tuning.
 
 ## Limitations
 
@@ -131,7 +121,7 @@ Our analysis confirms that the Default settings provided with HERA should be a s
   
 ## Computational Note
 
-The complete analysis (8 scenarios × 50 independent simulations × 6 different candidates ranked per scenario, comprising 2,400 distinct datasets) was performed on a standard consumer laptop (Base Model Apple 16" 2021 M1 MBP, 16 GB RAM) in approximately 11.5 hours. For each simulation, high-precision reference values were independently derived (up to B=50,000 for BCa), followed by convergence tests for all three modes (Relaxed, Default, Strict) utilizing 10–40 stability trials per B-step. This demonstrates the computational efficiency of the parallelized MATLAB implementation.
+The complete analysis (8 scenarios × 50 independent simulations × 6 different candidates ranked per scenario, comprising 2,400 distinct datasets) was performed on a standard consumer laptop (Base Model Apple 16" 2021 M1 MBP, 16 GB RAM) in approximately 11.5 hours. For each simulation, high-precision reference values were independently derived (up to B=50,000 for BCa), followed by convergence tests for all three parameter profiles (Relaxed, Default, Strict) utilizing 10–40 stability trials per B-step. This demonstrates the computational efficiency of the parallelized MATLAB implementation.
 
 ## Full Report
 

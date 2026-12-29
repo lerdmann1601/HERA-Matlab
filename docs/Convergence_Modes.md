@@ -1,6 +1,6 @@
 # Convergence Modes
 
-To ensure that bootstrap estimates (Thresholds, Confidence Intervals, and Ranking) are stable and reliable without requiring the user to specify a fixed number of iterations, HERA implements an *Adaptive Convergence Algorithm*. The process monitors estimator stability and terminates automatically when a plateau is reached. Crucially, the algorithm identifies a common *global number* of iterations $B$, ensuring that within each evaluation step (Thresholds, BCa intervals, and Ranking) estimates are measured with the same level of precision.
+To ensure that bootstrap estimates (Thresholds, Confidence Intervals, and Ranking) are stable and reliable without requiring the user to specify a fixed number of iterations, HERA implements an *Adaptive Convergence Algorithm*. The process monitors estimator stability and terminates automatically when a plateau is reached. The algorithm identifies a common *global number* of iterations $B$, ensuring that within each evaluation step (Thresholds, BCa intervals, and Ranking) estimates are measured with the same level of precision.
 
 ## Iterative Procedure
 
@@ -41,7 +41,7 @@ Triggered automatically if the robust plateau criterion is not met within the ma
 * **Mechanism**: Identifies the *point of diminishing returns* by calculating the maximum orthogonal distance to the line connecting the first and last points of the normalized stability curve (point of maximum curvature).
 
 > [!WARNING]
-> The Elbow Fallback is a diagnostic aid, not a guarantee!
+> The Elbow Fallback is a diagnostic aid, not a guarantee.
 > Results should be treated as a suggestion to be verified by visual inspection
 > and for further analysis (for more details see Troubleshooting Convergence).
 
@@ -50,9 +50,8 @@ Triggered automatically if the robust plateau criterion is not met within the ma
 > [!NOTE]
 > The different parameters used in the **Robust Mode** for
 > convergence checking have been validated in an empirical Convergence Analysis.
-> The default parameters were found to be sufficient for the majority of scenarios.
-> However, it is not a guarantee!
-> Under default settings, non-convergence requiring the Elbow Method fallback was rare (0.8% of cases in Ranking, i.e., 99.2% convergence rate, and 100% convergence in Thresholds and BCa Intervals). Simple Convergence Mode was not assessed in this analysis!
+> The default parameters were found to be sufficient for the majority of scenarios, though convergence is not guaranteed.
+> Under default settings, non-convergence requiring the Elbow Method fallback was rare (0.8% of cases in Ranking, i.e., 99.2% convergence rate, and 100% convergence in Thresholds and BCa Intervals). Simple Convergence Mode was not assessed in this analysis.
 > For detailed results, see
 > [Convergence Analysis](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Analysis).
 
@@ -68,17 +67,16 @@ variance or flat likelihood landscapes may fail to converge within
     * Alternatively, you can simply accept the suggested elbow point if it represents a reasonable location where both the global convergence curve and individual plots have clearly reached a stable plateau.
 
 2. **Adjust Parameters**: You can relax `convergence_tolerance` (e.g., to
-    0.02) or increase `n_trials` and/ or `smoothing_window` in the configuration.
+    0.02) or increase `n_trials` and/or `smoothing_window` in the configuration.
 
 3. **Use Simple Convergence**: Select Simple Convergence in the CLI or set
-    `smoothing_window` to empty to use simple convergence. Be aware that
-    this might not be the most robust option! Choose a higher `min_steps_for_convergence_check`
-    e.g. 3 to ensure that the convergence check will not be influenced by high
-    initial fluctuations of stability measures.
+    `smoothing_window` to empty to use simple convergence. Note that
+    this is less robust than the default mode. Choose a higher `min_steps_for_convergence_check`
+    (e.g., 3) to reduce sensitivity to early fluctuations in stability measures.
 
 4. **Manual Override**: If no clear convergence is found (no elbow), or for
-    theoretical guarantees of large numbers, you can just
-    use fixed high *B* values (e.g., `manual_B_ci = 15000`, `manual_B_thr = 2000`)
+    theoretical guarantees of large numbers, you can set
+    fixed high *B* values (e.g., `manual_B_ci = 15000`, `manual_B_thr = 2000`)
     as per literature recommendations.
 
 5. **Too Early Convergence**: If the automated check finds convergence too
@@ -87,5 +85,5 @@ variance or flat likelihood landscapes may fail to converge within
 
 > [!IMPORTANT]
 > **Reproducibility Note:** Visual inspection of convergence plots is strongly
-> recommended for final reporting! All procedures should use the same fixed
+> recommended for final reporting. All procedures should use the same fixed
 > random seed for full reproducibility.

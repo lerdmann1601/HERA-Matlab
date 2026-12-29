@@ -1,6 +1,6 @@
 # MATLAB Integration & Advanced Usage
 
-This guide covers everything for MATLAB users and developers: from installing the official toolbox (`.mltbx`) and running analyses to programmatic in-memory execution and building the toolbox from source.
+This guide covers MATLAB installation (`.mltbx`), standard execution modes, programmatic in-memory usage, and building the toolbox from source.
 
 ---
 
@@ -12,7 +12,7 @@ This guide covers everything for MATLAB users and developers: from installing th
 * **Statistics and Machine Learning Toolbox** (Required for non-parametric tests and distributions).
 * **Parallel Computing Toolbox** (Required for parallelized bootstrap execution).
 
-### Option A: MATLAB Toolbox (.mltbx) — Recommended for Users
+### Option A: MATLAB Toolbox (.mltbx, Recommended for Users)
 
 The easiest way to install HERA in MATLAB is via the packaged toolbox:
 
@@ -120,7 +120,7 @@ See [Input Data Specification](Input_Data_Specification.md#multi-metric-data-pre
 
 ## 3. Programmatic Developer API (`HERA.run_ranking`)
 
-Advanced users can call `HERA.run_ranking` directly with in-memory data matrices, completely bypassing file I/O. This is ideal for integration into simulation pipelines or larger data processing workflows.
+Call `HERA.run_ranking` directly with in-memory matrices to bypass file I/O in simulation pipelines or data processing workflows.
 
 ### Syntax
 
@@ -133,7 +133,7 @@ results = HERA.run_ranking(userInput);
 Instead of providing a `folderPath` to CSV or Excel files, pass data matrices directly via `custom_data`. Note that higher metric values indicate better performance; invert e.g. error / latency or other metrics prior to input:
 
 ```matlab
-% 1. Prepare Data (Note: Higher values = better performance; otherwise invert  metrics prior to input)
+% 1. Prepare Data (Note: Higher values = better performance; otherwise invert metrics prior to input)
 % Cell array of matrices: each matrix is [n_Subjects x n_Methods]
 data_m1 = randn(50, 5); % Metric 1 (e.g., Accuracy)
 data_m2 = randn(50, 5); % Metric 2 (e.g., Inverted Runtime)

@@ -45,8 +45,7 @@ weight-free multi-metric preprocessing workflows) that integrates:
 * **Bootstrapping**: Data-driven thresholds and confidence intervals.
 
 This ensures that a "win" is only counted if it is both **statistically significant** and
-**practically relevant**, providing a robust and nuanced
-ranking system.
+**practically relevant**.
 
 For more information please refer to the Project
 [Website](https://lerdmann1601.github.io/HERA-Matlab/).
@@ -55,32 +54,28 @@ For more information please refer to the Project
 
 ## Key Features
 
-* **Hierarchical-Compensatory Core Logic (+ Optional Classical Modes)**: Define up to three metrics
-  using HERA's core hierarchical-compensatory framework (`M1`, `M1_M2`, `M1_M3A`,
-  `M1_M2_M3`)—or optionally switch to classical standard ranking modes powered by
-  the same effect-size-gated engine: strictly non-compensatory lexicographic
-  semiorder (`M1_M3B`, `M1_M3B_M3B`) or non-hierarchical equal-weight Copeland
-  net-wins (`M1_POOLED`).
-* **Optional Multi-Metric Data Preparation (`M >= 2`)**: Standalone
-  `HERA.prepare_data` utility (MATLAB, Standalone Runtime, and Python) that
-  aggregates arbitrary metric counts (`M > 3`) via global ECDF mid-ranks,
-  unweighted geometric mean (soft-veto), and exponential ratio calibration into a
-  Stage 1 (`'M1'`) composite with automatic Spearman collinearity diagnostics and
-  fully JSON-configurable thresholds.
-* **Data-Driven (or Fixed) Thresholds**: Automatically calculates adaptive effect size
-  thresholds via Percentile Bootstrapping with a dynamic SEM guardrail to
-  maintain practical relevance relative to measurement noise—while optionally
-  allowing fixed or mixed user-defined thresholds per metric (`fixed_d_thresh`,
-  `fixed_rel_thresh`, `fixed_rel_sem_cap`) for domain-specific cutoffs.
+* **Hierarchical-Compensatory Core Logic (+ Optional Classical Modes)**: Rank up to three
+  metrics using HERA's core hierarchical-compensatory modes (`M1`, `M1_M2`, `M1_M3A`,
+  `M1_M2_M3`). Two optional classical alternatives use the same dual-criteria engine:
+  strictly non-compensatory lexicographic semiorder (`M1_M3B`, `M1_M3B_M3B`) and
+  non-hierarchical equal-weight Copeland net-wins (`M1_POOLED`).
+* **Optional Multi-Metric Data Preparation (`M >= 2`)**: Standalone `HERA.prepare_data`
+  utility (MATLAB, Standalone Runtime, and Python) for combining two or more metrics
+  (including `M > 3`) into a Stage 1 (`'M1'`) composite. Uses global ECDF mid-ranks, an
+  unweighted geometric mean (soft-veto), and exponential ratio calibration, with automatic
+  Spearman collinearity diagnostics and JSON-configurable thresholds.
+* **Data-Driven (or Fixed) Thresholds**: Derives adaptive effect-size thresholds via
+  Percentile Bootstrapping with a dynamic SEM guardrail to keep practical relevance above
+  measurement noise. Fixed or mixed per-metric thresholds (`fixed_d_thresh`,
+  `fixed_rel_thresh`, `fixed_rel_sem_cap`) are supported when domain cutoffs exist.
 * **Robustness**: Utilizes Bias-Corrected and Accelerated (BCa) confidence
   intervals for effect sizes and Cluster Bootstrapping using the percentile method
   for rank stability.
 * **Automated Reporting**: Generates PDF reports with high-resolution graphics
   (e.g., Win-Loss matrices, Sankey diagrams) and machine-readable JSON/CSV
   exports including the complete analysis and statistics.
-* **Reproducibility**: Features automated convergence control to determine
-  optimal bootstrap iterations (*B*) without guesswork, alongside
-  fixed-seed execution and configuration-based workflows.
+* **Reproducibility**: Features automated convergence control for selecting bootstrap
+  iterations (*B*), fixed-seed execution, and JSON configuration workflows.
 
 ---
 
@@ -156,7 +151,7 @@ Run HERA without a MATLAB license:
 > [!TIP]
 > **Using Python or the Standalone App?**
 >
-> * **Python / Jupyter (no MATLAB license):** `pip install hera-matlab` → `python3 -m hera_matlab.install_runtime` → `hera-python script.py` (or `hera-python --install-kernel`). Run the **same JSON config** via `hera.start_ranking('configFile', 'config.json', nargout=0)` or pass NumPy/Pandas arrays via `hera.run_ranking(config)`—all PDF/PNG/CSV/JSON reports are created automatically by default. See the [Python & Jupyter Guide](https://lerdmann1601.github.io/HERA-Matlab/Python_Integration).
+> * **Python / Jupyter (no MATLAB license):** `pip install hera-matlab` → `python3 -m hera_matlab.install_runtime` → `hera-python script.py` (or `hera-python --install-kernel`). Run the **same JSON config** via `hera.start_ranking('configFile', 'config.json', nargout=0)` or pass NumPy/Pandas arrays via `hera.run_ranking(config)`. All PDF/PNG/CSV/JSON reports are created automatically by default. See the [Python & Jupyter Guide](https://lerdmann1601.github.io/HERA-Matlab/Python_Integration).
 > * **Standalone App (macOS Apple Silicon, no license):** Download `HERA_Runtime_*.zip`, run the installer, and double-click `HERA_Launcher.command` (or pass `configFile "/path/to/config.json"`). See the [Standalone Runtime Guide](https://lerdmann1601.github.io/HERA-Matlab/Standalone_Runtime).
 
 ### MATLAB Toolbox
@@ -310,34 +305,29 @@ Ranking_<Timestamp>/
 HERA includes a comprehensive validation framework (`run_unit_test.m`)
 comprising **96 test cases** organized into four suites:
 
-1. **Unit Tests** (42 cases across 14 modules in `+HERA/+test/+unit/`): Checks
-    individual components, helper functions, execution logic (Run/Start packages),
-    RAM-aware batch sizing, fixed/mixed threshold resolution, configuration
-    validation/defaults (including fail-fast `ranking_mode`, convergence, and
-    data-preparation validation), lexicographic semiorder (`M1_M3B`/`M1_M3B_M3B`),
-    non-hierarchical pooled (`M1_POOLED`), and multi-metric
-    `aggregate_metrics`/`prepare_data` axioms & edge cases, `.xlsx`/`.csv` data
-    loading and error guards, log/console output across all modes, theme
-    palettes, visual plot invariants (including pooled barplot, Sankey
-    single-stage guard, BCa, and rank convergence plots), and Borda edge cases
-    to ensure specific parts of the code work correctly.
+1. **Unit Tests** (42 cases across 14 modules in `+HERA/+test/+unit/`): Cover
+    core helpers, execution logic (Run/Start packages), RAM-aware batch sizing,
+    fixed/mixed threshold resolution, and config validation/defaults (including
+    fail-fast `ranking_mode`, convergence, and data-preparation checks). Also
+    test lexicographic semiorder (`M1_M3B`/`M1_M3B_M3B`), pooled (`M1_POOLED`),
+    and `aggregate_metrics`/`prepare_data` axioms and edge cases, `.xlsx`/`.csv`
+    loading and error guards, logs and console output across all modes, theme
+    palettes, plot invariants (pooled barplot, Sankey single-stage guard, BCa,
+    and rank convergence plots), and Borda edge cases.
 2. **Statistical Tests** (17 cases across 4 modules in `+HERA/+test/+stats/`):
-    Verifies the core mathematical functions (e.g., Jackknife, Cliff's Delta,
-    Relative Difference, BCa intervals, elbow detection, convergence checks),
-    chunked RNG hardware-invariance, column-order invariance, and ensures
-    performance optimizations (hybrid switching) and `NaN`/`Inf`/cycle edge-case
-    guards work as intended.
-3. **Scientific Tests** (19 cases in `+HERA/+test/+cases/`): Comprehensive
-    validation of ranking logic, statistical accuracy, and robustness against edge
-    cases (e.g., zero variance, outliers, missing data).
-4. **System Tests** (18 cases across 5 modules in `+HERA/+test/+system/`): Runs
-    the entire HERA pipeline from start to finish to ensure that the JSON
-    configuration (batch), Developer API, `NaN` data handling, fixed/mixed
-    user-defined thresholds, lexicographic (`M1_M3B`/`M1_M3B_M3B`) and
-    non-hierarchical pooled (`M1_POOLED`) modes, multi-metric `prepare_data` →
-    Stage 1 (`M1`) workflows, quiet report/output integrity, subject-ID alignment
-    validation, automatic bootstrap convergence reports, and the Monte Carlo
-    convergence analysis study are working correctly.
+    Verify core mathematical functions (Jackknife, Cliff's Delta, Relative
+    Difference, BCa intervals, elbow detection, convergence checks), chunked RNG
+    hardware invariance, column-order invariance, hybrid switching optimizations,
+    and `NaN`/`Inf`/cycle guards.
+3. **Scientific Tests** (19 cases in `+HERA/+test/+cases/`): Validate ranking
+    logic, statistical accuracy, and robustness against edge cases (e.g., zero
+    variance, outliers, missing data).
+4. **System Tests** (18 cases across 5 modules in `+HERA/+test/+system/`): Run
+    end-to-end pipelines for JSON batch configs, the Developer API, `NaN`
+    handling, fixed/mixed thresholds, lexicographic (`M1_M3B`/`M1_M3B_M3B`) and
+    pooled (`M1_POOLED`) modes, and `prepare_data` → Stage 1 (`M1`) workflows.
+    Also verify quiet report/output integrity, subject-ID alignment, automatic
+    bootstrap convergence reports, and the Monte Carlo convergence study.
 
 In addition, the repository includes **50 Python unit tests**
 (`tests/python/test_*.py`, 8 modular suites + `_helpers.py`) covering Python
@@ -391,12 +381,12 @@ python3 -m unittest discover -s tests/python -v
 
 Whenever a new GitHub Release is published (`release: [published]`), the unified
 **Release Verification & Publish to PyPI** pipeline (`publish_pypi.yml`) runs
-all three verification suites in parallel—**Testing HERA** (96 MATLAB tests +
-native Code Coverage + `codeIssues` static analysis gate), **Python Interface &
-Simulation Tests** (50 Python tests + `mypy`), and **Verify JVM-Free Runtime
-(macOS Apple Silicon)**—and automatically publishes the pre-built release wheels
-to PyPI only after all three suites pass (skipping pre-releases). Each test
-workflow can also be triggered individually at any time:
+three verification suites in parallel: **Testing HERA** (96 MATLAB tests, native
+Code Coverage, and `codeIssues` static analysis), **Python Interface &
+Simulation Tests** (50 Python tests and `mypy`), and **Verify JVM-Free Runtime
+(macOS Apple Silicon)**. Pre-built release wheels are published to PyPI only
+after all three suites pass (pre-releases are skipped). Each test workflow can
+also be triggered individually at any time:
 
 1. Go to the **Actions** tab in this repository.
 2. Select **Testing HERA** (or **Python Interface & Simulation Tests**) from the left sidebar.

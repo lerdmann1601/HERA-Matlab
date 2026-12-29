@@ -5,7 +5,13 @@
 > as a secret (`MLM_LICENSE_TOKEN`) in the repository settings.
 > I sadly cannot provide a compiler license for this repository.
 > Student licenses may not support this feature.
-> *(Note: Publishing a GitHub Release automatically triggers the unified release gatekeeper workflow `publish_pypi.yml` without requiring any commercial MATLAB license: it runs all three reusable verification suites in parallel—`manual_test.yml` for MATLAB tests + native Code Coverage + `codeIssues` gate, `python_tests.yml` for Python unit tests + `mypy`, and `verify_nojvm_macos.yml` for zero-Java Apple Silicon verification—and publishes to PyPI only if all three succeed. Each test workflow can also be run individually via `workflow_dispatch`.)*
+> Publishing a GitHub Release automatically triggers the release gatekeeper workflow `publish_pypi.yml`, which requires no commercial MATLAB license. It runs three reusable verification suites in parallel:
+>
+> - `manual_test.yml`: MATLAB tests, native Code Coverage, and `codeIssues` gate.
+> - `python_tests.yml`: Python unit tests and `mypy`.
+> - `verify_nojvm_macos.yml`: zero-Java Apple Silicon verification.
+>
+> PyPI publication proceeds only if all three suites succeed. Each test workflow can also be run individually via `workflow_dispatch`.
 
 To enable GitHub Actions for building and testing MATLAB artifacts, you need to provide a valid
 MATLAB license token:
@@ -46,7 +52,7 @@ The workflow performs the following steps:
 
 ## Publishing to PyPI
 
-PyPI publication is automated via a gated release workflow (`publish_pypi.yml`) using PyPI Trusted Publishing (since GitHub runners build artifacts locally due to compiler licensing, the workflow verifies the uploaded release artifacts and publishes them automatically once all checks pass):
+PyPI publication uses a gated workflow (`publish_pypi.yml`) with PyPI Trusted Publishing. Artifacts are built locally due to compiler licensing, then verified in CI and published automatically once all checks pass:
 
 ### Prerequisites
 
@@ -107,5 +113,5 @@ PyPI publication is automated via a gated release workflow (`publish_pypi.yml`) 
 3. **Automated Verification & PyPI Publication**:
    - Publishing a full (non-prerelease) GitHub Release automatically triggers **Release Verification & Publish to PyPI** (`publish_pypi.yml`).
    - It runs all three verification suites in parallel (`manual_test.yml`, `python_tests.yml`, and `verify_nojvm_macos.yml`) and automatically downloads and uploads the pre-built `.whl` and `.tar.gz` assets to PyPI **only if all three suites pass**.
-   - During the automated release gate, `verify_nojvm_macos.yml` performs full zero-Java installation and end-to-end smoke checks for both the macOS Standalone App (`run_HERA_Runtime.sh` + `HERA_Launcher.command`) and the Python wheel (`hera-python`), while skipping the redundant 96-test standalone rerun already covered by `manual_test.yml` (still enabled by default on manual `workflow_dispatch`).
+   - During the automated release gate, `verify_nojvm_macos.yml` runs zero-Java install and end-to-end smoke checks for the macOS Standalone App (`run_HERA_Runtime.sh` + `HERA_Launcher.command`) and the Python wheel (`hera-python`). It skips the redundant 96-test standalone rerun already covered by `manual_test.yml` (still enabled by default on manual `workflow_dispatch`).
    - *(Manual fallback)*: You can also trigger **Release Verification & Publish to PyPI** manually via *Actions → Run workflow* with a *Release Tag* (e.g., `v1.6.0`) and an optional `run_tests` toggle.

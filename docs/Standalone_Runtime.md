@@ -6,7 +6,7 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
 > **Key Facts for End Users:**
 >
 > * **Zero License Requirement**: You do **not** need a MATLAB license or commercial MATLAB installation.
-> * **No Manual JRE Installation**: You do **not** need to install a Java Runtime Environment (JRE) manually. Standalone builds compiled on MATLAB R2025a+ run in JVM-free mode (`-R -nojvm`), so HERA never loads Java—even on macOS Apple Silicon (`maca64`), where MathWorks does not bundle a JRE with the MATLAB Runtime.
+> * **No Manual JRE Installation**: You do **not** need to install a Java Runtime Environment (JRE) manually. Standalone builds compiled on MATLAB R2025a+ run in JVM-free mode (`-R -nojvm`), so HERA never loads Java, even on macOS Apple Silicon (`maca64`), where MathWorks does not bundle a JRE with the MATLAB Runtime.
 > * **Automatic Setup**: The installer automatically downloads and configures the free, self-contained MATLAB Runtime (R2025b).
 > * **System Requirements (macOS)**: MATLAB Runtime R2025b requires **macOS 14 (Sonoma) or newer** (macOS 13 Ventura and earlier are not supported and may crash during parallel pool initialization).
 > * **Pre-Built Releases**: A pre-built installer is currently provided for **macOS (Apple Silicon)** in the [Releases](https://github.com/lerdmann1601/HERA-Matlab/releases) section. For **Windows and Linux**, non-MATLAB users should use the native [Python Integration](Python_Integration.md) (`hera-matlab`), which is pre-compiled, runs completely license-free on all operating systems, and requires no build steps. *(Compiling the standalone application from source on Windows or Linux requires a local MATLAB installation with the MATLAB Compiler toolbox).*
@@ -129,13 +129,7 @@ For standard use with the interactive, guided command-line interface:
 
 ### Command-Line & Terminal Usage (CLI / Non-Interactive)
 
-For automated pipelines, scripted execution, or headless terminal sessions, HERA can be run non-interactively using a JSON configuration file. On both macOS and Linux, this is invoked via the runtime execution script (`run_HERA_Runtime.sh`) with the path to the MATLAB Runtime:
-
-> [!TIP]
-> On macOS, double-clicking `HERA_Launcher.command` in Finder is the recommended way to start the interactive CLI.
-> When running from an existing terminal window, automated script, or pipeline, you can execute `run_HERA_Runtime.sh` directly with your MATLAB Runtime path, or use the `HERA_Launcher.command` to automatically resolve it.
-
----
+For automated pipelines, scripts, or headless sessions, pass a JSON configuration file via `run_HERA_Runtime.sh` (with the MATLAB Runtime path) or via `HERA_Launcher.command` (which resolves the Runtime path automatically on macOS):
 
 #### 1. Analysis with JSON Configuration (Single Run, Automated Pipeline, or Batch)
 
@@ -169,7 +163,7 @@ For configuration parameter specifications and templates, see [Configuration & P
 
 #### 2. Run Verification Unit Tests
 
-Execute the comprehensive 96-test validation suite to verify algorithmic integrity on your system:
+Execute the 96-test validation suite to verify your installation:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true`
   *Or simply:* `/path/to/HERA_Launcher.command runtest true`
@@ -178,7 +172,7 @@ Execute the comprehensive 96-test validation suite to verify algorithmic integri
 
 #### 3. Run Convergence Analysis
 
-Perform the robust convergence verification study:
+Perform the convergence verification study:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b convergence true`
   *Or simply:* `/path/to/HERA_Launcher.command convergence true`

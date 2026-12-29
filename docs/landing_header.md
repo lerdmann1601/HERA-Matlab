@@ -1,11 +1,9 @@
 
 # HERA: Official Documentation
 
-Welcome to the **official documentation** for HERA (Hierarchical-Compensatory Effect-Size-Driven Ranking Algorithm) — a scientific framework for benchmarking methods on instance-paired data.
+Welcome to the **official documentation** for HERA (Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm), a scientific framework for benchmarking methods on instance-paired data.
 
-This platform serves as the **comprehensive reference guide** for the HERA framework, systematically organizing the repository's documentation into a **centralized, wiki-style knowledge hub**.
-
-While the [source code](https://github.com/lerdmann1601/HERA-Matlab) contains the raw files, this site is optimized to offer a **streamlined reading experience** for the entire framework—including detailed installation guides, parameter configuration, hierarchical-compensatory ranking logic, and bootstrap validation mechanisms.
+This site organizes installation guides, input and configuration references, ranking modes, bootstrap validation details, and output specifications for MATLAB, Python, and the Standalone Runtime. The [source code](https://github.com/lerdmann1601/HERA-Matlab) and example datasets are hosted on GitHub.
 
 ## Get HERA (v1.6.0)
 
@@ -52,7 +50,7 @@ You can download the latest version of the toolbox directly:
 
 ## Simple vs. Detailed Usage at a Glance
 
-The **exact same `.json` configuration file** works across MATLAB, the Standalone Runtime, and Python—and every interface can generate the **complete suite of PDF reports, high-resolution PNG plots, CSV tables, and machine-readable JSON outputs** automatically.
+The **exact same `.json` configuration file** works across MATLAB, the Standalone Runtime, and Python. Every interface can generate all PDF reports, high-resolution PNG plots, CSV tables, and machine-readable JSON outputs automatically.
 
 | Goal | Simple (Out-of-the-Box) | Detailed / Automated |
 | :--- | :--- | :--- |

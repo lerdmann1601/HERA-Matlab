@@ -3,7 +3,7 @@
 > [!WARNING]
 > **Decision Support & Data Responsibility:**
 > Although HERA employs a rigorous statistical framework to evaluate uncertainty
-> and test assumptions, the ranking logic itself—like all ranking methods—should
+> and test assumptions, the ranking logic itself, like all ranking methods, should
 > be understood as a heuristic to estimate real-world method performance based
 > on underlying benchmark results. Even when metrics are robust, statistical
 > superiority in an isolated benchmark does not guarantee that the identified top
@@ -38,9 +38,9 @@ Increasing *N* quadratically increases the number of pairwise comparisons (*m* =
 > **Visual Density (*N* > 20–25)**: HERA dynamically scales figure dimensions
 > (capped at 48 inches) and switches to extended colorblind-safe palettes so
 > plots remain technically legible even for larger cohorts. However, visual
-> density and print readability—particularly in quadratic *N* × *N* Win-Loss
+> density and print readability (particularly in quadratic *N* × *N* Win-Loss
 > matrices, multi-panel histogram grids, and heavily crossing Sankey diagrams
-> when embedded on standard A4/Letter pages—naturally decrease beyond roughly
+> when embedded on standard A4/Letter pages) naturally decrease beyond roughly
 > *N* ≈ 20–25. For large cohorts, relying primarily on the machine-readable
 > CSV/JSON and text-based outputs (optionally setting `create_reports: false`
 > to save runtime) is recommended.
@@ -94,7 +94,7 @@ HERA is robust against missing data (`NaN`) but handling it comes with trade-off
     resample to ensure correctness, which **significantly increases runtime**
     especially for large sample sizes (*n*).
 * **Automatic Warning**: A warning is issued if valid data drops below 80% for
-    any comparison however it is not a strict requirement.
+    any comparison; however, it is not a strict requirement.
 * **Penalizing Missing Values (MNAR / Failure-to-Complete)**: Pairwise deletion
     treats `NaN` values neutrally (assuming MCAR). HERA intentionally does not
     provide a built-in `NaN → 0` replacement option, because zero-imputation is
@@ -127,10 +127,10 @@ maintain methodological robustness, interpretability, and visual legibility:
     closely related aspects of the same underlying property). In sequential modes,
     these correlates can distort downstream stages; in the non-hierarchical
     `M1_POOLED` mode, strongly correlated metrics directly double-count the same
-    underlying advantage in the pooled net-win score—before running `M1_POOLED`,
-    it is therefore good practice to briefly inspect pairwise Spearman correlations
-    between metrics (e.g., via the diagnostics of `HERA.prepare_data` or a standalone
-    correlation matrix) to avoid unnoticed double-counting of highly collinear criteria.
+    underlying advantage in the pooled net-win score. Before running `M1_POOLED`,
+    inspect pairwise Spearman correlations between metrics (e.g., via
+    `HERA.prepare_data` diagnostics or a standalone correlation matrix) to catch
+    highly collinear criteria.
 * **Functional Saturation**: The hierarchical-compensatory logic is fully saturated
     by three levels (Sorting, Correction, Finalization). Adding a fourth metric
     yields diminishing margins of utility, as the probability of meaningful rank
@@ -156,23 +156,26 @@ maintain methodological robustness, interpretability, and visual legibility:
 > two complementary preprocessing options before running HERA:
 >
 > 1. **Weight-Free Composite Preparation (`HERA.prepare_data` $\rightarrow$ Stage 1 `'M1'`)**:
->    The standalone utility `HERA.prepare_data` (`HERA.stats.aggregate_metrics`)
->    aggregates an arbitrary number of polarity-aligned metrics via global pooled
->    ECDF mid-ranks, an unweighted geometric mean (soft-veto protection), and
->    exponential ratio calibration ($C_{ij} = \exp(g_{ij} - 0.5)$), while
->    automatically reporting the pairwise Spearman correlation matrix and
->    redundancy warnings so strongly collinear criteria can be removed without
->    introducing subjective weights. Keep its methodological boundaries in mind:
->    (i) it performs *subject-level* compensation with soft-veto (so adding pure
->    noise metrics dilutes signal-to-noise, unlike `M1_POOLED`), (ii) it is
->    strictly weight-free, (iii) the downstream Stage 1 bootstrap operates
->    conditionally on the global sample ECDF across all $n \cdot N$ observations
->    per metric (practically negligible for $n \cdot N \ge 60$, and logged in the
->    preparation report), and (iv) **candidate-set dependence (IIA)**: because the
->    global pooled ECDF mid-rank scaling is computed across all $n \cdot N$ cells,
->    the transformed ranks—as in all global rank-based aggregations—depend on the
->    specific candidate set, so adding or removing extreme reference methods can
->    slightly shift empirical ranks.
+>    `HERA.prepare_data` (`HERA.stats.aggregate_metrics`) aggregates an arbitrary
+>    number of polarity-aligned metrics via global pooled ECDF mid-ranks, an
+>    unweighted geometric mean (soft-veto protection), and exponential ratio
+>    calibration ($C_{ij} = \exp(g_{ij} - 0.5)$). It automatically exports the
+>    pairwise Spearman correlation matrix and redundancy warnings so strongly
+>    collinear criteria can be removed without subjective weights. Keep four
+>    methodological boundaries in mind:
+>
+>     - *Subject-level soft-veto*: Unlike `M1_POOLED`, compensation happens per
+>       subject, so adding pure noise metrics dilutes the signal-to-noise ratio.
+>     - *Weight-free*: All metrics contribute equally after ECDF scaling.
+>     - *Conditional ECDF bootstrap*: Downstream Stage 1 resampling treats the
+>       global sample ECDF (over all $n \cdot N$ observations per metric) as fixed.
+>       This effect is negligible for $n \cdot N \ge 60$ and is logged in the
+>       preparation report.
+>     - *Candidate-set dependence (IIA)*: Because global ECDF mid-ranks span all
+>       $n \cdot N$ cells, transformed ranks depend on the candidate set (as in all
+>       global rank-based aggregations). Adding or removing extreme reference
+>       methods can slightly shift empirical ranks.
+>
 > 2. **Collinearity Screening / Latent Factor Reduction ($M \le 3$)**:
 >    Inspect inter-metric correlations first (e.g., via a Spearman correlation
 >    matrix) and either drop redundant criteria or aggregate strongly correlated

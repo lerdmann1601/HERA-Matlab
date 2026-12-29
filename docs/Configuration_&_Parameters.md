@@ -11,6 +11,12 @@ To run HERA with a configuration file (for a single reproducible run, automated 
 > are used, they should be scientifically justified and clearly documented in
 > your research methodology.
 
+## How Configuration Works (Defaults & Precedence)
+
+* **Minimal vs. Full**: Only 5 fields (`folderPath`, `fileType`, `metric_names`, `ranking_mode`, `output_dir`) are required. All omitted fields inherit centralized defaults from `HERA.default()`.
+* **Auto-Convergence vs. Manual Bootstrap (`manual_B_*` Precedence)**: `HERA.default()` initializes `manual_B_thr`, `manual_B_ci`, and `manual_B_rank` as `[]`, enabling the `bootstrap_*` auto-convergence blocks. Setting any `manual_B_*` to a positive integer overrides and skips auto-convergence for that phase.
+* **Hardware Heuristics vs. Reproducible `system` Settings**: Hardware-only runtime heuristics under `system` (`target_memory`, `mem_per_gb_ram`, `min_target_memory`, `min_batch_size`, `max_batch_size`, `respect_ram_over_min_batch`, `jack_parfor_thr`, `jack_vec_limit`, `delta_mat_limit`) do not affect numerical results and are stripped from saved `configuration.json` and `results.config.system`. Only `system.rng_chunk_size` is preserved to guarantee bit-identical RNG substreams across hardware profiles.
+
 ## Minimal Configuration
 
 ```json
@@ -27,8 +33,7 @@ To run HERA with a configuration file (for a single reproducible run, automated 
 
 ## Full Configuration Example (JSON)
 
-This example shows **all** JSON configuration parameters, using `2000`, `10000`, and `500` as the recommended manual defaults for `manual_B_*` (note that `HERA.default()` initializes `manual_B_*` as `[]` to enable Auto-Convergence by default; see the Parameter Dictionary below for programmatic/in-memory options such as `custom_data`, `dataset_names`, `create_csvs`, and `quiet_mode`).
-Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. Note that hardware-only runtime tuning heuristics inside `system` (`target_memory`, `mem_per_gb_ram`, `min_target_memory`, `min_batch_size`, `max_batch_size`, `respect_ram_over_min_batch`, `jack_parfor_thr`, `jack_vec_limit`, `delta_mat_limit`) do not affect numerical results and are intentionally stripped from the exported `configuration.json` and `results.config.system` after initialization, whereas `system.rng_chunk_size` is preserved to guarantee exact cross-hardware RNG reproducibility.
+This example lists **all** JSON configuration parameters with their default behavior (`manual_B_*` set to `[]` to run Auto-Convergence via `bootstrap_*`). Parameters inside `system` and `bootstrap_*` must stay nested as shown. For programmatic/in-memory options (`custom_data`, `dataset_names`, `create_csvs`, `quiet_mode`), see the Parameter Dictionary below.
 
 ```json
 {
@@ -65,9 +70,9 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
       "respect_ram_over_min_batch": true
     },
 
-    "manual_B_thr": 2000,
-    "manual_B_ci": 10000,
-    "manual_B_rank": 500,
+    "manual_B_thr": [],
+    "manual_B_ci": [],
+    "manual_B_rank": [],
 
     "fixed_d_thresh": [],
     "fixed_rel_thresh": [],
@@ -113,6 +118,18 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 }
 ```
 
+To skip Auto-Convergence and use fixed iteration counts instead, replace `manual_B_*` with positive integers (recommended manual defaults: `2000`, `10000`, `500`):
+
+```json
+{
+  "userInput": {
+    "manual_B_thr": 2000,
+    "manual_B_ci": 10000,
+    "manual_B_rank": 500
+  }
+}
+```
+
 ## Parameter Dictionary
 
 | Category | Parameter | Type | Default | Description |
@@ -140,7 +157,7 @@ Parameters inside `system` and `bootstrap_*` must be nested correctly as shown. 
 | | `seed` | int | `123` | RNG seed value. |
 | | `bootstrap_seed_offset` | int | `1000` | Base random seed offset for parallel bootstrap operations. Prevents RNG substream collisions. |
 | | `num_workers` | int/str | `"auto"` | Number of parallel workers. `"auto"` uses `parcluster('local').NumWorkers`. |
-| | `system.target_memory` | int/str | `"auto"` | Target memory per batch slot (MB). Computed from RAM/cgroup limit when `"auto"` (`RAM_GB * mem_per_gb_ram`, floored at `min_target_memory`). Stripped from saved configs; does not affect numerical outputs. |
+| | `system.target_memory` | int/str | `[]` / `"auto"` | Target memory per batch slot (MB). Computed from RAM/cgroup limit when empty or `"auto"` (`RAM_GB * mem_per_gb_ram`, floored at `min_target_memory`). Stripped from saved configs; does not affect numerical outputs. |
 | | `system.mem_per_gb_ram` | double | `25` | Auto-memory scaling heuristic (MB allocated per GB of detected system/container RAM). Stripped from saved configs. |
 | | `system.min_target_memory` | double | `200` | Safety floor for automatic `target_memory` calculation (MB). Stripped from saved configs. |
 | | `system.jack_parfor_thr` | int | `300` | Min $n$ to trigger parallel Jackknife execution. Stripped from saved configs. |
@@ -209,7 +226,7 @@ Use `fixed_d_thresh` and/or `fixed_rel_thresh` whenever domain-specific minimum 
 | :--- | :---: | :---: | :---: | :--- |
 | **Full Suite (Default)** | `true` | `true` *(auto)* | `false` | All **4 PDF reports**, high-res **PNGs**, all **CSVs**, `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` |
 | **Data-Only (Fast)** | `false` | `true` *(auto)* | `false` | All **CSVs**, `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` (no PDFs/PNGs) |
-| **Minimal In-Memory** | `false` | `false` | `true` | `Output/*_results.csv`, `Output/*_log.csv`, `Output/*_sensitivity_details.csv` (if active), `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` — omits intermediate BCa/bootstrap CSVs, PNGs, and PDFs (returned struct/dict stays complete) |
+| **Minimal In-Memory** | `false` | `false` | `true` | `Output/results_*.csv`, `Output/log_*.csv`, `Output/sensitivity_details_*.csv` (if active), `Output/data_*.json`, `configuration.json`, `Ranking_*.txt`. Omits intermediate BCa/bootstrap CSVs, PNGs, and PDFs (returned struct/dict stays complete). |
 
 *(Additional toggles: `run_sensitivity_analysis: false` skips permutation sensitivity & `Borda_Plot.png`; `run_power_analysis: false` skips empirical power resampling.)*
 
