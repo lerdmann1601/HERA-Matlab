@@ -100,6 +100,7 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
         userInput.create_reports = UserInterface.get_yes_no_input(lang.prompts.create_reports, defaults.create_reports, lang);
         
         userInput.plot_theme = 'light'; % Default theme.
+        % Only ask for Theme when graphic reports and plots are enabled (create_reports == false skips all plots).
         if userInput.create_reports
             fprintf('%s\n', lang.prompts.graphics_theme);
             while true

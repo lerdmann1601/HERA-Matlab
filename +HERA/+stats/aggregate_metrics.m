@@ -224,6 +224,20 @@ end
 function [constant_metrics, all_nan_metrics, active_mask, partial_cell_count, g_mat] = ...
         compute_ecdf_midranks(X_3d, nan_policy, min_valid_metrics, constant_tol, lang_prep)
 % COMPUTE_ECDF_MIDRANKS - Maps polarity-aligned metrics to (0, 1) mid-ranks and aggregates via log-space geometric mean.
+%
+% Inputs:
+%   X_3d              - [n x N x M] polarity-aligned numeric metric array.
+%   nan_policy        - (string) 'strict' or 'omitnan'.
+%   min_valid_metrics - (double) Minimum finite metrics required per cell under 'omitnan'.
+%   constant_tol      - (double) Range threshold below which a metric collapses to neutral u = 0.5.
+%   lang_prep         - (struct) Localized prepare_data error strings.
+%
+% Outputs:
+%   constant_metrics   - [1 x M] logical mask of near-constant metrics.
+%   all_nan_metrics    - [1 x M] logical mask of all-NaN metrics.
+%   active_mask        - [n x N] logical mask of cells included in aggregation.
+%   partial_cell_count - (double) Count of partially aggregated cells (0 under 'strict').
+%   g_mat              - [n x N] geometric mean matrix before ratio calibration.
     [num_subjects, num_datasets, num_metrics] = size(X_3d);
     U_3d = NaN(num_subjects, num_datasets, num_metrics);
     constant_metrics = false(1, num_metrics);
@@ -299,6 +313,19 @@ function diagnostics = compute_aggregation_diagnostics(X_3d, composite_matrix, a
         metric_names, dir_vec, nan_policy, min_valid_metrics, collinearity_thr, ...
         min_completeness, min_pairwise_subj, constant_tol, lang_prep)
 % COMPUTE_AGGREGATION_DIAGNOSTICS - Computes Spearman collinearity, pairwise validity, and summary metadata.
+%
+% Inputs:
+%   X_3d, composite_matrix, active_mask - Polarity-aligned tensor, calibrated matrix, and active cell mask.
+%   constant_metrics, all_nan_metrics   - [1 x M] logical diagnostic flags from compute_ecdf_midranks.
+%   per_metric_nan_counts               - [1 x M] NaN counts per input metric.
+%   partial_cell_count                  - (double) Count of cells aggregated from fewer than M metrics.
+%   metric_names, dir_vec               - Metric labels and resolved polarity signs.
+%   nan_policy, min_valid_metrics       - Aggregation missing-data policy and threshold.
+%   collinearity_thr, min_completeness, min_pairwise_subj, constant_tol - Threshold settings.
+%   lang_prep                           - (struct) Localized prepare_data error strings.
+%
+% Outputs:
+%   diagnostics - (struct) Structured collinearity, completeness, and metadata report.
     [num_subjects, num_datasets, num_metrics] = size(X_3d);
 
     % Compute pairwise Spearman correlation on the active cell support so diagnostics match the aggregated data.

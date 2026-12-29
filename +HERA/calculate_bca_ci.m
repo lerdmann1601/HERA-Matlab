@@ -962,6 +962,16 @@ end
 
 function [dx, dy, n_valid] = extract_clean_pair(metric_mat, idx1, idx2, has_nans_metric, num_subjects)
 % EXTRACT_CLEAN_PAIR - Extracts a pair of columns with pairwise NaN exclusion when needed.
+%
+% Inputs:
+%   metric_mat      - [n x N] metric data matrix.
+%   idx1, idx2      - Dataset column indices for the pair.
+%   has_nans_metric - (logical) Whether metric_mat contains any NaN entries.
+%   num_subjects    - (double) Total subject count n (reused on the NaN-free fast path).
+%
+% Outputs:
+%   dx, dy  - Column vectors of valid paired observations.
+%   n_valid - (double) Number of valid paired observations.
     dx = metric_mat(:, idx1);
     dy = metric_mat(:, idx2);
     if has_nans_metric
@@ -976,6 +986,17 @@ end
 
 function a_val = compute_pair_jackknife_a(dx, dy, n_valid, min_n, is_delta, jack_vec_limit, delta_mat_limit)
 % COMPUTE_PAIR_JACKKNIFE_A - Computes BCa acceleration factor 'a' with minimum sample guard.
+%
+% Inputs:
+%   dx, dy          - Clean paired observation vectors.
+%   n_valid         - (double) Count of valid paired observations.
+%   min_n           - (double) Minimum sample count required (returns 0 below min_n).
+%   is_delta        - (logical) True for Cliff's Delta, false for Relative Difference.
+%   jack_vec_limit  - (double) Vectorized jackknife crossover threshold.
+%   delta_mat_limit - (double) Cliff's Delta crossover threshold.
+%
+% Outputs:
+%   a_val - (double) Jackknife acceleration factor 'a'.
     if n_valid < min_n
         a_val = 0;
         return;
@@ -989,6 +1010,18 @@ end
 
 function [ci_lo, ci_hi, z0] = compute_bca_interval(boot_stats, theta_hat, a, B_ci, alpha_level, z1, z2)
 % COMPUTE_BCA_INTERVAL - Computes BCa confidence bounds and bias-correction factor z0 with fallbacks.
+%
+% Inputs:
+%   boot_stats  - [1 x B_ci] bootstrap effect-size distribution.
+%   theta_hat   - (double) Observed sample effect size.
+%   a           - (double) Jackknife acceleration factor.
+%   B_ci        - (double) Number of bootstrap samples.
+%   alpha_level - (double) Two-sided significance level (e.g., 0.05).
+%   z1, z2      - (double) Standard normal lower/upper quantiles for alpha_level.
+%
+% Outputs:
+%   ci_lo, ci_hi - (double) Lower and upper BCa confidence bounds.
+%   z0           - (double) Bias-correction factor (0 if non-finite).
     % If z0 is non-finite (e.g., all samples on one side of theta_hat),
     % set z0 = 0 to disable bias correction while retaining acceleration (a).
     z0 = norminv(sum(boot_stats < theta_hat) / B_ci);

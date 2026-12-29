@@ -217,13 +217,13 @@ for page = 1:num_pages
         {lang.plots.xlabels.p_value_log, lang.plots.xlabels.holm_threshold}, ...
         sprintf([lang.plots.titles.stat_significance '\n']), styles, 'log');
 
-    % Configure Subplot 2 (Cliff's Delta)
+    % Configure Subplot 2 (Cliff's Delta): full [-1, 1] range with horizontal buffer.
     configure_detail_axes(ax2, num_current_items, page_data.labels, ...
         [-1.1, 1.1], [], [], ...
         {sprintf(lang.plots.xlabels.cliffs_delta_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, ...
         sprintf([lang.plots.titles.effect_size_delta '\n']), styles, 'linear');
 
-    % Configure Subplot 3 (Relative Difference)
+    % Configure Subplot 3 (Relative Difference): [0, 2] range with buffer and explicit ticks.
     configure_detail_axes(ax3, num_current_items, page_data.labels, ...
         [0.0, 2.1], [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2.0], [], ...
         {sprintf(lang.plots.xlabels.rel_mean_diff_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, ...
@@ -262,9 +262,22 @@ end
 
 function configure_detail_axes(ax, num_items, y_labels, x_lim, x_ticks, x_tick_labels, x_label, title_str, styles, x_scale)
 % CONFIGURE_DETAIL_AXES - Applies uniform styling, labels, limits, and grid to one detail-comparison panel.
+%
+% Inputs:
+%   ax            - (Axes) Target subplot axes handle.
+%   num_items     - (double) Number of pairs plotted on this page.
+%   y_labels      - {num_items x 1} pair labels rendered literally ('TickLabelInterpreter', 'none').
+%   x_lim         - [1 x 2] x-axis limits including visual buffer.
+%   x_ticks       - Optional tick vector ([] leaves automatic ticks unchanged).
+%   x_tick_labels - Optional tick label cell array ([] leaves labels unchanged).
+%   x_label       - (char or cellstr) X-axis label text.
+%   title_str     - (char) Subplot title text.
+%   styles        - (struct) Theme/font style specification from HERA.design.
+%   x_scale       - (char) 'linear' or 'log'.
     set(ax, 'YDir', 'reverse', 'XScale', x_scale, 'YTick', 1:num_items, 'YTickLabel', y_labels, ...
         'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
         'TickLabelInterpreter', 'none');
+    % Fit Y-axis tightly around the horizontal bars.
     ylim(ax, [0.5, num_items + 0.5]);
     if ~isempty(x_ticks)
         xticks(ax, x_ticks);

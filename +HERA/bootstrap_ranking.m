@@ -505,6 +505,19 @@ end
 
 function [d_vals_3d, rel_vals_3d] = compute_batch_effect_sizes(data_source, boot_indices_block, pair_idx_all, num_metrics, batch_size, has_nans_all, delta_mat_limit)
 % COMPUTE_BATCH_EFFECT_SIZES - Computes Cliff's Delta and RelDiff across a bootstrap batch.
+%
+% Inputs:
+%   data_source        - {1 x M} cell array of raw metric matrices [n x N].
+%   boot_indices_block - [n x B] int32 bootstrap subject index matrix.
+%   pair_idx_all       - [P x 2] dataset pair index matrix.
+%   num_metrics        - (double) Number of metrics M.
+%   batch_size         - (double) Number of bootstrap samples B in this batch.
+%   has_nans_all       - (logical) Selects loop-based pairwise NaN exclusion vs vectorized fast path.
+%   delta_mat_limit    - (double) Crossover limit passed to HERA.stats.cliffs_delta.
+%
+% Outputs:
+%   d_vals_3d   - [P x M x B] Cliff's Delta values across pairs, metrics, and resamples.
+%   rel_vals_3d - [P x M x B] relative difference values across pairs, metrics, and resamples.
     num_pairs = size(pair_idx_all, 1);
     d_vals_3d = zeros(num_pairs, num_metrics, batch_size);
     rel_vals_3d = zeros(num_pairs, num_metrics, batch_size);

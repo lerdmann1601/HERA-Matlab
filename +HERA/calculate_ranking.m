@@ -571,6 +571,18 @@ end
 
 function [final_order, swaps_a] = run_stage3a_swaps(final_order, sig_neutral_ref, sig_active, num_datasets, m, collect_details)
 % RUN_STAGE3A_SWAPS - One-time adjacent tie-break swaps under reference neutrality (Logic 3A).
+%
+% Inputs:
+%   final_order     - [1 x N] current dataset ranking order (best to worst).
+%   sig_neutral_ref - [N x N] logical win matrix whose neutral pairs permit tie-breaking.
+%   sig_active      - [N x N] logical win matrix for the active tie-break metric.
+%   num_datasets    - (double) Number of datasets N.
+%   m               - (double) Upper bound on pairwise swaps for preallocation.
+%   collect_details - (logical) Skips swap-log allocation when false (hot path).
+%
+% Outputs:
+%   final_order - [1 x N] updated ranking order after one-time adjacent swaps.
+%   swaps_a     - [K x 2] performed [winner, loser] dataset index pairs.
     if collect_details
         swaps_a = zeros(m, 2);
         swap_count = 0;

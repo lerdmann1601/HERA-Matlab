@@ -583,6 +583,20 @@ end
 
 function [thr_val, bootstat] = run_final_threshold_bootstrap(vals_clean, stream_offset, selected_B, alpha_level, config, parfor_limit_final, active_workers_final, s)
 % RUN_FINAL_THRESHOLD_BOOTSTRAP - Computes the final chunk-aligned percentile bootstrap threshold.
+%
+% Inputs:
+%   vals_clean           - Clean 1D vector of pairwise effect sizes (empty returns 0 / []).
+%   stream_offset        - (double) RNG substream base offset for this metric/effect size.
+%   selected_B           - (double) Final bootstrap iteration count B.
+%   alpha_level          - (double) Two-sided alpha level (threshold at alpha_level / 2 quantile).
+%   config               - (struct) Pipeline config with system RAM/batching heuristics.
+%   parfor_limit_final   - (double) Max workers for parfor execution.
+%   active_workers_final - (double) Active worker count for wave-splitting above 2e6 elements.
+%   s                    - (RandStream) Reproducible random stream handle.
+%
+% Outputs:
+%   thr_val  - (double) Estimated threshold quantile (0 if vals_clean is empty).
+%   bootstat - [1 x B] bootstrap median distribution ([] if vals_clean is empty).
     if isempty(vals_clean)
         thr_val = 0;
         bootstat = [];

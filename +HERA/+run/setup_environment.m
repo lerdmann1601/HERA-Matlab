@@ -387,8 +387,10 @@ function [userInput, setupData] = setup_environment(userInput)
     
     % Explicitly tell the parallel workers where the +HERA package is located.
     try
+        % Resolve package root two levels above .../+HERA/+run/ (parent of +HERA).
         [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
         packageParentDir = fileparts(fileparts(functionPath));
+        % Ensure the root is on the client path and wait until all workers register it.
         addpath(packageParentDir);
         F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
         wait(F);
@@ -414,6 +416,13 @@ end
 
 function userInput = resolve_and_log_target_memory(userInput, lang)
 % RESOLVE_AND_LOG_TARGET_MEMORY - Logs manual target_memory or computes and logs automatic RAM-based budget.
+%
+% Inputs:
+%   userInput - (struct) User/default configuration containing optional system.target_memory.
+%   lang      - (struct) Localized language pack containing run_ranking RAM log strings.
+%
+% Outputs:
+%   userInput - (struct) Updated configuration with numeric userInput.system.target_memory.
     has_manual_mem = false;
     manual_mem = [];
     if isfield(userInput, 'system') && isstruct(userInput.system) && isfield(userInput.system, 'target_memory')
@@ -437,6 +446,12 @@ end
 
 function print_bootstrap_stage_summary(manual_B, stage_cfg, lang, use_pause)
 % PRINT_BOOTSTRAP_STAGE_SUMMARY - Prints manual or automatic convergence settings for one bootstrap stage.
+%
+% Inputs:
+%   manual_B  - (double or []) Manual bootstrap iteration count, or empty for auto-convergence.
+%   stage_cfg - (struct) Stage bootstrap configuration (B_start/step/end, n_trials, smoothing/tolerance).
+%   lang      - (struct) Localized language pack containing run_ranking summary strings.
+%   use_pause - (logical) Whether to pause briefly between console lines.
     if ~isempty(manual_B)
         fprintf(['   ' lang.run_ranking.method_manual '\n'], manual_B); if use_pause, pause(0.5); end
         return;

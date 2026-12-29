@@ -1,10 +1,11 @@
 classdef UserInterface
-    % USERINTERFACE - Static class for handling user interactions in HERA.start_ranking.
+    % USERINTERFACE - Static class for handling shared interactive CLI prompts in HERA.
     %
     % Description:
-    %   This class serves as the interface layer between the user and the configuration logic.
-    %   It contains the loops and prompts necessary to collect valid input from the command line.
-    %   It delegates all validation to the 'HERA.start.ConfigValidator' class.
+    %   This class serves as the interface layer between the user and interactive
+    %   configuration workflows (HERA.start_ranking and HERA.start.PrepareWizard).
+    %   It contains the loops and prompts necessary to collect valid input from the
+    %   command line and delegates all validation to 'HERA.start.ConfigValidator'.
     %
     % Author: Lukas von Erdmannsdorff
     
@@ -356,7 +357,15 @@ classdef UserInterface
             % Syntax:
             %   output_dir = HERA.start.UserInterface.select_writable_output_folder(lang)
             %
-            % Returns:
+            % Description:
+            %   Repeatedly opens a folder chooser dialog and tests write permission by creating
+            %   and deleting a temporary probe file until a writable directory is chosen or the
+            %   user cancels.
+            %
+            % Inputs:
+            %   lang - (struct) Localized string table loaded via HERA.get_language().
+            %
+            % Outputs:
             %   output_dir - (char) Verified writable folder path, or '' if the user cancelled.
             output_dir = '';
             fprintf('%s\n', lang.prompts.select_output_folder);
@@ -388,6 +397,16 @@ classdef UserInterface
             %
             % Syntax:
             %   final_choice = HERA.start.UserInterface.prompt_final_action(lang)
+            %
+            % Description:
+            %   Loops until the user selects start, new configuration, or abort (defaulting to
+            %   start on empty input) and honors interactive exit commands.
+            %
+            % Inputs:
+            %   lang - (struct) Localized string table loaded via HERA.get_language().
+            %
+            % Outputs:
+            %   final_choice - (char) Validated action character (start, new, or abort).
             start_text = sprintf('[%s]%s', lang.general.start_char, lang.prompts.action_start(2:end));
             new_text = sprintf('[%s]%s', lang.general.new_char, lang.prompts.action_new(2:end));
             abort_text = sprintf('[%s]%s', lang.general.abort_char, lang.prompts.action_abort(2:end));

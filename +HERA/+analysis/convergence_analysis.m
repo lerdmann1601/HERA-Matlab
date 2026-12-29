@@ -281,7 +281,7 @@ try
     fnames = fieldnames(customConfig);
     for i = 1:length(fnames)
         if isfield(cfg_out, fnames{i}) || ismember(fnames{i}, {'selected_modes', 'modes', 'params', 'system', 'num_workers', 'target_memory', 'selected_scenarios', 'num_scenarios'})
-            continue;
+            continue; % Prevent overwriting resolved scenarios, refs, modes, or system parameters
         end
         cfg_out.(fnames{i}) = customConfig.(fnames{i});
     end

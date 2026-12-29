@@ -724,6 +724,13 @@ end
 
 function task_sd = strip_sim_payload(sd, method_id)
 % STRIP_SIM_PAYLOAD - Drops fields unneeded by the target method to minimize parfeval IPC overhead.
+%
+% Inputs:
+%   sd        - (struct) Full scenario simulation payload struct.
+%   method_id - (double) Target method code: 1 = Thresholds, 2 = BCa, 3 = Ranking.
+%
+% Outputs:
+%   task_sd   - (struct) Minimal payload containing only fields required by method_id.
     switch method_id
         case 1 % Thresholds
             task_sd = rmfield(sd, {'d_vals_all', 'rel_vals_all', 'p_idx', 'ds_names', 'base_rank', 'ref_thr_struct', 'ref_bca_width', 'ref_rnk_mean'});
@@ -738,10 +745,17 @@ end
 
 function worker_dir = ensure_worker_temp_dir(cfg, base_tmp)
 % ENSURE_WORKER_TEMP_DIR - Creates an isolated per-worker temp directory when file output is enabled.
+%
+% Inputs:
+%   cfg      - (struct) Simulation config controlling create_reports / create_csvs.
+%   base_tmp - (char) Parent temporary directory for this run.
+%
+% Outputs:
+%   worker_dir - (char) Per-worker directory path ('' when file outputs are disabled).
     worker_dir = '';
     if (isfield(cfg, 'create_reports') && cfg.create_reports) || (isfield(cfg, 'create_csvs') && cfg.create_csvs)
         t_obj = getCurrentTask();
-        worker_id = 0;
+        worker_id = 0; % Client/serial execution
         if ~isempty(t_obj)
             worker_id = t_obj.ID;
         end
@@ -754,6 +768,15 @@ end
 
 function r_mat = draw_std_normal(stream, n_subj, n_cand, rho)
 % DRAW_STD_NORMAL - Draws standard normal matrix with optional shared subject random effect.
+%
+% Inputs:
+%   stream - (RandStream) Handle stream mutated in place (preserves exact RNG draw order).
+%   n_subj - (double) Number of subjects (rows).
+%   n_cand - (double) Number of candidates/datasets (columns).
+%   rho    - (double) Intraclass correlation in [0, 1] for shared subject effect.
+%
+% Outputs:
+%   r_mat  - [n_subj x n_cand] standard normal sample matrix.
     if rho > 0
         z_subj = randn(stream, n_subj, 1);
         r_mat = sqrt(rho) * z_subj + sqrt(1 - rho) * randn(stream, n_subj, n_cand);
@@ -761,4 +784,3 @@ function r_mat = draw_std_normal(stream, n_subj, n_cand, rho)
         r_mat = randn(stream, n_subj, n_cand);
     end
 end
-
