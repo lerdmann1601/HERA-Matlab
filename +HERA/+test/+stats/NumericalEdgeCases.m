@@ -221,24 +221,36 @@ classdef NumericalEdgeCases
         end
 
         function test_bca_pole_and_nan_safety(testCase, tempDir, styles, lang)
-            % Case: BCa Pole & NaN Safety
-            % Description: Verifies that extreme skewed and NaN-containing data yield
-            %              finite, non-inverted BCa confidence intervals.
+            % Case: BCa Pole, Small-Sample (n=2 / n<2) & NaN Safety
+            % Description: Verifies that extreme skewed data, n_valid=2 jackknife fallback,
+            %              and n_valid<2 skip guards yield expected finite/NaN BCa intervals.
 
-            %% 1. Construct Highly Skewed Data with Missing Entries
-            x = [0; 0; 0; 0; 0; 100; NaN; NaN];
-            y = [1; 1; 1; 1; 1; 1; 1; NaN];
-            all_data = {[x, y]};
-            valid = ~isnan(x) & ~isnan(y);
-            d_val = HERA.stats.cliffs_delta(x(valid), y(valid));
-            r_val = HERA.stats.relative_difference(x(valid), y(valid));
+            %% 1. Construct Skewed + NaN Cohort Covering n_valid = 6, 1, and 2
+            x = [0; 0; 0; 0; 0; 100; NaN; NaN];       % valid: rows 1..6
+            y = [1; 1; 1; 1; 1;   1;   1; NaN];       % valid: rows 1..7
+            z = [2; NaN; NaN; NaN; NaN; NaN; 5; 9];   % valid: rows 1, 7, 8
+            mat = [x, y, z];
+            all_data = {mat};
+            pair_idx = [1, 2; 1, 3; 2, 3];            % n_valid: 6, 1 (<2), 2 (exact fallback)
+            d_vals = NaN(3, 1);
+            r_vals = NaN(3, 1);
+            for k = 1:size(pair_idx, 1)
+                dx = mat(:, pair_idx(k, 1));
+                dy = mat(:, pair_idx(k, 2));
+                valid = ~isnan(dx) & ~isnan(dy);
+                if sum(valid) >= 2
+                    d_vals(k) = HERA.stats.cliffs_delta(dx(valid), dy(valid));
+                    r_vals(k) = HERA.stats.relative_difference(dx(valid), dy(valid));
+                end
+            end
 
-            %% 2. Configure Minimal BCa Run
+            %% 2. Configure Minimal Auto-B BCa Run
             cfg = HERA.default();
             cfg.timestamp = '20250101_000000';
             cfg.create_reports = false;
             cfg.create_csvs = false;
             cfg.quiet_mode = true;
+            cfg.num_workers = 1;
             cfg.system.target_memory = 500;
             cfg.bootstrap_ci.B_start = 50;
             cfg.bootstrap_ci.B_step = 50;
@@ -246,14 +258,26 @@ classdef NumericalEdgeCases
             cfg.bootstrap_ci.n_trials = 3;
             s = RandStream('mlfg6331_64', 'Seed', 7);
 
-            %% 3. Execute & Verify Finite, Ordered Bounds
+            %% 3. Execute & Verify Finite, Ordered Bounds and n<2 NaN Guards
             [~, ci_d, ci_r] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
-                all_data, d_val, r_val, [1, 2], numel(x), ...
+                all_data, d_vals, r_vals, pair_idx, numel(x), ...
                 cfg, {'M1'}, tempDir, tempDir, [], s, styles, lang, 'PoleNaN'));
-            testCase.verifyTrue(all(isfinite(ci_d(:))), 'Delta BCa CI must be finite');
-            testCase.verifyTrue(all(isfinite(ci_r(:))), 'RelDiff BCa CI must be finite');
-            testCase.verifyLessThanOrEqual(ci_d(1, 1, 1), ci_d(1, 2, 1), 'Delta BCa CI must not be inverted');
-            testCase.verifyLessThanOrEqual(ci_r(1, 1, 1), ci_r(1, 2, 1), 'RelDiff BCa CI must not be inverted');
+
+            % Pair 1 (n_valid = 6, skewed + NaN)
+            testCase.verifyTrue(all(isfinite(ci_d(1, :, 1))), 'Pair 1 Delta BCa CI must be finite');
+            testCase.verifyTrue(all(isfinite(ci_r(1, :, 1))), 'Pair 1 RelDiff BCa CI must be finite');
+            testCase.verifyLessThanOrEqual(ci_d(1, 1, 1), ci_d(1, 2, 1), 'Pair 1 Delta BCa CI must not be inverted');
+            testCase.verifyLessThanOrEqual(ci_r(1, 1, 1), ci_r(1, 2, 1), 'Pair 1 RelDiff BCa CI must not be inverted');
+
+            % Pair 2 (n_valid = 1 < 2 skip guard)
+            testCase.verifyTrue(all(isnan(ci_d(2, :, 1))), 'Pair 2 (n_valid<2) Delta BCa CI must be NaN');
+            testCase.verifyTrue(all(isnan(ci_r(2, :, 1))), 'Pair 2 (n_valid<2) RelDiff BCa CI must be NaN');
+
+            % Pair 3 (n_valid = 2 exact fallback)
+            testCase.verifyTrue(all(isfinite(ci_d(3, :, 1))), 'Pair 3 (n_valid=2) Delta BCa CI must be finite');
+            testCase.verifyTrue(all(isfinite(ci_r(3, :, 1))), 'Pair 3 (n_valid=2) RelDiff BCa CI must be finite');
+            testCase.verifyLessThanOrEqual(ci_d(3, 1, 1), ci_d(3, 2, 1), 'Pair 3 Delta BCa CI must not be inverted');
+            testCase.verifyLessThanOrEqual(ci_r(3, 1, 1), ci_r(3, 2, 1), 'Pair 3 RelDiff BCa CI must not be inverted');
         end
 
     end

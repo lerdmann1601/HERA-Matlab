@@ -108,10 +108,39 @@ classdef HybridSwitching
                 all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
                 cfg_ser, metric_names, tempDir, tempDir, manual_B, s, styles, lang, base_name));
 
-            %% 4. Assert Equivalence
+            %% 4. Assert Equivalence (Phase-3 Manual B)
             testCase.verifyEqual(ci_d_par, ci_d_ser, 'AbsTol', 1e-10, 'Parallel CI differs from Serial CI');
             testCase.verifyEqual(z0_d_par, z0_d_ser, 'AbsTol', 1e-10, 'Parallel z0 differs from Serial z0');
             testCase.verifyEqual(a_d_par, a_d_ser, 'AbsTol', 1e-10, 'Parallel acceleration differs from Serial acceleration');
+
+            %% 5. Phase-1 Auto-B precalc_a Equivalence (Parallel vs Serial)
+            cfg_par_auto = cfg_par;
+            cfg_par_auto.bootstrap_ci.B_start = 30;
+            cfg_par_auto.bootstrap_ci.B_step = 30;
+            cfg_par_auto.bootstrap_ci.B_end = 60;
+            cfg_par_auto.bootstrap_ci.n_trials = 2;
+            cfg_ser_auto = cfg_ser;
+            cfg_ser_auto.num_workers = 1;
+            cfg_ser_auto.bootstrap_ci = cfg_par_auto.bootstrap_ci;
+
+            s.reset();
+            [B_auto_par, ci_d_auto_par, ci_r_auto_par, z0_d_auto_par, a_d_auto_par, ~, a_r_auto_par] = ...
+                HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                cfg_par_auto, metric_names, tempDir, tempDir, [], s, styles, lang, base_name));
+
+            s.reset();
+            [B_auto_ser, ci_d_auto_ser, ci_r_auto_ser, z0_d_auto_ser, a_d_auto_ser, ~, a_r_auto_ser] = ...
+                HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                cfg_ser_auto, metric_names, tempDir, tempDir, [], s, styles, lang, base_name));
+
+            testCase.verifyEqual(B_auto_par, B_auto_ser, 'Auto-B selection differs between parallel and serial precalc_a');
+            testCase.verifyEqual(ci_d_auto_par, ci_d_auto_ser, 'AbsTol', 1e-10, 'Auto-B parallel Delta CI differs from serial');
+            testCase.verifyEqual(ci_r_auto_par, ci_r_auto_ser, 'AbsTol', 1e-10, 'Auto-B parallel RelDiff CI differs from serial');
+            testCase.verifyEqual(z0_d_auto_par, z0_d_auto_ser, 'AbsTol', 1e-10, 'Auto-B parallel z0 differs from serial');
+            testCase.verifyEqual(a_d_auto_par, a_d_auto_ser, 'AbsTol', 1e-10, 'Auto-B parallel Delta acceleration differs from serial');
+            testCase.verifyEqual(a_r_auto_par, a_r_auto_ser, 'AbsTol', 1e-10, 'Auto-B parallel RelDiff acceleration differs from serial');
         end
 
         function test_defaults_fallback(testCase, tempDir, styles, lang)

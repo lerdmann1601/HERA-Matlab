@@ -45,8 +45,8 @@ classdef BatchingAndRng
 
         function test_batching_bca_ci_bit_identity(testCase, tempDir, styles, lang)
             % Case: Memory-Aware Batching Bit-Identity for calculate_bca_ci
-            % Description: Verifies multi-batch and single-batch BCa CI, z0, and
-            %              acceleration estimates are exactly bit-identical.
+            % Description: Verifies multi-batch and single-batch BCa CI, z0, acceleration,
+            %              and Phase-1 auto-B stability estimates are exactly bit-identical.
 
             [n, all_data, ~, manual_B, cfg_batch, cfg_vec, s] = create_batching_fixture();
             d_vals_all = 0.5;
@@ -55,6 +55,7 @@ classdef BatchingAndRng
             metric_names = {'M1'};
             base_name = 'BatchTest';
 
+            %% 1. Phase-3 Final CI (Manual B)
             s.reset();
             [~, ci_batch, ~, z0_batch, a_batch] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
                 all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
@@ -68,6 +69,35 @@ classdef BatchingAndRng
             testCase.verifyEqual(ci_batch, ci_vec, 'AbsTol', 0, 'BCa CI must be bit-identical across batch sizes');
             testCase.verifyEqual(z0_batch, z0_vec, 'AbsTol', 0, 'BCa z0 must be bit-identical across batch sizes');
             testCase.verifyEqual(a_batch, a_vec, 'AbsTol', 0, 'BCa a must be bit-identical across batch sizes');
+
+            %% 2. Phase-1 Stability Search + Phase-3 Final CI (Auto B)
+            cfg_batch_p1 = cfg_batch;
+            cfg_batch_p1.bootstrap_ci.B_start = 100;
+            cfg_batch_p1.bootstrap_ci.B_step = 50;
+            cfg_batch_p1.bootstrap_ci.B_end = 150;
+            cfg_batch_p1.bootstrap_ci.n_trials = 2;
+            cfg_vec_p1 = cfg_vec;
+            cfg_vec_p1.bootstrap_ci = cfg_batch_p1.bootstrap_ci;
+
+            s.reset();
+            [B_p1_batch, ci_d_p1_batch, ci_r_p1_batch, z0_d_p1_batch, a_d_p1_batch, ~, ~, stab_p1_batch] = ...
+                HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                cfg_batch_p1, metric_names, tempDir, tempDir, [], s, styles, lang, base_name));
+
+            s.reset();
+            [B_p1_vec, ci_d_p1_vec, ci_r_p1_vec, z0_d_p1_vec, a_d_p1_vec, ~, ~, stab_p1_vec] = ...
+                HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals_all, rel_vals_all, pair_idx_all, n, ...
+                cfg_vec_p1, metric_names, tempDir, tempDir, [], s, styles, lang, base_name));
+
+            testCase.verifyEqual(B_p1_batch, B_p1_vec, 'AbsTol', 0, 'Auto-B selection must be bit-identical across Phase-1 batch sizes');
+            testCase.verifyEqual(stab_p1_batch.detailed_stability, stab_p1_vec.detailed_stability, 'AbsTol', 0, ...
+                'Phase-1 detailed stability must be bit-identical across batch sizes');
+            testCase.verifyEqual(ci_d_p1_batch, ci_d_p1_vec, 'AbsTol', 0, 'Auto-B Delta CI must be bit-identical across batch sizes');
+            testCase.verifyEqual(ci_r_p1_batch, ci_r_p1_vec, 'AbsTol', 0, 'Auto-B RelDiff CI must be bit-identical across batch sizes');
+            testCase.verifyEqual(z0_d_p1_batch, z0_d_p1_vec, 'AbsTol', 0, 'Auto-B z0 must be bit-identical across batch sizes');
+            testCase.verifyEqual(a_d_p1_batch, a_d_p1_vec, 'AbsTol', 0, 'Auto-B acceleration must be bit-identical across batch sizes');
         end
 
         function test_batching_bootstrap_ranking_bit_identity(testCase, tempDir, styles, lang)
