@@ -9,6 +9,11 @@ function save_results(results, shared_info, metric_names)
 %   for all metrics. Displays this table in the console and writes it to a 
 %   CSV file defined in shared_info.
 %
+% Workflow:
+%   1. Normalize localized header template and format rank, CI, and mean/SD strings sorted by final_rank.
+%   2. Print dynamically aligned ASCII summary table to console.
+%   3. Write quoted UTF-8 CSV header and append formatted result rows.
+%
 % Inputs:
 %   results      - Struct containing final ranks and CIs.
 %   shared_info  - Struct with file paths and general info.
@@ -41,6 +46,7 @@ function save_results(results, shared_info, metric_names)
     % Dynamic header
     metric_name_list_str = strjoin(metric_names, ', ');
     % Build the header string manually to support 1, 2, or 3 metrics
+    % Collapse multi-placeholder en.json templates to one '%s' so strjoin works for any metric count without sprintf mismatch.
     header_string = regexprep(lang.output.final_summary.header, '%s, %s, and %s', '%s'); % Base string
     header_string = regexprep(header_string, '%s, %s', '%s'); % Handle 2 metrics
     fprintf(['\n' header_string '\n\n'], metric_name_list_str);
@@ -62,10 +68,12 @@ function save_results(results, shared_info, metric_names)
         % Data for final ranking table
         table_data{r, 1} = sprintf('%d', point_estimate_ranks(idx));
         table_data{r, 2} = dataset_names{idx};
+        % Replace locale-dependent decimal commas with dots to preserve numeric format and CSV column alignment.
         table_data{r, 3} = sprintf('[%s, %s]', strrep(sprintf('%.2f', ci_lower_rank(idx)), ',', '.'), strrep(sprintf('%.2f', ci_upper_rank(idx)), ',', '.'));
         
         % Loop to add metric data
         for i = 1:num_metrics
+            % Normalize decimal separator to '.' for locale-independent CSV parsing.
             table_data{r, 3+i} = strrep(sprintf('%.3f ± %.3f', mean_metrics(idx, i), std_metrics(idx, i)), ',', '.');
         end
     end
@@ -95,11 +103,13 @@ function save_results(results, shared_info, metric_names)
 
     % Write the final results to a CSV file
     [~, fName, fExt] = fileparts(lang.files.results);
+    % Strip optional leading '%s_' prefix placeholder shared with localized templates before appending timestamp.
     fName = strrep(fName, '%s_', ''); 
     csv_filename_results = fullfile(csv_dir, [fName, '_', ts, fExt]);
 
     try
         % Write quoted UTF-8 header to CSV (closes file handle before writetable appends)
+        % Manual writelines + append avoids MATLAB table VariableNames mangling spaces/punctuation in localized headers.
         header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header_parts, 'UniformOutput', false);
         writelines(string(strjoin(header_quoted, ',')), csv_filename_results);
         

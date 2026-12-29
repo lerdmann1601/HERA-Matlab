@@ -9,6 +9,11 @@ function save_sensitivity(results, shared_info, metric_names)
 %   function outputs the consensus Borda rank and score, alongside the ranks 
 %   for each permutation. Saves to a CSV file.
 %
+% Workflow:
+%   1. Skip silently unless borda_results is populated.
+%   2. Map permutation indices to local metric labels and compute dynamic column widths.
+%   3. Print consensus-sorted sensitivity table to console and export quoted UTF-8 CSV.
+%
 % Inputs:
 %   results      - Struct containing borda_results and permutations.
 %   shared_info  - Struct with file paths and general info.
@@ -56,6 +61,8 @@ function save_sensitivity(results, shared_info, metric_names)
             perm_indices = results.selected_permutations(p, :);
             primary_hierarchy_indices = results.selected_permutations(1, :);
             % This local_indices lookup correctly handles 2 or 3 metrics
+            % selected_permutations stores global folder indices while metric_names holds only the selected
+            % subset in row-1 order; ismember maps global indices to local 1:M positions.
             [~, local_indices] = ismember(perm_indices, primary_hierarchy_indices);
             perm_names = metric_names(local_indices);
             col_name_full = strjoin(perm_names, ' -> ');
@@ -80,6 +87,7 @@ function save_sensitivity(results, shared_info, metric_names)
     
         % Prepare filename for the sensitivity report
         [~, fName, fExt] = fileparts(lang.files.sensitivity_details);
+        % Strip optional leading '%s_' prefix placeholder shared with localized templates before appending timestamp.
         fName = strrep(fName, '%s_', '');
         csv_filename_sensitivity = fullfile(csv_dir, [fName, '_', ts, fExt]);
         
@@ -126,6 +134,7 @@ function save_sensitivity(results, shared_info, metric_names)
             end
             
             % Write explicit UTF-8 header (closes file handle before writetable appends)
+            % Manual writelines + append avoids MATLAB table VariableNames mangling spaces/punctuation in localized headers.
             writelines(string(strjoin(header_list_csv, ',')), csv_filename_sensitivity);
             
             % Write accelerated data using writetable append

@@ -13,6 +13,11 @@ function print_header(thresholds, shared_info)
 %   - Win criteria explanations.
 %   - Bootstrap parameters summary.
 %
+% Workflow:
+%   1. Resolve metric metadata, subject counts, and optional fixed-threshold / SEM-cap flags.
+%   2. Print dataset/test overview and dynamic, fixed, or mixed effect-size thresholds.
+%   3. Print SEM lower bound, conjunctive win criteria, and bootstrap B-count summary.
+%
 % Inputs:
 %   thresholds  - Struct with the thresholds for Cliff's Delta and relative differences.
 %   shared_info - Struct with general information like metric and dataset names.
@@ -54,6 +59,8 @@ function print_header(thresholds, shared_info)
     if isfield(thresholds, 'fixed_rel_sem_cap') && ~isempty(thresholds.fixed_rel_sem_cap)
         fixed_rel_sem_cap = logical(thresholds.fixed_rel_sem_cap);
     end
+    % Re-resolve fixed_rel_raw from config so rel_thresh(i) > fixed_rel_raw(i) detects when the
+    % optional SEM lower bound raised the user's requested fixed threshold (printed as raw -> effective).
     if isfield(shared_info, 'config') && isstruct(shared_info.config)
         thr_spec = HERA.run.resolve_fixed_thresholds(shared_info.config, num_metrics, lang);
         fixed_rel_raw = thr_spec.fixed_rel;
@@ -99,6 +106,8 @@ function print_header(thresholds, shared_info)
     end
 
     % Relative Difference thresholds (Dynamic, Fixed, or Mixed)
+    % Fixed branches display effective rel_thresh (including any SEM cap), whereas dynamic branches
+    % display raw bootstrap rel_thresh_b because the SEM floor min_rel_thresh prints separately below.
     if all(is_fixed_rel)
         fprintf(['\n' lang.output.thresholds.rel_diff_header_fixed '\n']);
         for i = 1:num_metrics
@@ -150,6 +159,8 @@ function print_header(thresholds, shared_info)
     fprintf(['\n 2. ' lang.output.info.win_criterion2]);
     fprintf(['\n 3. ' lang.output.info.win_criterion3]);
 
+    % Check selected_B_thresholds == 0 for backward compatibility with callers omitting is_fixed_* flags
+    % (threshold bootstrapping is skipped with B = 0 whenever all thresholds are fixed).
     if all_fixed || shared_info.selected_B_thresholds == 0
         fprintf(['\n\n' lang.output.info.bootstrap_summary_thr_fixed '\n']);
     elseif any_fixed

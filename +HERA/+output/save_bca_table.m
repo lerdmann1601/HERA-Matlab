@@ -9,6 +9,11 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
 %   Prints a structured table of BCa correction factors (Bias z0, Skewness a)
 %   to the console and saves the data to a CSV file.
 %
+% Workflow:
+%   1. Resolve optional quiet_mode and write_csv flags.
+%   2. Format and print per-metric BCa factor summaries (median, mean, min, max) to console.
+%   3. Write quoted UTF-8 CSV header and append formatted summary rows when write_csv is true.
+%
 % Inputs:
 %   z0_d_all     - Bias correction factors for Cliff's Delta.
 %   a_d_all      - Skewness correction factors for Cliff's Delta.
@@ -21,6 +26,9 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
 %   ts           - Timestamp string for the filename.
 %   quiet_mode   - (Optional) Logical flag to suppress console output (default: false).
 %   write_csv    - (Optional) Logical flag to write the CSV file (default: true).
+%
+% Outputs:
+%   None (prints summary tables to console and writes BCa factors CSV file when write_csv is true).
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -70,6 +78,7 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
         fprintf(['\n' lang.bca.saving_csv '\n']);
     end
     [~, fName, fExt] = fileparts(lang.files.bca_factors);
+    % Strip optional leading '%s_' prefix placeholder shared with localized templates before appending timestamp.
     fName = strrep(fName, '%s_', ''); 
     csv_filename = fullfile(csv_dir, [fName, '_', ts, fExt]);
 
@@ -79,6 +88,7 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
                   lang.csv.headers.median, lang.csv.headers.mean, ...
                   lang.csv.headers.min, lang.csv.headers.max};
         % Write the quoted UTF-8 header using comma delimiter (matching the numeric rows below)
+        % Manual writelines + append avoids MATLAB table VariableNames mangling spaces/punctuation in localized headers.
         header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header, 'UniformOutput', false);
         writelines(string(strjoin(header_quoted, ',')), csv_filename);
         
@@ -123,6 +133,13 @@ end
 
 function stats_cells = format_factor_stats(vec)
 % FORMAT_FACTOR_STATS - Formats [median, mean, min, max] summary strings with explicit sign formatting.
+% Uses 'omitnan' so degenerate zero-variance pairs (NaN z0/a) do not turn the whole metric summary into NaN.
+%
+% Inputs:
+%   vec         - (double vector) Bias-correction (z0) or acceleration (a) values.
+%
+% Outputs:
+%   stats_cells - {1 x 4} cellstr of formatted median, mean, min, and max strings.
     stats_cells = { ...
         sprintf('%+.3f', median(vec, 'omitnan')), ...
         sprintf('%+.3f', mean(vec, 'omitnan')), ...

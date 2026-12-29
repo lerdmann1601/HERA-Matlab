@@ -10,6 +10,11 @@ function save_log(results, thresholds, config, shared_info)
 %   reasoning used by the HERA logic for ranking decisions.
 %   Saves to a CSV file and prints a formatted version to the console.
 %
+% Workflow:
+%   1. Format localized CI headers, select with-power vs no-power schema, and write UTF-8 CSV header.
+%   2. Build O(1) pair lookup table and collect mode-specific log rows with trailing sort_key.
+%   3. Sort globally by [metric, sort_key], print aligned console table, and append formatted CSV rows.
+%
 % Inputs:
 %   results     - Struct containing all statistical results and matrices.
 %   thresholds  - Struct with comparison thresholds.
@@ -27,6 +32,7 @@ function save_log(results, thresholds, config, shared_info)
     lang = shared_info.lang;
     metric_names = shared_info.metric_names;
     
+    % Format columns 7 (Cliff's Delta CI) and 10 (RelDiff CI) once on the local value-copy of lang.
     ci_val = shared_info.config.ci_level * 100;
     lang.output.log.headers_with_power{7} = ...
         sprintf(lang.output.log.headers_with_power{7}, ci_val);
@@ -66,6 +72,8 @@ function save_log(results, thresholds, config, shared_info)
         power_analysis_done = isfield(results, 'power_results') && ~isempty(results.power_results);
 
         % Define headers
+        % COLUMN-COUNT INVARIANT: num_log_cols is +1 wider than header_parts_log because the trailing
+        % column stores an internal sort_key for global stage ordering, stripped before console/CSV output.
         if power_analysis_done
             header_parts_log = lang.output.log.headers_with_power;
             csv_header = strjoin(cellfun(@(c) ['"' c '"'], header_parts_log, 'UniformOutput', false), ',');
@@ -145,6 +153,7 @@ function save_log(results, thresholds, config, shared_info)
 
         % After collecting all data, sort it for a structured and readable output.
         if ~isempty(log_data)
+            % Sentinel 99 pushes any unrecognized metric name deterministically to the end during sortrows.
             test_types = repmat(99, size(log_data, 1), 1);
             for i = 1:size(log_data, 1)
                 testname = log_data{i, 3};
@@ -222,6 +231,7 @@ function save_log(results, thresholds, config, shared_info)
                 for j = 1:numel(row_data)
                     cell_content = row_data{j};
                     if isnumeric(cell_content)
+                        % Column index legend: 4=p_obs, 5=alpha_k, 6=signed Cliff's d, 8=d_thresh, 9=rel_obs, 11=rel_thresh.
                         % Preserve precision for tiny non-zero p-values/alphas
                         if any(j == [4, 5])
                             if isfinite(cell_content) && cell_content > 0 && cell_content < 1e-4
@@ -277,6 +287,7 @@ function row = build_log_row(res, m_idx, k, is_sig, swap_flag, reason, sort_key,
     pair_row_idx = double(ctx.pair_lookup(i_idx, j_idx));
     if pair_row_idx == 0
         warning('HERA:Output:PairIndexNotFound', ctx.lang.warnings.pair_index_not_found, name_i, name_j);
+        % Fall back to row 1 after warning to prevent an index-0 crash during log export.
         pair_row_idx = 1;
     end
 
@@ -333,6 +344,7 @@ function [log_data, log_idx] = append_pooled_rows(log_data, log_idx, swap_detail
         p_losses = swap_details.pooled_losses;
         p_net = swap_details.pooled_net_scores;
     else
+        % Defensive recomputation: row sums = wins, column sums = losses, net = wins - losses (Copeland).
         w_mat = zeros(num_datasets_log, num_metrics);
         l_mat = zeros(num_datasets_log, num_metrics);
         for m_idx = 1:num_metrics
@@ -359,6 +371,8 @@ function [log_data, log_idx] = append_pooled_rows(log_data, log_idx, swap_detail
             i_idx = res{6}; j_idx = res{7};
             is_sig = ctx.all_sig_matrices{m_idx}(i_idx, j_idx) || ctx.all_sig_matrices{m_idx}(j_idx, i_idx);
             net_i = p_net(i_idx); net_j = p_net(j_idx);
+            % sort_key 1/2/3 mirrors calculate_ranking's M1_POOLED tie-break hierarchy:
+            % Copeland net score -> mean pairwise Cliff's d (beyond 1e-9 float tolerance) -> mean RelDiff.
             if net_i ~= net_j
                 reason = sprintf(ctx.lang.output.log.reason_pooled_net, net_i, net_j, p_wins(i_idx), p_wins(j_idx), p_losses(i_idx), p_losses(j_idx));
                 sort_key = 1;
@@ -395,6 +409,7 @@ function [log_data, log_idx] = append_m1_rows(log_data, log_idx, swap_details, m
 
         if wins_i ~= wins_j
             % Case 1: Decided directly by higher Metric 1 win count.
+            % Check for '%d' for backward compatibility with legacy/custom language packs lacking (%d vs %d).
             if contains(ctx.lang.output.log.reason_m1_wins, '%d')
                 reason = sprintf(ctx.lang.output.log.reason_m1_wins, wins_i, wins_j);
             else
@@ -491,6 +506,7 @@ function [log_data, log_idx] = append_m2_stage3b_rows(log_data, log_idx, swap_de
             elseif swap_details.cycle_m2
                 sort_key = 4; reason = ctx.lang.output.log.reason_m2_cycle;
             else
+                % Non-adjacent / separate-cluster pair prevented direct swap without cycle rollback.
                 sort_key = 4; reason = ctx.lang.output.log.reason_m3b_no_direct;
             end
         elseif metric1_neutral
@@ -533,6 +549,7 @@ function [log_data, log_idx] = append_m1_m3a_rows(log_data, log_idx, swap_detail
             if ctx.point_estimate_ranks(winner) < ctx.point_estimate_ranks(loser)
                 sort_key = 2; reason = ctx.lang.output.log.reason_m3_correct;
             else
+                % Non-adjacent pair could not be swapped in Stage 3A's single-pass adjacent rule.
                 sort_key = 4; reason = ctx.lang.output.log.reason_m3_no_direct;
             end
         elseif metric1_neutral
@@ -577,6 +594,7 @@ function [log_data, log_idx] = append_m1_m3b_rows(log_data, log_idx, swap_detail
             elseif swap_details.cycle_m3b
                 sort_key = 4; reason = ctx.lang.output.log.reason_m3_cycle;
             else
+                % Non-adjacent / separate-cluster pair prevented direct swap without cycle rollback.
                 sort_key = 4; reason = ctx.lang.output.log.reason_m3b_no_direct;
             end
         elseif metric1_neutral
@@ -650,6 +668,7 @@ function [log_data, log_idx] = append_m1_m2_m3_rows(log_data, log_idx, swap_deta
             end
         else
             % A previous metric already decided the rank. M3 is ignored regardless of its outcome.
+            % Credit M1 only when M1 was decisive and M2 did not overturn it; otherwise M2 decided this pair.
             is_swap_m2 = is_pair_in_list(swap_details.metric2_global_swaps, i_idx, j_idx);
             if ~metric1_neutral && ~is_swap_m2
                 sort_key = 6;
@@ -717,6 +736,14 @@ end
 
 function tf = is_pair_in_list(swap_list, i_idx, j_idx)
 % IS_PAIR_IN_LIST - Checks whether pair (i, j) appears in either orientation inside swap_list.
+% Bidirectional check is needed because swap_list rows are [winner, loser]-oriented, potentially reversed vs results_metric*.
+%
+% Inputs:
+%   swap_list    - [K x 2] double matrix of [winner, loser] dataset index pairs.
+%   i_idx, j_idx - (double) Dataset indices to search for regardless of orientation.
+%
+% Outputs:
+%   tf           - (logical) True if [i_idx, j_idx] or [j_idx, i_idx] occurs in swap_list.
     tf = ~isempty(swap_list) && ( ...
         any(all(swap_list == [i_idx, j_idx], 2)) || ...
         any(all(swap_list == [j_idx, i_idx], 2)));

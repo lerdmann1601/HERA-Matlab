@@ -11,6 +11,11 @@ function print_logic_steps(results, thresholds, config, shared_info)
 %   - Metric 2 Logic (if used): Compensatory corrections (M1_M2, M1_M2_M3) or lexicographic Stage 3B cluster resolution (M1_M3B_M3B).
 %   - Metric 3 / Logic 3A/3B (if used): Bounded tie-breaking (M1_M3A) and cluster refinement (M1_M3B, M1_M2_M3, M1_M3B_M3B).
 %
+% Workflow:
+%   1. Format localized CI header templates and unpack ranking/threshold diagnostics.
+%   2. Print either pooled Copeland summaries (M1_POOLED) or hierarchical Metric 1-3 stages.
+%   3. Render aligned ASCII swap tables via print_swap_table and print_ascii_table helpers.
+%
 % Inputs:
 %   results     - Struct containing logic details (swaps, intermediate ranks).
 %   thresholds  - Struct with thresholds for effect sizes and relative differences.
@@ -27,6 +32,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
     % Unpack necessary variables
     lang = shared_info.lang;
     
+    % Format columns 7 (Cliff's Delta CI) and 10 (RelDiff CI) once on the local value-copy of lang.
     ci_val = shared_info.config.ci_level * 100;
     lang.output.log.headers_no_power{7} = ...
         sprintf(lang.output.log.headers_no_power{7}, ci_val);
@@ -95,6 +101,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
             p_net = swap_details.pooled_net_scores;
             w_per_m = swap_details.wins_per_metric;
         else
+            % Row sums yield wins per dataset; column sums yield losses; net score = wins - losses (Copeland).
             w_per_m = zeros(num_datasets, num_metrics);
             l_per_m = zeros(num_datasets, num_metrics);
             for m_idx = 1:num_metrics
@@ -134,6 +141,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         i = swap_details.pairwise_swaps_metric1(k, 1);
         j = swap_details.pairwise_swaps_metric1(k, 2);
         % Checks if one dataset has more wins than the other
+        % Orient by total metric1_wins (not raw pair direction) to match Stage 1's primary sort key even under intransitivity.
         if swap_details.metric1_wins(i) > swap_details.metric1_wins(j) || swap_details.metric1_wins(j) > swap_details.metric1_wins(i)
             swap_count_metric1 = swap_count_metric1 + 1;
             % Format: [winner, loser, logic_code, p, d, r]
@@ -146,6 +154,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
     end
     % Logic 2: Tie-breaking by Stochastic Dominance (Cliff's Delta), aligned with calculate_ranking.
     safe_mean_m1 = mean_metrics(:, 1);
+    % Map NaN means to -Inf (matching calculate_ranking) so all-NaN datasets always lose mean tie-breaks.
     safe_mean_m1(isnan(safe_mean_m1)) = -Inf;
     for k = 1:(num_datasets - 1)
         for l = (k + 1):num_datasets
@@ -167,6 +176,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
                             is_l_better = true;
                         end
                     % Check Cliff's Delta (Logic 2a: beyond epsilon)
+                    % Flip d_val sign based on idx1 because results_metric1 stores each unordered pair once with d > 0 favoring idx1.
                     elseif (idx1 == k && d_val > d_epsilon) || (idx1 == l && d_val < -d_epsilon)
                         is_k_better = true;
                     elseif (idx1 == l && d_val > d_epsilon) || (idx1 == k && d_val < -d_epsilon)
@@ -182,6 +192,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
             end
         end
     end
+    % Deduplicate pairs and strip unused preallocated rows before printing.
     metric1_ranked_swaps = unique(metric1_ranked_swaps(1:swap_count_metric1, :), 'rows');
 
     % Console output for Metric 1
@@ -262,6 +273,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         % Filter the swaps_metric2 list to only those that were part of Logic 3A
         if ~isempty(pairwise_swaps_metric3_logicA) && ~isempty(swap_details.metric3_swaps_a)
              % Find rows in M2-swaps that match the pairs in metric3_swaps_a
+             % intersect joins executed tie-break pair indices back to M2 [p, d, r] stats (metric_idx = 2 indexes M2 CIs).
              [~, ia, ~] = intersect(pairwise_swaps_metric3_logicA(:,1:2), swap_details.metric3_swaps_a, 'rows');
              swaps_to_print = pairwise_swaps_metric3_logicA(ia,:);
         end
@@ -297,6 +309,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         swaps_to_print = zeros(0, 5);
 
         % Filter the swaps_metric2 list to only those that were executed by Logic 3B
+        % intersect joins executed cluster-resolution pair indices back to M2 [p, d, r] stats (metric_idx = 2 indexes M2 CIs).
         if ~isempty(pairwise_swaps_metric3_logicB) && ~isempty(swap_details.metric3_swaps_b)
             [~, ia, ~] = intersect(pairwise_swaps_metric3_logicB(:, 1:2), swap_details.metric3_swaps_b, 'rows');
             swaps_to_print = pairwise_swaps_metric3_logicB(ia, :);
@@ -347,6 +360,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
                 lang.output.tables.reldiff_short, lang.output.log.headers_no_power{10}};
             
             % Sorts the swaps to group them by the underlying logic (1 or 2).
+            % Default key 3 sorts unclassified wins last with blank prefix; sort_key > 2 gives Logic 3A precedence over 3B.
             sort_key = 3 * ones(size(pairwise_swaps_metric3, 1), 1);
             is_in_a = ismember(pairwise_swaps_metric3(:, 1:2), swap_details.metric3_swaps_a, 'rows');
             is_in_b = ismember(pairwise_swaps_metric3(:, 1:2), swap_details.metric3_swaps_b, 'rows');
@@ -395,6 +409,7 @@ function print_swap_table(swaps, metric_idx, has_prefix, header_parts, dataset_n
     for k = 1:n_rows
         i1 = swaps(k, 1);
         i2 = swaps(k, 2);
+        % Symmetric lookup because swap rows are [winner, loser]-oriented, possibly reversed relative to pair_idx_all.
         pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | ...
             (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1), 1);
         if has_prefix

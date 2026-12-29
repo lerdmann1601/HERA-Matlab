@@ -9,6 +9,11 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
 %   Prints the distribution of bootstrap ranks for each dataset to the console
 %   and saves the detailed stats to a CSV file.
 %
+% Workflow:
+%   1. Resolve optional quiet_mode and write_csv flags.
+%   2. Compute per-dataset rank frequencies sorted by final_rank and print ASCII summary table.
+%   3. Write quoted UTF-8 CSV header and append one row per observed (dataset, bootstrap_rank) pair.
+%
 % Inputs:
 %   final_bootstrap_ranks - [num_datasets x B] matrix of rank distributions.
 %   final_rank            - Vector of primary ranking for sorting output.
@@ -19,6 +24,9 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
 %   ts                    - Timestamp string.
 %   quiet_mode            - (Optional) Logical flag to suppress console output (default: false).
 %   write_csv             - (Optional) Logical flag to write the CSV file (default: true).
+%
+% Outputs:
+%   None (prints rank distribution table to console and writes CSV file when write_csv is true).
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -120,6 +128,7 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
     end
     % Define the output filename.
     [~, fName, fExt] = fileparts(lang.files.bootstrap_rank_csv);
+    % Strip optional leading '%s_' prefix placeholder shared with localized templates before appending timestamp.
     fName = strrep(fName, '%s_', '');
     csv_filename = fullfile(csv_dir, [fName, '_', ts, fExt]);
 
@@ -132,6 +141,7 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
                   lang.ranking.csv_frequency_count};     
         
         % Write the header using comma as delimiter (to match the data writetable below)
+        % Manual writelines + append avoids MATLAB table VariableNames mangling spaces/punctuation in localized headers.
         header_quoted = cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header, 'UniformOutput', false);
         writelines(string(strjoin(header_quoted, ',')), csv_filename);
         
