@@ -101,15 +101,19 @@ classdef RunExecution
             testCase.verifyLessThanOrEqual(bs_ram_split, bs_ram_only, ...
                 'Worker-aware splitting must never exceed the RAM-safe batch size');
 
-            % get_parfor_limit respects explicit cap and bounds active_workers
+            % get_parfor_limit returns 0 (client serial, no IPC) for <=1 worker and bounds active_workers
             [lim1, act1] = get_parfor_limit(struct('num_workers', 1));
-            testCase.verifyEqual(lim1, 1);
+            testCase.verifyEqual(lim1, 0);
             testCase.verifyEqual(act1, 1);
 
             [lim2, act2] = get_parfor_limit(struct('num_workers', 2));
             testCase.verifyLessThanOrEqual(lim2, 2);
             testCase.verifyGreaterThanOrEqual(act2, 1);
-            testCase.verifyLessThanOrEqual(act2, lim2);
+            if lim2 == 0
+                testCase.verifyEqual(act2, 1);
+            else
+                testCase.verifyLessThanOrEqual(act2, lim2);
+            end
         end
 
         function test_get_target_memory_bounds_and_overrides(testCase)
