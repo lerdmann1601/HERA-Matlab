@@ -226,6 +226,8 @@ else
                 idx2 = p_pair_idx_all(k_pre, 2);
                 [data_x_clean, data_y_clean, n_valid] = extract_clean_pair( ...
                     metric_mat_pre, idx1, idx2, has_nans_metric, num_subjects);
+                % Pass min_n = 3 because for n_valid <= 2 leave-one-out replicates the 3rd central
+                % moment is identically 0 (so a = 0 already); Phase 3 still handles n_valid == 2 explicitly.
                 col_a(k_pre) = compute_pair_jackknife_a( ...
                     data_x_clean, data_y_clean, n_valid, 3, is_delta_pre, jack_vec_limit, delta_mat_limit);
             end
@@ -243,6 +245,7 @@ else
                 idx2 = p_pair_idx_all(k_pre, 2);
                 [data_x_clean, data_y_clean, n_valid] = extract_clean_pair( ...
                     metric_mat_pre, idx1, idx2, has_nans_metric, num_subjects);
+                % Pass min_n = 3 to skip trivial n_valid == 2 jackknife calls whose acceleration 'a' is 0.
                 precalc_a(k_pre, m_pre) = compute_pair_jackknife_a( ...
                     data_x_clean, data_y_clean, n_valid, 3, is_delta_pre, jack_vec_limit, delta_mat_limit);
             end
@@ -256,12 +259,16 @@ else
     % outside the B-loop so Phase 1 launches a single parfor per B-step instead of
     % 2 * num_metrics * num_pairs fine-grained dispatches (100% bit-identical).
     [parfor_limit, active_workers_p1] = HERA.run.get_parfor_limit(config);
+    % Round through int32 to double so parfor task counts and substream strides are exact integers
+    % without floating-point remainders while staying double for downstream arithmetic.
     n_trials_int = double(int32(round(cfg_ci.n_trials)));
     trial_stride = max(1000, n_trials_int + 10);
     n_metric_eff = num_metrics * 2;
     total_tasks_p1 = n_metric_eff * n_trials_int;
     z1_p1 = norminv(alpha_level / 2);
     z2_p1 = norminv(1 - alpha_level / 2);
+    % Column order [Delta 1..M, RelDiff 1..M] matches pre_metric_data so heavier Cliff's Delta
+    % tasks are dispatched first for better dynamic parfor load balancing.
     p1_theta_hat = [p_d_vals_all, p_rel_vals_all];
 
     % Check for NaNs once per metric (checking original data once is enough) and
@@ -385,8 +392,10 @@ else
                 iqr_w = iqr(ci_widths_trial);
                 if med_w == 0
                     if iqr_w == 0
+                        % Zero median width with zero spread indicates perfectly stable degenerate CIs across trials.
                         stability_all_pairs(k) = 0;
                     else
+                        % Zero median width with positive spread implies unbounded relative dispersion (avoids 0/0 NaN).
                         stability_all_pairs(k) = Inf;
                     end
                 else
@@ -534,6 +543,9 @@ if isfield(config, 'bootstrap_ci') && isfield(config.bootstrap_ci, 'n_trials') .
         && ~isempty(config.bootstrap_ci.n_trials)
     n_trials_ci = double(config.bootstrap_ci.n_trials);
 end
+% phase1_span_ci strictly bounds the highest Phase-1 substream ID across both effect types and all
+% metrics to prevent cross-phase RNG overlap; chunk_stride_ci reserves 100,000 disjoint logical chunks
+% per pair (up to 100,000 * rng_chunk_size resamples) independent of batch count or worker topology.
 phase1_span_ci = 2 * num_metrics * max(1000, round(n_trials_ci) + 10);
 chunk_stride_ci = 100000;
 [parfor_limit_final, active_workers_final] = HERA.run.get_parfor_limit(config);
@@ -775,6 +787,35 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
     config, eff_delta_mat_limit, delta_mat_limit, ...
     alpha_level, z1, z2, s, task_idx)
 % RUN_BCA_STABILITY_TASK - Executes one (metric, effect_type, trial) stability task across all pairs.
+%
+% Inputs:
+%   task_all_data           - {1 x M} cell array of metric matrices (raw or Constant.Value).
+%   p_pair_idx_all          - [P x 2] dataset pair index matrix.
+%   p1_theta_hat            - [P x 2M] observed effect sizes ([Delta 1..M, RelDiff 1..M]).
+%   precalc_a               - [P x 2M] precomputed jackknife acceleration factors.
+%   has_nans_metric_p1      - [1 x M] logical mask indicating metrics containing NaNs.
+%   p1_clean_x, p1_clean_y  - {P x M} cell arrays of pairwise-clean vectors (populated only for NaN metrics).
+%   p1_n_boot               - [P x M] valid paired sample counts per pair and metric.
+%   num_subjects            - (double) Total subject count n.
+%   num_metrics             - (double) Number of metrics M.
+%   num_pairs               - (double) Number of unique dataset pairs P.
+%   n_trials_int            - (double) Exact integer trial count per B step.
+%   trial_stride            - (double) Substream stride separating (metric, effect_type) blocks.
+%   B_ci_current            - (double) Candidate bootstrap sample count B for this step.
+%   batch_sz_delta_clean    - (double) Batch size for NaN-free Cliff's Delta resampling.
+%   num_batches_delta_clean - (double) Batch count for NaN-free Cliff's Delta resampling.
+%   batch_sz_rel_clean      - (double) Batch size for NaN-free RelDiff resampling.
+%   num_batches_rel_clean   - (double) Batch count for NaN-free RelDiff resampling.
+%   config                  - (struct) Pipeline configuration (RAM/batching heuristics).
+%   eff_delta_mat_limit     - (double) Effective Cliff's Delta crossover limit for RAM estimation.
+%   delta_mat_limit         - (double or []) Crossover limit forwarded to HERA.stats.cliffs_delta.
+%   alpha_level             - (double) Two-sided significance level (1 - ci_level).
+%   z1, z2                  - (double) Standard normal lower/upper quantiles for alpha_level.
+%   s                       - (RandStream) Substream-capable RNG stream.
+%   task_idx                - (double) Linear parfor index encoding (metric_idx, trial t).
+%
+% Outputs:
+%   col_widths              - [P x 1] BCa confidence interval widths for this task (NaN for invalid pairs).
     % Logic to determine effect type, metric index, and trial index
     metric_idx = floor((task_idx - 1) / n_trials_int) + 1;
     t = mod(task_idx - 1, n_trials_int) + 1;
@@ -833,6 +874,8 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
             end
         elseif num_pairs * B_ci_current * 8 <= 16 * 1024^2
             % Multi-batch case with modest accumulation buffer (<= 16 MB/worker): reuse indices per batch.
+            % Capping [num_pairs x B_ci_current] doubles at 16 MB/worker bounds peak RAM before falling
+            % back to the strictly O(B) pair-outer loop below.
             boot_stats_all = NaN(num_pairs, B_ci_current);
             s_worker = s;
             s_worker.Substream = substream_id;
@@ -880,6 +923,9 @@ function col_widths = run_bca_stability_task(task_all_data, p_pair_idx_all, p1_t
                 col_y = data_mat(:, idx2);
 
                 % RNG: Deterministic substream based on EffectType and Trial index.
+                % Resetting Substream inside the pair loop is mandatory here: loop order is inverted
+                % relative to Branches 1 & 2 to stay O(B) in RAM, so each pair must replay the exact
+                % same boot_indices stream to remain bit-identical across memory tiers.
                 s_worker = s;
                 s_worker.Substream = substream_id;
                 % Initialize accumulation vector
@@ -1024,11 +1070,15 @@ function [ci_lo, ci_hi, z0] = compute_bca_interval(boot_stats, theta_hat, a, B_c
 %   z0           - (double) Bias-correction factor (0 if non-finite).
     % If z0 is non-finite (e.g., all samples on one side of theta_hat),
     % set z0 = 0 to disable bias correction while retaining acceleration (a).
+    % Efron & Tibshirani (1993) bias correction z0 = Phi^-1(#{theta*_b < theta_hat} / B) using
+    % strict '<'; proportions of 0 or 1 yield norminv(0) = -Inf or norminv(1) = +Inf.
     z0 = norminv(sum(boot_stats < theta_hat) / B_ci);
     if ~isfinite(z0), z0 = 0; end
 
     % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite
     % values, or inverted quantiles by falling back to standard percentiles.
+    % BCa skewness-adjusted quantiles are Phi(z0 + (z0 + z_k) / (1 - a*(z0 + z_k)));
+    % when denom_k <= 0 the adjustment crosses its vertical asymptote and flips into the wrong tail.
     denom1 = 1 - a * (z0 + z1);
     denom2 = 1 - a * (z0 + z2);
     if denom1 <= 0 || ~isfinite(denom1)
@@ -1047,6 +1097,8 @@ function [ci_lo, ci_hi, z0] = compute_bca_interval(boot_stats, theta_hat, a, B_c
     end
 
     sorted_boots = sort(boot_stats);
+    % Use floor() for the lower index and ceil() for the upper index to conservatively widen the
+    % discrete empirical interval on finite B (preventing coverage shortfall); clamp to [1, B_ci].
     idx_lo = min(B_ci, max(1, floor(B_ci * a1)));
     idx_hi = min(B_ci, max(1, ceil(B_ci * a2)));
     ci_lo = sorted_boots(idx_lo);
@@ -1055,6 +1107,17 @@ end
 
 function ci_width = compute_bca_ci_width(boot_stats, theta_hat, a, B_ci_current, alpha_level, z1, z2)
 % COMPUTE_BCA_CI_WIDTH - Computes BCa confidence interval width from bootstrap distribution.
+%
+% Inputs:
+%   boot_stats   - [1 x B] or [B x 1] bootstrap replicate effect sizes.
+%   theta_hat    - (double) Observed sample effect size.
+%   a            - (double) Jackknife acceleration constant.
+%   B_ci_current - (double) Number of valid bootstrap replicates used.
+%   alpha_level  - (double) Two-sided tail significance level (1 - ci_level).
+%   z1, z2       - (double) Standard normal quantiles for lower and upper tails.
+%
+% Outputs:
+%   ci_width     - (double) Interval width (ci_hi - ci_lo).
     [ci_lo, ci_hi] = compute_bca_interval(boot_stats, theta_hat, a, B_ci_current, alpha_level, z1, z2);
     ci_width = ci_hi - ci_lo;
 end

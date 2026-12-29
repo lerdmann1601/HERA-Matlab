@@ -31,6 +31,7 @@ function [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_va
 %   all_data      - Cell array of data matrices for each metric (1, 2, or 3).
 %   num_subjects  - Number of subjects.
 %   config        - Struct with all configuration parameters (including 'config.bootstrap_thresholds' and optional 'config.system' limits).
+%   graphics_dir  - (string) Output folder for threshold convergence and distribution plots.
 %   manual_B      - (Optional) Manually set number of bootstrap repetitions (B). 
 %   s             - Random number stream for reproducibility.
 %   styles        - Struct with plot styling information.
@@ -39,6 +40,7 @@ function [d_thresh, rel_thresh, rel_thresh_b, min_rel_thresh, d_vals_all, rel_va
 % Outputs:
 %   d_thresh           - Vector of Cliff's Delta thresholds per metric.
 %   rel_thresh         - Vector of relative difference thresholds per metric.
+%   rel_thresh_b       - Vector of raw bootstrap relative difference thresholds prior to SEM capping (NaN where fixed).
 %   min_rel_thresh     - Vector of SEM-based minimum thresholds per metric.
 %   d_vals_all         - Matrix of all calculated Cliff's Delta values.
 %   rel_vals_all       - Matrix of all calculated relative differences.
@@ -155,6 +157,8 @@ for metric_idx = 1:num_metrics
     if abs(grand_mean) <= zero_tol || isnan(grand_mean) || isnan(median_sem)
         min_rel_dynamic(metric_idx) = 0;
     else
+        % Relative half-width of the two-sided CI of the mean: differences below this noise floor
+        % cannot be reliably distinguished from sampling uncertainty.
         min_rel_dynamic(metric_idx) = (multiplier * median_sem) / abs(grand_mean);
     end
 end
@@ -341,6 +345,8 @@ else
             end
 
             % Estimate threshold (Lower CI bound)
+            % Using the lower alpha/2 quantile of bootstrapped medians yields a conservative
+            % data-driven practical-relevance floor rather than an inflated point median.
             ci_tmp = quantile(bootstat, [alpha_level / 2, 1 - alpha_level / 2]);
             thr_tasks(task_idx) = ci_tmp(1);
         end
@@ -356,6 +362,7 @@ else
             % Skip calculation if no valid data
             if isempty(vals_cell{m}) || n_vals_vec(m) < 2
                 temp_stability_vector(m) = 0; % Or handle as needed
+                % Insufficient pairs prevent resampling; 0 avoids injecting NaN into overall_stability_thr.
                 continue;
             end
 
@@ -366,8 +373,10 @@ else
 
             if med_thr == 0
                 if iqr_thr == 0
+                    % Zero median threshold with zero spread indicates perfectly stable trials.
                     temp_stability_vector(m) = 0;
                 else
+                    % Zero median threshold with positive spread implies unbounded relative instability (avoids 0/0 NaN).
                     temp_stability_vector(m) = Inf;
                 end
             else
@@ -528,6 +537,8 @@ else
             && ~isempty(config.bootstrap_thresholds.n_trials)
         n_trials_thr = double(config.bootstrap_thresholds.n_trials);
     end
+    % phase1_span clears the maximum substream index used during Phase 1 stability trials;
+    % spacing metrics by 2 * chunk_stride and Delta vs RelDiff by chunk_stride prevents collisions.
     phase1_span = 2 * num_metrics * max(1000, round(n_trials_thr) + 10);
     chunk_stride = 100000;
 
@@ -634,5 +645,6 @@ function [thr_val, bootstat] = run_final_threshold_bootstrap(vals_clean, stream_
     end
 
     bootstat = [results_cell{:}];
+    % Lower alpha/2 quantile gives a conservative data-driven practical-relevance threshold.
     thr_val = quantile(bootstat, alpha_level / 2);
 end

@@ -13,6 +13,10 @@ function version_str = get_version()
 %   The fallback version is currently defined as 'v1.6.0'. 
 %   Please make sure to update this version if a new tag is created!
 %
+% Workflow:
+%   1. Return fallback_version immediately inside deployed standalone/Python runtimes.
+%   2. Otherwise query the latest Git tag at the HERA package root, falling back safely on error.
+%
 % Outputs:
 %   version_str - (char) The version string (e.g., 'v1.6.0').
 %

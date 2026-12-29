@@ -76,6 +76,7 @@ end
         data_metric = all_data{m};
         has_nans_metric = any(isnan(data_metric), 'all');
         alpha_base = config.alphas(m);
+        % Subtract 1e-9 boundary tolerance so values equal to the threshold pass despite IEEE-754 rounding (matches calculate_ranking).
         d_thr_eff = thresholds.d_thresh(m) - 1e-9;
         r_thr_eff = thresholds.rel_thresh(m) - 1e-9;
         d_zero_tol = 1e-12; % Floating-point guard so near-zero Cliff's d never counts as a directional win

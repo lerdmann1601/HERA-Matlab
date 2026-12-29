@@ -317,6 +317,7 @@ else
     % Condorcet cycle in pairwise Cliff's Delta (multiple adjacent-consistent fixed points),
     % convergence selects a unique fixed point independent of arbitrary input column order.
     safe_mean_m1 = mean_metric1;
+    % Map NaN means to -Inf so all-NaN datasets deterministically sort last under descending sortrows.
     safe_mean_m1(isnan(safe_mean_m1)) = -Inf;
     [~, final_order] = sortrows([-metric1_wins, -safe_mean_m1], [1, 2]);
 
@@ -352,6 +353,7 @@ else
                             should_swap = true;
                         end
                     % Swap if j stochastically dominates i (beyond epsilon).
+                    % d_val is oriented as (col 1 vs col 2) in pair_idx_all, so j beats i when d_val < -eps (i is col 1) or d_val > +eps (j is col 1).
                     elseif (i == pair_idx_all(row_idx, 1) && d_val < -d_epsilon) || (j == pair_idx_all(row_idx, 1) && d_val > d_epsilon)
                         should_swap = true;
                     % Swap if Cliff's d is practically identical (within epsilon) but j has a higher mean.
@@ -563,6 +565,14 @@ end
 
 function msg_fmt = get_ranking_err_fmt(lang, key, fallback)
 % GET_RANKING_ERR_FMT - Returns localized error format string from lang.errors with fallback.
+%
+% Inputs:
+%   lang     - (struct) Localized language pack.
+%   key      - (char) Error key to look up under lang.errors.
+%   fallback - (char) Default English format string if key is absent.
+%
+% Outputs:
+%   msg_fmt  - (char) Resolved format string.
     msg_fmt = fallback;
     if isfield(lang, 'errors') && isfield(lang.errors, key)
         msg_fmt = lang.errors.(key);
@@ -589,6 +599,7 @@ function [final_order, swaps_a] = run_stage3a_swaps(final_order, sig_neutral_ref
     else
         swaps_a = zeros(0, 2);
     end
+    % Logic 3A is a strictly one-pass, single-step local tie-break (unlike iterative Logic 3B) to prevent multi-rank cascades.
     has_moved = false(1, num_datasets); % Prevents a dataset from being moved multiple times.
     for idx = 1:(num_datasets - 1)
         d1 = final_order(idx);

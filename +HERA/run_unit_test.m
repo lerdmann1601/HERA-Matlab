@@ -199,6 +199,7 @@ end
 end
 
 function cleanup_test_runner()
+% CLEANUP_TEST_RUNNER - RAII callback closing the diary and shutting down the active parallel pool.
     % Ensures diary is closed and parallel pool is shut down even on test failure.
     diary off;
     delete(gcp('nocreate'));

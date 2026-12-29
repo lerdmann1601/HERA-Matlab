@@ -332,6 +332,7 @@ else
             if endsWith(prep_arg, ".json", "IgnoreCase", true)
                 [~, ~, prep_files] = HERA.prepare_data(char(prep_arg));
                 if ~isstruct(prep_files) || ~isfield(prep_files, 'data_file') || isempty(prep_files.data_file)
+                    % In headless batch mode, omitting output_dir would silently discard the prepared composite matrix.
                     error('HERA:StartRanking:MissingOutputDir', '%s', lang.prepare_data.error_missing_output_dir_batch);
                 end
             elseif any(strcmpi(prep_arg, ["true", "1", "interactive"]))
@@ -503,6 +504,14 @@ end % End of start_ranking function
 
 % Helper Function to parse command-line arguments
 function args = parse_args(lang, options)
+% PARSE_ARGS - Parses and validates optional name-value CLI arguments for HERA.start_ranking.
+%
+% Inputs:
+%   lang    - (struct) Localized language pack for validation errors.
+%   options - Name-Value CLI flags (configFile, runtest, logPath, convergence, prepare, sims, exitOnComplete).
+%
+% Outputs:
+%   args    - (struct) Validated argument structure with numeric scalar sims.
     arguments
         lang (1,1) struct
         options.configFile (1,1) string = ""
@@ -513,6 +522,7 @@ function args = parse_args(lang, options)
         options.sims = 15
         options.exitOnComplete (1,1) logical = isdeployed
     end
+    % Accept char/string integers because compiled standalone CLI binaries pass all flags as strings.
     if ischar(options.sims) || isstring(options.sims)
         parsed_sims = str2double(options.sims);
         if isnan(parsed_sims) || ~isfinite(parsed_sims) || parsed_sims < 1 || parsed_sims ~= floor(parsed_sims)

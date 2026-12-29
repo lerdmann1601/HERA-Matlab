@@ -102,6 +102,7 @@ styles.font.title = 12; styles.font.label = 11;
 styles.font.tick = 10; styles.font.text = 10; styles.font.small_text = 9;
 
 % Specific settings for Win-Loss-Matrix 
+% Four intensity/gray tiers correspond to the four statistical power quartiles [0-25%, 25-50%, 50-75%, 75-100%].
 styles.win_loss.intensities = [0.3, 0.45, 0.7, 1.0]; % For good contrast
 styles.win_loss.gray_values = [0.15, 0.3, 0.6, 0.9];
 styles.win_loss.diag_color  = [0.95, 0.95, 0.95];
@@ -192,6 +193,12 @@ function palette = get_standard_sankey_palette(num_datasets)
 %   across the trimmed sub-range [0.06, 0.94] to avoid near-black dark navy and maroon
 %   endpoints while keeping a vibrant, non-cyclic blue-to-red spectrum distinct from
 %   the colourblind Okabe-Ito / Paul Tol themes.
+%
+% Inputs:
+%   num_datasets - (double) Non-negative integer count of datasets N.
+%
+% Outputs:
+%   palette      - [N x 3] RGB color matrix in [0, 1].
 
 arguments
     num_datasets (1,1) double {mustBeNonnegative, mustBeInteger}
@@ -225,6 +232,12 @@ function palette = get_colourblind_sankey_palette(num_datasets)
 %                 22 official stops from #6F4C9B to #DA2222; Tol, 2021), explicitly
 %                 designed for continuous linear interpolation without near-white or
 %                 near-black contrast loss.
+%
+% Inputs:
+%   num_datasets - (double) Non-negative integer count of datasets N.
+%
+% Outputs:
+%   palette      - [N x 3] RGB color matrix in [0, 1].
 
 arguments
     num_datasets (1,1) double {mustBeNonnegative, mustBeInteger}

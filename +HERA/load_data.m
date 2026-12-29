@@ -27,6 +27,7 @@ function [is_valid, all_data, dataset_names, num_subjects, num_datasets, pair_id
 %   userInput     - (struct) Contains settings (folderPath, fileType, metric_names) or direct data (custom_data).
 %   lang          - (struct) The language pack containing all strings for displaying messages.
 %   dataset_names - (cell, optional) Custom names for datasets when using custom_data.
+%                   (Passed as an optional field inside userInput, not as a 3rd positional argument.)
 %
 % Outputs:
 %   is_valid      - (boolean) A flag indicating whether the data is valid and the analysis should proceed.
@@ -284,6 +285,7 @@ end
         else
             % Interactive confirmation using centralized UserInterface helper
             fprintf(['\n' lang.load_data.note_enter_key '\n']);
+            % Strip trailing "(%s/%s) [%s]:" format suffix because UserInterface.get_yes_no_input appends it itself.
             prompt_base = regexprep(lang.load_data.prompt_continue, '\s*\(%s/%s\)\s*\[%s\]:\s*$', '');
             should_continue = HERA.start.UserInterface.get_yes_no_input(prompt_base, true, lang);
             

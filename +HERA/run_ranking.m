@@ -179,6 +179,11 @@ function results = run_ranking(userInput)
 end
 
 function cleanup_run_resources(orig_stream, existing_figs)
+% CLEANUP_RUN_RESOURCES - RAII cleanup restoring diary, global RandStream, and closing leaked off-screen figures.
+%
+% Inputs:
+%   orig_stream   - (RandStream or []) Original global RNG stream captured prior to the run.
+%   existing_figs - Array of figure handles open before run_ranking started (preserved on exit).
     diary('off');
     if ~isempty(orig_stream)
         try
@@ -187,6 +192,7 @@ function cleanup_run_resources(orig_stream, existing_figs)
         end
     end
     % Close any invisible figures created during this run that remained open on early abort
+    % Restricting to Visible='off' ensures user-opened interactive figures are never closed.
     try
         current_figs = findall(groot, 'Type', 'figure');
         new_figs = setdiff(current_figs, existing_figs);

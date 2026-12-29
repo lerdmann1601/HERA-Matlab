@@ -30,11 +30,13 @@ arguments
     dataset_names (1,:) cell
 end
 
+    %% 1. Point Assignment (Borda Count)
     [num_datasets, num_perms] = size(all_permutation_ranks);
     
     % Point assignment (Borda Count). Rank 1 -> N-1 points, ..., Rank N -> 0 points.
     points_per_rank = (num_datasets - 1):-1:0;
     
+    %% 2. Aggregation
     % Calculate total points per dataset
     total_points = zeros(num_datasets, 1);
     for d = 1:num_datasets
@@ -44,28 +46,34 @@ end
         end
     end
     
+    %% 3. Normalization
     % Maximum achievable score (for normalization)
     max_possible_points = (num_datasets - 1) * num_perms;
     
     % Calculate the final "consensus score" as a percentage
     if max_possible_points == 0
+        % Occurs when N == 1 or num_perms == 0; return unanimous 100% and avoid 0/0 NaN.
         borda_score = repmat(100, num_datasets, 1);
     else
         borda_score = (total_points / max_possible_points) * 100;
     end
     
+    %% 4. Final Ranking & Tie Diagnostics
     % Final ranking based on the score (exact ties preserve deterministic input order)
     [~, sorted_indices] = sort(borda_score, 'descend');
     final_borda_rank = zeros(num_datasets, 1);
     final_borda_rank(sorted_indices) = 1:num_datasets;
 
     % Detect exact Borda score ties for transparent downstream reporting
+    % Round to 9 decimals to suppress IEEE-754 division drift so mathematically equal scores tie reliably.
     rounded_scores = round(borda_score, 9);
     tied_mask = false(num_datasets, 1);
     for d = 1:num_datasets
         tied_mask(d) = sum(rounded_scores == rounded_scores(d)) > 1;
     end
     has_ties = any(tied_mask);
+
+    %% 5. Distribution Analysis & Result Assembly
 
     % Calculate rank distribution for the lollipop plot
     % Stores how often each dataset achieved each rank

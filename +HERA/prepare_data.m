@@ -303,6 +303,12 @@ end
 %% Local Helper: Canonical Path Key for Overwrite Guard
 function key = canonical_path_key(filepath)
 % CANONICAL_PATH_KEY - Normalizes a file path for OS-aware equality comparison (JVM-free).
+%
+% Inputs:
+%   filepath - (char or string) File path to resolve and normalize.
+%
+% Outputs:
+%   key      - (char) Absolute normalized path key (lowercased on Windows/macOS).
     [folder, name, ext] = fileparts(char(filepath));
     if isempty(folder)
         folder = pwd;
@@ -315,6 +321,7 @@ function key = canonical_path_key(filepath)
         end
     end
     key = char(fullfile(folder, [name, ext]));
+    % Windows and default macOS filesystems are case-insensitive, so differing case still refers to the same file.
     if ispc || ismac
         key = lower(key);
     end
@@ -323,6 +330,20 @@ end
 %% Local Helper: Load and Validate Metric Files (Exact Parity with HERA.load_data)
 function [all_data, dataset_names, first_subject_ids, subject_col_name, input_file_paths] = load_metric_files(folderPath, file_ext, metric_names, lang, quiet)
 % LOAD_METRIC_FILES - Reads CSV/XLSX metric tables and enforces subject-ID & header alignment.
+%
+% Inputs:
+%   folderPath   - (char) Folder containing metric table files.
+%   file_ext     - (char) File extension ('.csv' or '.xlsx').
+%   metric_names - {1 x M} cell array of metric filename stems.
+%   lang         - (struct) Localized language pack.
+%   quiet        - (logical) Suppresses per-file progress console output when true.
+%
+% Outputs:
+%   all_data          - {1 x M} cell array of aligned [n x N] double matrices.
+%   dataset_names     - {1 x N} cell array of candidate column headers.
+%   first_subject_ids - [n x 1] string vector of reference Subject IDs.
+%   subject_col_name  - (char) Header name of the Subject ID column.
+%   input_file_paths  - {1 x M} cell array of full source file paths (for overwrite guard).
     num_metrics = numel(metric_names);
     all_data = cell(1, num_metrics);
     input_file_paths = cell(1, num_metrics);
@@ -374,6 +395,14 @@ end
 %% Local Helper: Sanitize Config Payload for JSON Report
 function out_cfg = sanitize_report_config(cfg, metric_names, out_ext)
 % SANITIZE_REPORT_CONFIG - Builds a compact, reproducible config summary for JSON reporting.
+%
+% Inputs:
+%   cfg          - (struct) Effective prepare_data configuration struct.
+%   metric_names - (cellstr) Resolved metric names included in the composite.
+%   out_ext      - (char) Output file extension ('.csv' or '.xlsx').
+%
+% Outputs:
+%   out_cfg      - (struct) Serializable subset of configuration fields for JSON export.
     out_cfg = struct();
     out_cfg.metric_names = metric_names;
     out_cfg.composite_name = cfg.composite_name;
@@ -390,6 +419,12 @@ end
 %% Local Helper: Write Human-Readable TXT Preparation Report
 function write_text_report(report_path, diag, data_file, lang)
 % WRITE_TEXT_REPORT - Writes a structured UTF-8 plain-text diagnostic summary of preparation.
+%
+% Inputs:
+%   report_path - (char) Destination path for the .txt preparation report.
+%   diag        - (struct) Aggregation diagnostics struct returned by HERA.stats.aggregate_metrics.
+%   data_file   - (char) Path to the exported composite data table.
+%   lang        - (struct) Localized language pack containing prepare_data report strings.
     lp = lang.prepare_data;
     header_lines = [ ...
         "========================================================================";

@@ -218,6 +218,7 @@ else
         bytes_per_double = 8;
         bytes_per_int = 4;
         if n_subj_b * n_subj_b < eff_delta_mat_limit
+            % Reserve 2 * n^2 bytes for the two 1-byte logical (n x n x B) comparison masks in cliffs_delta.
             delta_3d_bytes = 2 * n_subj_b * n_subj_b;
         else
             delta_3d_bytes = 0;
@@ -241,7 +242,7 @@ else
             end
         else
             parfor (t_b = 1:n_trials_int, parfor_limit)
-                ci_widths_b(t_b, :) = run_rank_stability_trial(all_data, thresholds, config, ... %#ok<PFBNS>
+                ci_widths_b(t_b, :) = run_rank_stability_trial(all_data, thresholds, config, ... %#ok<PFBNS> Read-only cell array broadcast once per worker across stability trials
                     dataset_names, pair_idx_all, lang, num_datasets_b, n_subj_b, num_metrics, ...
                     Br_b, num_batches_par, BATCH_SIZE_PAR, has_nans_all, delta_mat_limit, ...
                     ci_lower_bound, ci_upper_bound, s, t_b);
@@ -252,6 +253,8 @@ else
         iqr_widths = iqr(ci_widths_b, 1);
 
         % The final stability value is the maximum of the IQR widths (absolute stability).
+        % Absolute max(IQR) is used instead of IQR/Median because discrete rank CI widths are often 0
+        % for stable top/bottom ranks (causing 0/0), and the least-stable dataset governs convergence.
         stability_vector_b(b_idx) = max(iqr_widths, [], 'all', 'omitnan');
         final_b_idx = b_idx; % Keep track of the last executed index.
 
@@ -469,6 +472,29 @@ function ci_width_row = run_rank_stability_trial(trial_all_data, thresholds, con
     Br_b, num_batches_par, BATCH_SIZE_PAR, has_nans_all, delta_mat_limit, ...
     ci_lower_bound, ci_upper_bound, s, t_b)
 % RUN_RANK_STABILITY_TRIAL - Executes one cluster-bootstrap stability trial for a candidate B.
+%
+% Inputs:
+%   trial_all_data  - {1 x M} cell array of raw metric matrices [n x N].
+%   thresholds      - (struct) Effect-size thresholds (d_thresh, rel_thresh).
+%   config          - (struct) Pipeline configuration including ranking_mode.
+%   dataset_names   - {1 x N} cell array of dataset labels.
+%   pair_idx_all    - [P x 2] dataset pair index matrix.
+%   lang            - (struct) Localized language pack.
+%   num_datasets_b  - (double) Number of datasets N.
+%   n_subj_b        - (double) Number of subjects n.
+%   num_metrics     - (double) Number of metrics M.
+%   Br_b            - (double) Candidate bootstrap sample count B.
+%   num_batches_par - (double) Number of memory-safe inner batches.
+%   BATCH_SIZE_PAR  - (double) Resamples processed per inner batch.
+%   has_nans_all    - (logical) Selects NaN-aware vs vectorized effect-size path.
+%   delta_mat_limit - (double or []) Crossover limit forwarded to HERA.stats.cliffs_delta.
+%   ci_lower_bound  - (double) Lower rank CI quantile (alpha / 2).
+%   ci_upper_bound  - (double) Upper rank CI quantile (1 - alpha / 2).
+%   s               - (RandStream) Substream-capable RNG stream.
+%   t_b             - (double) Trial index used as deterministic Substream ID.
+%
+% Outputs:
+%   ci_width_row    - [1 x N] rank confidence interval width per dataset for this trial.
     % Each parallel worker gets its own reproducible substream of the random number generator.
     s_worker = s;
     s_worker.Substream = t_b;
