@@ -32,6 +32,14 @@ end
 
     %% 1. Point Assignment (Borda Count)
     [num_datasets, num_perms] = size(all_permutation_ranks);
+    if numel(dataset_names) ~= num_datasets || ...
+            (~isempty(all_permutation_ranks) && ...
+             (~isreal(all_permutation_ranks) || any(~isfinite(all_permutation_ranks), 'all') || ...
+              any(all_permutation_ranks ~= floor(all_permutation_ranks), 'all') || ...
+              any(all_permutation_ranks < 1 | all_permutation_ranks > num_datasets, 'all')))
+        lang = HERA.get_language();
+        error('HERA:BordaRanking:InvalidInput', lang.errors.borda_invalid_input, num_datasets, num_datasets);
+    end
     
     % Point assignment (Borda Count). Rank 1 -> N-1 points, ..., Rank N -> 0 points.
     points_per_rank = (num_datasets - 1):-1:0;

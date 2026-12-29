@@ -25,6 +25,8 @@ classdef RankingGuards
             testCase.verifyEqual(res.score, 100);
             testCase.verifyEqual(res.rank, 1);
             testCase.verifyFalse(res.has_ties);
+            testCase.verifyError(@() HERA.borda_ranking([0, 1], {'A', 'B'}), 'HERA:BordaRanking:InvalidInput');
+            testCase.verifyError(@() HERA.borda_ranking([1, 1], {'A', 'B'}), 'HERA:BordaRanking:InvalidInput');
         end
 
         function test_ranking_mode_validation(testCase, lang)
@@ -96,6 +98,14 @@ classdef RankingGuards
             cfg3 = cfg; cfg3.alphas = [0.05, 0.05, 0.05]; cfg3.ranking_mode = 'M1_M3B';
             testCase.verifyError(@() HERA.calculate_ranking(all_d3, eff3, thr3, cfg3, {'A','B','C'}, pairs, lang), ...
                 'HERA:CalculateRanking:InvalidRankingMode', 'M1_M3B with 3 metrics must fail fast');
+
+            cfg3_m3a = cfg3; cfg3_m3a.ranking_mode = 'M1_M3A';
+            testCase.verifyError(@() HERA.calculate_ranking(all_d3, eff3, thr3, cfg3_m3a, {'A','B','C'}, pairs, lang), ...
+                'HERA:CalculateRanking:InvalidRankingMode', 'M1_M3A with 3 metrics must fail fast');
+
+            cfg3_m2 = cfg3; cfg3_m2.ranking_mode = 'M1_M2';
+            testCase.verifyError(@() HERA.calculate_ranking(all_d3, eff3, thr3, cfg3_m2, {'A','B','C'}, pairs, lang), ...
+                'HERA:CalculateRanking:InvalidRankingMode', 'M1_M2 with 3 metrics must fail fast');
 
             all_d1 = {d_m1};
             eff1 = HERA.test.TestHelper.calculate_real_effects(all_d1, 1);

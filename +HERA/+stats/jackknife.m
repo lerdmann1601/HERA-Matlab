@@ -51,7 +51,8 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
     x = x(:); 
     y = y(:);
     if numel(y) ~= numel(x)
-        error('HERA:Stats:LengthMismatch', 'Input vectors must have the same length.');
+        lang = HERA.get_language();
+        error('HERA:Stats:LengthMismatch', '%s', lang.errors.stats_length_mismatch);
     end
     
     % Apply pairwise exclusion once up front so NaN rows never inject
@@ -62,17 +63,22 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
     N = numel(x);
     
     % Determine metric type safely (validate even for degenerate small N)
-    is_delta = false;
-    if (ischar(metric_type) || isstring(metric_type))
+    if (ischar(metric_type) || (isstring(metric_type) && isscalar(metric_type)))
         if strcmpi(metric_type, 'delta')
             is_delta = true;
         elseif strcmpi(metric_type, 'rel')
             is_delta = false;
         else
-            error('HERA:Stats:UnknownMetricType', 'Unknown metric type. Use ''delta'' or ''rel''.');
+            lang = HERA.get_language();
+            error('HERA:Stats:UnknownMetricType', '%s', lang.errors.stats_unknown_metric_type);
         end
-    elseif islogical(metric_type) || isnumeric(metric_type)
-         is_delta = logical(metric_type);
+    elseif islogical(metric_type) && isscalar(metric_type)
+        is_delta = metric_type;
+    elseif isnumeric(metric_type) && isscalar(metric_type) && isreal(metric_type) && isfinite(metric_type)
+        is_delta = (metric_type ~= 0);
+    else
+        lang = HERA.get_language();
+        error('HERA:Stats:UnknownMetricType', '%s', lang.errors.stats_unknown_metric_type);
     end
     
     % Safety fallback when fewer than 2 valid pairs remain (no non-empty leave-one-out sets)

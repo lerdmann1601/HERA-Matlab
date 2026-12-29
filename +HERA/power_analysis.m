@@ -58,15 +58,14 @@ end
         delta_mat_limit = 30000;
     end
     
+    % Ensure valid positive integer for parfor before logging to prevent 0/0 NaN outputs
+    if isempty(num_simulations) || ~isreal(num_simulations) || ~isfinite(num_simulations) || round(num_simulations) < 1
+        error('HERA:PowerAnalysis:InvalidSimulations', '%s', lang.errors.invalid_sims_type);
+    end
+    num_simulations = double(int32(round(num_simulations)));
     if ~quiet_mode
         fprintf(['  ' lang.power.bootstrap_info '\n'], num_simulations);
     end
-    
-    % Ensure valid integer for parfor
-    if isempty(num_simulations) || isnan(num_simulations) || isinf(num_simulations)
-        error('HERA:PowerAnalysis:InvalidSimulations', 'Number of simulations is Empty, NaN or Inf. Please check configuration.');
-    end % Should be a theoretical Problem therefore not in en.json...
-    num_simulations = double(int32(round(num_simulations)));
     parfor_limit = HERA.run.get_parfor_limit(config);
 
     for m = 1:num_metrics

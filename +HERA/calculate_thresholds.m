@@ -133,6 +133,9 @@ for metric_idx = 1:num_metrics
     % Important: The sample size (n) must be determined individually for each column.
     n_per_dataset = sum(~isnan(data_matrix), 1); 
     sems = std(data_matrix, 0, 1, 'omitnan') ./ sqrt(n_per_dataset);
+    % MATLAB's std(..., 0, 1, 'omitnan') returns 0 (not NaN) for single-observation columns (n == 1);
+    % mask them to NaN so bogus zeros cannot underestimate or disable the SEM noise floor.
+    sems(n_per_dataset < 2) = NaN;
     
     % Determines effective degrees of freedom from columns with valid SEM (n >= 2).
     % On complete data, median_valid_n == num_subjects (identical to num_subjects - 1).
@@ -234,6 +237,10 @@ else
     
     % Initializes vectors and matrices for the stability analysis.
     B_vector = cfg_thr.B_start:cfg_thr.B_step:cfg_thr.B_end;
+    if isempty(B_vector)
+        error('HERA:Thresholds:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, ...
+            cfg_thr.B_start, cfg_thr.B_step, cfg_thr.B_end);
+    end
     % Dynamic matrix size based on num_metrics
     stability_matrix = NaN(2, num_metrics, numel(B_vector)); % Dimensions: [d/r, metric, B_value]
     final_i = 0;
@@ -399,8 +406,8 @@ else
         
         if ~quiet_mode
             if use_robust_convergence_thr
-                 % Robust method logging
-                 if i >= cfg_thr.min_steps_for_convergence_check + cfg_thr.smoothing_window
+                 % Robust method logging (skip initial NaN steps matching check_convergence's max(2, warmup + window) guard)
+                 if ~isnan(conv_stats.improvement)
                      if abs(conv_stats.improvement) < cfg_thr.convergence_tolerance
                          fprintf(['    ' lang.thresholds.convergence_run_info '\n'], conv_stats.improvement * 100, conv_stats.streak, cfg_thr.convergence_streak_needed);
                      else

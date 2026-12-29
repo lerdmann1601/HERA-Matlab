@@ -192,6 +192,12 @@
         "invalid_fixed_sem_cap": "Invalid \"fixed_rel_sem_cap\" value: expected logical true/false.",
         "invalid_optional_threshold_range": "ERROR: Please enter a number between %g and %g, or press Enter for dynamic.",
         "invalid_optional_threshold_nonneg": "ERROR: Please enter a number >= %g, or press Enter for dynamic.",
+        "invalid_bootstrap_grid": "Invalid bootstrap grid: B_start=%g, B_step=%g, B_end=%g produced no iterations.",
+        "stats_dim_mismatch": "Dimension mismatch: x and y must have the same number of columns for vectorized mode.",
+        "stats_length_mismatch": "Input vectors must have the same length.",
+        "stats_unknown_metric_type": "Unknown metric type. Use 'delta' or 'rel'.",
+        "elbow_dim_mismatch": "Curve lengths must match the length of X.",
+        "borda_invalid_input": "Invalid Borda input: expected %d dataset name(s) and integer ranks in [1, %d].",
         "user_exit": "User aborted the configuration."
     },
     "warnings": {

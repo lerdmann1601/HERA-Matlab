@@ -162,6 +162,12 @@ classdef NumericalEdgeCases
             testCase.verifyError(@() HERA.stats.find_elbow_point(x, {c1, [1; 2]}), ...
                 'HERA:Elbow:DimensionMismatch');
 
+            % Cell array of row vectors must match column-vector cells (not concatenate horizontally)
+            [~, idx_cell_row] = HERA.stats.find_elbow_point(x, {c1', c2'});
+            testCase.verifyEqual(idx_cell_row, idx_cell);
+            testCase.verifyError(@() HERA.stats.find_elbow_point(x, [c1; 0.05]), ...
+                'HERA:Elbow:DimensionMismatch');
+
             % Transposed [M x N] orientation must match [N x M]
             [~, idx_t] = HERA.stats.find_elbow_point(x, [c1, c2]');
             testCase.verifyEqual(idx_t, idx_cell);
@@ -219,9 +225,17 @@ classdef NumericalEdgeCases
 
             % Zero-centered opposite means (mean(x) + mean(y) == 0) must safely return 0
             testCase.verifyEqual(HERA.stats.relative_difference([-2; -1; 0], [0; 1; 2]), 0, 'AbsTol', 1e-12);
-            % Row-vector parity & NaN propagation
+            % Row-vector parity, 1-vs-B broadcast, [0 x B] shape, [+Inf, -Inf], and [1 x B] vs [n x B]
             testCase.verifyEqual(HERA.stats.relative_difference([10, 12], [8, 10]), ...
                 HERA.stats.relative_difference([10; 12], [8; 10]), 'AbsTol', 1e-12);
+            r_1vB_ref = arrayfun(@(b) HERA.stats.relative_difference(x1 + 10, Y(:, b) + 10), 1:B);
+            testCase.verifyEqual(HERA.stats.relative_difference(x1 + 10, Y + 10), r_1vB_ref, 'AbsTol', 1e-12);
+            r_emp = HERA.stats.relative_difference(zeros(0, 3), zeros(0, 3));
+            testCase.verifyEqual(size(r_emp), [1, 3]);
+            testCase.verifyTrue(all(isnan(r_emp)));
+            testCase.verifyTrue(isnan(HERA.stats.relative_difference(Inf, -Inf)));
+            d_1row_ref = arrayfun(@(b) HERA.stats.cliffs_delta(1, Y(:, b)), 1:B);
+            testCase.verifyEqual(HERA.stats.cliffs_delta(ones(1, B), Y), d_1row_ref, 'AbsTol', 1e-12);
             testCase.verifyTrue(isnan(HERA.stats.relative_difference([1; NaN], [1; 2])));
         end
 
@@ -283,6 +297,24 @@ classdef NumericalEdgeCases
             testCase.verifyTrue(all(isfinite(ci_r(3, :, 1))), 'Pair 3 (n_valid=2) RelDiff BCa CI must be finite');
             testCase.verifyLessThanOrEqual(ci_d(3, 1, 1), ci_d(3, 2, 1), 'Pair 3 Delta BCa CI must not be inverted');
             testCase.verifyLessThanOrEqual(ci_r(3, 1, 1), ci_r(3, 2, 1), 'Pair 3 RelDiff BCa CI must not be inverted');
+
+            % Single-observation column (std=0 in MATLAB) must not inject spurious SEM=0 into min_rel_thresh
+            sem_mat = [10, 5; NaN, 15; NaN, 25];
+            cfg_sem = HERA.default();
+            cfg_sem.metric_names = {'M1'};
+            cfg_sem.create_reports = false;
+            cfg_sem.quiet_mode = true;
+            cfg_sem.num_workers = 1;
+            [~, ~, ~, min_rel_sem] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_thresholds( ...
+                {sem_mat}, size(sem_mat, 1), cfg_sem, string(tempDir), 10, s, styles, lang));
+            expected_sem = tinv(0.975, 2) * (std([5; 15; 25]) / sqrt(3)) / abs(mean(sem_mat(:), 'omitnan'));
+            testCase.verifyEqual(min_rel_sem(1), expected_sem, 'AbsTol', 1e-12, ...
+                'Single-observation column must be excluded from median SEM floor');
+
+            % power_analysis must reject zero simulations fail-fast instead of returning 0/0 NaN
+            testCase.verifyError(@() HERA.power_analysis( ...
+                all_data, cfg, struct('d_thresh', 0.2, 'rel_thresh', 0.05), numel(x), 0, pair_idx, s, lang), ...
+                'HERA:PowerAnalysis:InvalidSimulations');
         end
 
     end

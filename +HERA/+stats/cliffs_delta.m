@@ -50,10 +50,10 @@ function d = cliffs_delta(x, y, mat_limit)
 
     % Check for Matrix (Vectorized) Mode
     
-    % Force column vectors if input is a simple row vector
-    % Prevents a single [1 x n] sample from triggering IS_VECTORIZED (cx > 1) as n 1-element columns.
-    if isrow(x) && isvector(x), x = x(:); end
-    if isrow(y) && isvector(y), y = y(:); end
+    % Force column vectors if input is a simple row vector, unless paired against a matching [n x B] batch matrix
+    % (prevents a [1 x n] sample from triggering IS_VECTORIZED while preserving [1 x B] vs [n x B] batches).
+    if isrow(x) && isvector(x) && ~(size(y, 1) > 1 && size(y, 2) == size(x, 2)), x = x(:); end
+    if isrow(y) && isvector(y) && ~(size(x, 1) > 1 && size(x, 2) == size(y, 2)), y = y(:); end
 
     % If both inputs are matrices with same number of columns > 1, treat as B independent pairs
     [rx, cx] = size(x);
@@ -88,7 +88,8 @@ function d = cliffs_delta(x, y, mat_limit)
         end
         
         if cx ~= cy
-            error('HERA:Stats:DimensionMismatch', 'Dimension mismatch: x and y must have same number of columns for vectorized mode.');
+            lang = HERA.get_language();
+            error('HERA:Stats:DimensionMismatch', '%s', lang.errors.stats_dim_mismatch);
         end
         
         nx = rx; % Rows in x

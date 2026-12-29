@@ -33,20 +33,38 @@ function rel_diff = relative_difference(x, y)
 %
 % Author: Lukas von Erdmannsdorff
 
-    % Guard against empty inputs (consistent with cliffs_delta returning NaN)
+    % Force column vectors if input is a simple row vector, unless paired against a matching [n x B] batch matrix.
+    % mean(x, 1) reduces along dim 1; leaving a [1 x n] row untransposed would yield n separate means.
+    if isrow(x) && isvector(x) && ~(size(y, 1) > 1 && size(y, 2) == size(x, 2)), x = x(:); end
+    if isrow(y) && isvector(y) && ~(size(x, 1) > 1 && size(x, 2) == size(y, 2)), y = y(:); end
+
+    cx = size(x, 2);
+    cy = size(y, 2);
+
+    % Guard against empty inputs (consistent with cliffs_delta returning NaN / NaN(1, B))
     if isempty(x) || isempty(y)
-        rel_diff = NaN;
+        max_c = max(cx, cy);
+        if max_c > 1
+            rel_diff = NaN(1, max_c);
+        else
+            rel_diff = NaN;
+        end
         return;
     end
-
-    % Force column vectors if input is a simple row vector
-    % mean(x, 1) reduces along dim 1; leaving a [1 x n] row untransposed would yield n separate means.
-    if isrow(x) && isvector(x), x = x(:); end
-    if isrow(y) && isvector(y), y = y(:); end
 
     % Calculate means (assumes data is clean, NaN handling is caller's responsibility)
     mx = mean(x, 1);
     my = mean(y, 1);
+
+    % Support 1-vs-B / B-vs-1 broadcasting and reject incompatible column counts (matching cliffs_delta)
+    if cx == 1 && cy > 1
+        mx = repmat(mx, 1, cy);
+    elseif cy == 1 && cx > 1
+        my = repmat(my, 1, cx);
+    elseif cx ~= cy
+        lang = HERA.get_language();
+        error('HERA:Stats:DimensionMismatch', '%s', lang.errors.stats_dim_mismatch);
+    end
     
     % Check for zero-sum (within floating-point tolerance for z-transformed / zero-centered data)
     % to avoid division by zero or near-zero noise inflation.
@@ -54,9 +72,9 @@ function rel_diff = relative_difference(x, y)
     sum_means = mx + my;
     
     % Initialize result
-    rel_diff = zeros(size(mx));
-    % Restore NaNs explicitly because abs(NaN) > zero_tol is false and would leave 0 instead of NaN.
-    rel_diff(isnan(mx) | isnan(my)) = NaN;
+    rel_diff = zeros(size(sum_means));
+    % Restore NaNs explicitly (including +Inf + -Inf = NaN) because abs(NaN) > zero_tol is false.
+    rel_diff(isnan(mx) | isnan(my) | isnan(sum_means)) = NaN;
     
     % Mask for valid (non-zero) denominators
     valid_mask = abs(sum_means) > zero_tol;

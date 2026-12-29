@@ -36,12 +36,14 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
     
     % Handle different input types -> Convert to Matrix [N x NumCurves]
     if iscell(y_values)
-        % Convert cell array of vectors to matrix (assuming equal length)
+        % Columnize each cell so row-vector cells stack as curves rather than concatenating horizontally.
         try
-            Y = [y_values{:}];
+            y_cols = cellfun(@(v) v(:), y_values(:)', 'UniformOutput', false);
+            Y = [y_cols{:}];
         catch
             % Throw on mismatched cell vector lengths
-            error('HERA:Elbow:DimensionMismatch', 'Curve lengths in cell array must match X.');
+            lang = HERA.get_language();
+            error('HERA:Elbow:DimensionMismatch', '%s', lang.errors.elbow_dim_mismatch);
         end
     elseif n_points == 1 && ismatrix(y_values) && size(y_values, 1) == 1
         % Preserve [1 x M] multi-curve orientation when only a single B-step exists (e.g., B_start == B_end)
@@ -54,11 +56,17 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
         elseif c == n_points
             Y = y_values';      % Transpose to [N x M]
         else
-            Y = y_values(:);    % Fallback: Flatten
+            lang = HERA.get_language();
+            error('HERA:Elbow:DimensionMismatch', '%s', lang.errors.elbow_dim_mismatch);
         end
     else
         % Single Vector
         Y = y_values(:);
+    end
+
+    if ~isempty(Y) && n_points > 0 && size(Y, 1) ~= n_points
+        lang = HERA.get_language();
+        error('HERA:Elbow:DimensionMismatch', '%s', lang.errors.elbow_dim_mismatch);
     end
     
     % Check for empty or too short data (guard both x_values and Y)

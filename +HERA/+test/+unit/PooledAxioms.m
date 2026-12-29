@@ -175,6 +175,15 @@ classdef PooledAxioms
             [ord_cyc, ~] = HERA.calculate_ranking({m_neu, m_neu}, eff_cyc, thr_hi, cfg2, {'A', 'B', 'C'}, nchoosek(1:3, 2), lang);
             testCase.verifyEqual(sort(ord_cyc), [1, 2, 3], ...
                 'M1_POOLED must terminate cleanly with a valid permutation under a Condorcet cycle');
+
+            % Pairwise vs marginal mean sign under non-overlapping NaNs (D2 beats D1 on shared rows 1:3)
+            m_pw1 = [5, 1000; 5, 5; 5, 1; 10000, NaN];
+            m_pw2 = [10, 10; 10, 10; 10, 10; 10, 10];
+            eff_pw = TestHelper.calculate_real_effects({m_pw1, m_pw2}, 2);
+            eff_pw.d_vals_all(:, 1) = 0; % Force RelDiff tie-break
+            [ord_pw, ~] = HERA.calculate_ranking({m_pw1, m_pw2}, eff_pw, thr_hi, cfg2, {'D1', 'D2'}, [1, 2], lang);
+            testCase.verifyEqual(ord_pw, [2, 1], ...
+                'M1_POOLED signed_rel tie-break must use pairwise valid-row means under NaNs');
         end
 
     end

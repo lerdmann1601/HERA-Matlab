@@ -95,8 +95,9 @@ if ~(ischar(ranking_mode) || (isstring(ranking_mode) && isscalar(ranking_mode)))
 end
 ranking_mode = char(ranking_mode);
 
-% Fail-fast metric-count compatibility check for strict lexicographic and pooled multi-metric modes
-if strcmp(ranking_mode, 'M1_M3B') && num_metrics ~= 2
+% Fail-fast metric-count compatibility check for 2-metric, strict lexicographic, and pooled multi-metric modes
+% (M1_M2_M3 intentionally remains permissive here so shared test configs can call calculate_ranking on 1-2 metrics.)
+if (strcmp(ranking_mode, 'M1_M3A') || strcmp(ranking_mode, 'M1_M3B') || strcmp(ranking_mode, 'M1_M2')) && num_metrics ~= 2
     msg_fmt = get_ranking_err_fmt(lang, 'invalid_ranking_mode_metric_count', ...
         'Ranking mode "%s" requires exactly %d metrics, got %d.');
     error('HERA:CalculateRanking:InvalidRankingMode', msg_fmt, ranking_mode, 2, num_metrics);
@@ -127,6 +128,8 @@ pooled_losses = zeros(0, 1);
 pooled_net_scores = zeros(0, 1);
 wins_per_metric = zeros(0, 0);
 losses_per_metric = zeros(0, 0);
+pair_diff_means = [];
+pair_diff_means_cols = cell(1, num_metrics);
 if is_pooled_mode
     mean_metrics_all = zeros(num_datasets, num_metrics);
 end
@@ -162,6 +165,9 @@ for metric_idx = 1:num_metrics
         temp_m = cell(m, 7);
     end
     p_values = zeros(m, 1);
+    if is_pooled_mode && ~is_clean
+        pdm_col = NaN(m, 1);
+    end
     
     % Calculates p-values (Wilcoxon signed-rank test) for all pairs.
     for k = 1:m
@@ -183,12 +189,18 @@ for metric_idx = 1:num_metrics
             else
                 p = NaN; % Indicates that the test could not be performed
             end
+            if is_pooled_mode && any(valid_rows)
+                pdm_col(k) = mean(col_i(valid_rows)) - mean(col_j(valid_rows));
+            end
         end
         p_values(k) = p;
         if nargout >= 6
             % Stores the raw results of the comparison for later logging.
             temp_m(k, :) = {dataset_names{i}, dataset_names{j}, p, d_vals(k), rel_vals(k), i, j};
         end
+    end
+    if is_pooled_mode && ~is_clean
+        pair_diff_means_cols{metric_idx} = pdm_col;
     end
     if nargout >= 6
         all_temp_results{metric_idx} = temp_m;
@@ -279,6 +291,10 @@ for metric_idx = 1:num_metrics
         all_pairwise_swaps{metric_idx} = pairwise_swaps(1:swap_count, :);
     end
 end
+if is_pooled_mode && ~is_clean
+    % Track pairwise valid-row mean differences so M1_POOLED signed_rel matches pairwise rel_vals_all under NaNs.
+    pair_diff_means = [pair_diff_means_cols{:}];
+end
 
 %% 2. Initial Ranking based on Metric 1 (or Non-Hierarchical Pooled Stage 1)
 % Flag controlling whether detailed swap logs are collected (skipped in bootstrap hot-path).
@@ -299,7 +315,7 @@ end
 if is_pooled_mode
     % Non-hierarchical pooled Stage 1 across all loaded metrics (Copeland Net-Wins = Wins - Losses).
     [final_order, pooled_wins, pooled_losses, pooled_net_scores, wins_per_metric, losses_per_metric] = ...
-        run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, ...
+        run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, pair_diff_means, ...
                           pair_idx_all, pair_lookup, num_datasets, num_metrics);
     metric1_wins = wins_per_metric(:, 1); % Preserve legacy swap_details.metric1_wins contract
     intermediate_orders.after_metric1 = final_order; % Single-stage pooled ranking
@@ -544,7 +560,7 @@ if nargout >= 6
         swap_details.cycle_m2 = cycle_detected_m2;
     end
     
-    if num_metrics == 3
+    if num_metrics >= 3
         swap_details.pairwise_swaps_metric3 = all_pairwise_swaps{3};
         swap_details.results_metric3 = all_temp_results{3};
         swap_details.metric3_swaps_a = metric3_swaps_a;
@@ -694,12 +710,12 @@ function [final_order, swaps_b, cycle_detected] = run_stage3b_swaps(final_order,
 end
 
 function [final_order, total_wins, total_losses, net_scores, wins_per_metric, losses_per_metric] = ...
-    run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, pair_idx_all, pair_lookup, num_datasets, num_metrics)
+    run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, pair_diff_means, pair_idx_all, pair_lookup, num_datasets, num_metrics)
 % RUN_STAGE1_POOLED - Non-hierarchical multi-metric Stage 1 ranking via pooled effect-size-gated Copeland scores.
 %
 % Syntax:
 %   [final_order, total_wins, total_losses, net_scores, wins_per_metric, losses_per_metric] = ...
-%       run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, pair_idx_all, pair_lookup, num_datasets, num_metrics)
+%       run_stage1_pooled(all_sig_matrices, effect_sizes, mean_metrics_all, pair_diff_means, pair_idx_all, pair_lookup, num_datasets, num_metrics)
 %
 % Description:
 %   Pools statistically significant and practically relevant pairwise wins and losses equally
@@ -719,7 +735,8 @@ function [final_order, total_wins, total_losses, net_scores, wins_per_metric, lo
 % Inputs:
 %   all_sig_matrices - {1 x M} Cell array of [N x N] logical asymmetric win matrices.
 %   effect_sizes     - (struct) Contains d_vals_all [m x M] and rel_vals_all [m x M].
-%   mean_metrics_all - [N x M] Per-dataset metric means (NaN-omitted on robust path).
+%   mean_metrics_all - [N x M] Per-dataset metric means (used on the NaN-free fast path).
+%   pair_diff_means  - [m x M] Pairwise valid-row mean differences (empty on NaN-free fast path).
 %   pair_idx_all     - [m x 2] Pairwise dataset index table.
 %   pair_lookup      - [N x N] int32 O(1) symmetric lookup table into pair_idx_all.
 %   num_datasets     - (double) Number of datasets N.
@@ -750,7 +767,12 @@ function [final_order, total_wins, total_losses, net_scores, wins_per_metric, lo
     % 2. Compute scale-invariant pairwise tie-break aggregates across valid metrics (NaN-safe).
     % Positive values favor pair_idx_all(k, 1) over pair_idx_all(k, 2).
     mean_d_pairs = mean(effect_sizes.d_vals_all, 2, 'omitnan');
-    diff_means   = mean_metrics_all(pair_idx_all(:, 1), :) - mean_metrics_all(pair_idx_all(:, 2), :);
+    if isempty(pair_diff_means)
+        diff_means = mean_metrics_all(pair_idx_all(:, 1), :) - mean_metrics_all(pair_idx_all(:, 2), :);
+    else
+        % Pairwise valid-row differences match pairwise rel_vals_all when missing data is non-overlapping.
+        diff_means = pair_diff_means;
+    end
     diff_means(abs(diff_means) <= 1e-12) = 0; % Guard floating-point noise around zero mean difference
     signed_rel   = sign(diff_means) .* effect_sizes.rel_vals_all;
     mean_r_pairs = mean(signed_rel, 2, 'omitnan');

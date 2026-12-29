@@ -115,7 +115,14 @@ if ~isfield(config, 'create_csvs'), write_csv = ~quiet_mode; end
 %   - This ensures reproducibility while utilizing all available CPU cores.
 %
 % Initialization of local variables from input parameters.
-ts = config.timestamp;
+if isfield(config, 'timestamp') && ~isempty(config.timestamp)
+    ts = config.timestamp;
+else
+    ts = char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'));
+end
+% Suppress repeated CycleM2/CycleM3 warnings inside bootstrap loops while preserving caller config.
+boot_config = config;
+boot_config.quiet_mode = true;
 num_datasets_b = size(all_data{1}, 2);
 n_subj_b = num_subjects;
 num_metrics = numel(all_data); % Get dynamic number of metrics
@@ -168,6 +175,10 @@ else
 
     % Initialize vectors for the stability analysis.
     B_vector_b = cfg_rank.B_start:cfg_rank.B_step:cfg_rank.B_end;
+    if isempty(B_vector_b)
+        error('HERA:BootstrapRanking:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, ...
+            cfg_rank.B_start, cfg_rank.B_step, cfg_rank.B_end);
+    end
     stability_vector_b = NaN(1, numel(B_vector_b));
     final_b_idx = 0;
     converged = false;
@@ -235,14 +246,14 @@ else
         % Separate parfor branches ensure 'all_data' is never broadcast when 'all_data_const' is active.
         if use_const_all_data
             parfor (t_b = 1:n_trials_int, parfor_limit)
-                ci_widths_b(t_b, :) = run_rank_stability_trial(all_data_const.Value, thresholds, config, ...
+                ci_widths_b(t_b, :) = run_rank_stability_trial(all_data_const.Value, thresholds, boot_config, ...
                     dataset_names, pair_idx_all, lang, num_datasets_b, n_subj_b, num_metrics, ...
                     Br_b, num_batches_par, BATCH_SIZE_PAR, has_nans_all, delta_mat_limit, ...
                     ci_lower_bound, ci_upper_bound, s, t_b);
             end
         else
             parfor (t_b = 1:n_trials_int, parfor_limit)
-                ci_widths_b(t_b, :) = run_rank_stability_trial(all_data, thresholds, config, ... %#ok<PFBNS> Read-only cell array broadcast once per worker across stability trials
+                ci_widths_b(t_b, :) = run_rank_stability_trial(all_data, thresholds, boot_config, ... %#ok<PFBNS> Read-only cell array broadcast once per worker across stability trials
                     dataset_names, pair_idx_all, lang, num_datasets_b, n_subj_b, num_metrics, ...
                     Br_b, num_batches_par, BATCH_SIZE_PAR, has_nans_all, delta_mat_limit, ...
                     ci_lower_bound, ci_upper_bound, s, t_b);
@@ -262,10 +273,13 @@ else
         % stability_vector_b(1:b_idx) contains the history up to current step
         [converged, results] = HERA.stats.check_convergence(stability_vector_b(1:b_idx), cfg_rank);
 
-        % Log details from the check
+        % Log details from the check (match check_convergence: Robust Mode requires both smoothing_window and streak > 0)
+        use_robust_rank = isfield(cfg_rank, 'smoothing_window') && ~isempty(cfg_rank.smoothing_window) && ...
+            isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed) && ...
+            cfg_rank.convergence_streak_needed > 0;
         if ~quiet_mode
             if ~isnan(results.improvement)
-                if isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed) && cfg_rank.convergence_streak_needed > 0
+                if use_robust_rank
                     if abs(results.improvement) < cfg_rank.convergence_tolerance
                         fprintf(['    ' lang.ranking.convergence_run_info '\n'], results.improvement * 100, results.streak, cfg_rank.convergence_streak_needed);
                     else
@@ -280,7 +294,7 @@ else
 
         if converged
             if ~quiet_mode
-                if isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed) && cfg_rank.convergence_streak_needed > 0
+                if use_robust_rank
                     fprintf([lang.ranking.convergence_reached '\n'], results.improvement * 100);
                     fprintf([lang.ranking.stable_runs_info '\n'], cfg_rank.convergence_streak_needed);
                 else
@@ -424,7 +438,7 @@ parfor (b_idx = 1:num_batches, eff_parfor_limit_final)
             'rel_vals_all', rel_vals_3d(:, :, k));
 
         [~, rnk] = HERA.calculate_ranking(...
-            all_data, es_struct, thresholds, config, dataset_names, pair_idx_all, lang, boot_indices_block(:, k), ~has_nans_all);
+            all_data, es_struct, thresholds, boot_config, dataset_names, pair_idx_all, lang, boot_indices_block(:, k), ~has_nans_all);
         batch_ranks(:, k) = rnk;
     end
 

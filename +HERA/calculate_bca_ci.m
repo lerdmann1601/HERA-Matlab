@@ -7,7 +7,7 @@ function [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stabil
 % Syntax:
 %   [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stability_data_ci, ...
 %    h_fig_bca_global, h_fig_bca_detailed, h_fig_hist_z0, h_fig_hist_a, h_fig_hist_widths] = ...
-%   calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_subjects, ...
+%   HERA.calculate_bca_ci(all_data, d_vals_all, rel_vals_all, pair_idx_all, num_subjects, ...
 %   config, metric_names, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
 %
 % Description:
@@ -19,7 +19,7 @@ function [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stabil
 %   1. Dynamic determination of the bootstrap count (B):
 %      Iterates over B-values sequentially. For each B, stability trials are
 %      executed in parallel (`parfor`) with memory-aware batch sizing.
-%      checks convergence via `check_convergence` or `find_elbow_point`.
+%      Checks convergence via `check_convergence` or `find_elbow_point`.
 %   2. Creation of the convergence plot:
 %      Calls `HERA.plot.bca_convergence` to generate global and detailed stability plots.
 %   3. Final calculation of BCa confidence intervals:
@@ -31,45 +31,48 @@ function [B_ci, ci_d_all, ci_r_all, z0_d_all, a_d_all, z0_r_all, a_r_all, stabil
 %      them to a CSV file.
 %   5. Generation of distribution plots:
 %      Calls `HERA.plot.bca_distributions` to create histograms for z0, a, and CI widths.
-% Generated outputs can be disabled via `config.create_reports`, `config.create_csvs` and `config.quiet_mode`.
+%   Generated outputs can be disabled via `config.create_reports`, `config.create_csvs` and `config.quiet_mode`.
 %
 % BCa Fallback Mechanisms (Numerical Stability):
 %   To guarantee uninterrupted execution during extreme bootstrap samples, HERA utilizes a stepwise fallback strategy.
 %   - Step 1 (Primary): Bias-Corrected and accelerated (BCa) interval.
 %   - Step 2 (Loss of Bias): If bias correction z_0 encounters a singularity, HERA sets z_0 = 0.
 %     This safely disables bias correction while preserving the acceleration (a) adjustment.
-%   - Step 3 (Full Fallback): If the final percentiles (a_1, a_2) evaluate to NaN,
-%     HERA falls back to standard, unadjusted Percentile intervals (\alpha/2 and 1-\alpha/2).
+%   - Step 3 (Full Two-Tail Fallback): If either denominator crosses a pole (1 - a*(z0 + z_k) <= 0),
+%     is non-finite, or the adjusted quantiles evaluate to NaN or invert (a1 > a2), HERA falls back
+%     symmetrically on BOTH tails to standard, unadjusted Percentile intervals (\alpha/2 and 1-\alpha/2)
+%     to prevent mixed-tail coverage distortion. Observed NaN effect sizes skip BCa interval calculation
+%     so CI and correction-factor outputs remain NaN rather than producing spurious z_0 = 0 bounds.
 %
 % Inputs:
-%   all_data      - Cell array with the data matrices for each metric (1, 2, or 3 cells).
-%   d_vals_all    - Matrix of the original Cliff's Delta effect sizes.
-%   rel_vals_all  - Matrix of the original relative differences.
-%   pair_idx_all  - Matrix of the indices for all pairwise comparisons.
-%   num_subjects  - Number of subjects.
-%   config        - Struct containing configuration parameters (esp. config.bootstrap_ci
+%   all_data      - {1 x M} cell array of [n x N] data matrices for each metric (1..M cells).
+%   d_vals_all    - [P x M] matrix of the original Cliff's Delta effect sizes.
+%   rel_vals_all  - [P x M] matrix of the original relative differences.
+%   pair_idx_all  - [P x 2] matrix of the dataset indices for all pairwise comparisons.
+%   num_subjects  - (1,1) double: Number of subjects (n).
+%   config        - (struct) Configuration parameters (esp. config.bootstrap_ci, config.ci_level,
 %                   and optional config.system limits/RAM settings).
-%   metric_names  - Cell array with the names of the metrics (1, 2, or 3 names).
-%   graphics_dir  - Path to the output folder for graphics.
-%   csv_dir       - Path to the output folder for CSV files.
-%   manual_B      - (Optional) Manually set number of bootstrap repetitions (B).
-%   s             - Random number stream for reproducibility.
-%   styles        - Struct with plot styling information.
-%   lang          - Language pack struct.
+%   metric_names  - {1 x M} cell array with the names of the metrics (1..M names).
+%   graphics_dir  - (string/char) Path to the output folder for graphics.
+%   csv_dir       - (string/char) Path to the output folder for CSV files.
+%   manual_B      - (double or []) Optional manually set number of bootstrap repetitions (B).
+%   s             - (RandStream) Random number stream for reproducibility.
+%   styles        - (struct) Plot styling information from HERA.design.
+%   lang          - (struct) Language pack struct from HERA.get_language.
 %   ~             - (Unused, kept for backward compatibility; previously base_name).
 %
 % Outputs:
-%   B_ci               - Optimally determined number of bootstrap samples.
-%   ci_d_all           - 3D array of the BCa CI for Cliff's Delta.
-%   ci_r_all           - 3D array of the BCa CI for the relative difference.
-%   z0_d_all, a_d_all  - Matrices of correction factors (z0, a) for Cliff's Delta.
-%   z0_r_all, a_r_all  - Matrices of correction factors (z0, a) for Rel. Diff.
-%   stability_data_ci  - Struct with convergence curve data for JSON export.
-%   h_fig_bca_global   - Handle of the global convergence graphic.
-%   h_fig_bca_detailed - Handle of the detailed convergence graphic.
-%   h_fig_hist_z0      - Handle of the z0 distribution graphic.
-%   h_fig_hist_a       - Handle of the a distribution graphic.
-%   h_fig_hist_widths  - Handle of the CI width distribution graphic.
+%   B_ci               - (1,1) double: Optimally determined number of bootstrap samples.
+%   ci_d_all           - [P x 2 x M] 3D array of the BCa CI for Cliff's Delta.
+%   ci_r_all           - [P x 2 x M] 3D array of the BCa CI for the relative difference.
+%   z0_d_all, a_d_all  - [P x M] matrices of correction factors (z0, a) for Cliff's Delta.
+%   z0_r_all, a_r_all  - [P x M] matrices of correction factors (z0, a) for Rel. Diff.
+%   stability_data_ci  - (struct or []) Convergence curve data for JSON export ([] in manual B mode).
+%   h_fig_bca_global   - (handle) Handle of the global convergence graphic.
+%   h_fig_bca_detailed - (handle) Handle of the detailed convergence graphic.
+%   h_fig_hist_z0      - (handle) Handle of the z0 distribution graphic.
+%   h_fig_hist_a       - (handle) Handle of the a distribution graphic.
+%   h_fig_hist_widths  - (handle) Handle of the CI width distribution graphic.
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -141,7 +144,12 @@ if ~isfield(config, 'create_csvs'), write_csv = ~quiet_mode; end % Default for b
 alpha_level = 1 - config.ci_level;
 num_pairs = size(pair_idx_all, 1);
 num_metrics = numel(metric_names); % Get dynamic number of metrics
-ts = config.timestamp;
+% Fall back to current timestamp when called directly without setup_environment.
+if isfield(config, 'timestamp') && ~isempty(config.timestamp)
+    ts = config.timestamp;
+else
+    ts = char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'));
+end
 
 % Preparation of variables for the parfor loops
 p_pair_idx_all = pair_idx_all;
@@ -152,6 +160,7 @@ has_precalc_a = false;
 precalc_a = [];
 
 if ~isempty(manual_B)
+    % Clamp/round manual B so direct programmatic calls never pass 0 or fractional counts to parfor/resampling.
     B_ci = max(1, round(double(manual_B)));
     % Assign empty handles for the plot outputs that are skipped
     h_fig_bca_global = gobjects(0);
@@ -192,6 +201,11 @@ else
 
     % Preparation of variables for the parfor loop and stability analysis.
     B_vector_ci = cfg_ci.B_start:cfg_ci.B_step:cfg_ci.B_end;
+    % Fail fast before allocating stability matrices or indexing B_tested_vector_ci(end) on an empty grid.
+    if isempty(B_vector_ci)
+        error('HERA:BCa:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, ...
+            cfg_ci.B_start, cfg_ci.B_step, cfg_ci.B_end);
+    end
     % Stability matrix is dynamically sized based on num_metrics
     stability_matrix_ci = NaN(2, num_metrics, numel(B_vector_ci));
     final_i_ci = 0;
@@ -739,17 +753,23 @@ for metric_idx = 1:num_metrics
             continue;
         end
 
-        [lo_d, hi_d, z0_d] = compute_bca_interval( ...
-            boot_d_all{k}, pair_theta_hat_d(k), pair_a_d(k), B_ci, alpha_level, z1, z2);
-        temp_ci_d(k, :) = [lo_d, hi_d];
-        temp_z0_d(k) = z0_d;
-        temp_a_d(k) = pair_a_d(k);
+        % Skip BCa when observed point estimates are NaN (e.g., zero-denominator relative difference)
+        % so CI and factor outputs stay NaN instead of producing spurious z0 = 0 bounds.
+        if ~isnan(pair_theta_hat_d(k))
+            [lo_d, hi_d, z0_d] = compute_bca_interval( ...
+                boot_d_all{k}, pair_theta_hat_d(k), pair_a_d(k), B_ci, alpha_level, z1, z2);
+            temp_ci_d(k, :) = [lo_d, hi_d];
+            temp_z0_d(k) = z0_d;
+            temp_a_d(k) = pair_a_d(k);
+        end
 
-        [lo_r, hi_r, z0_r] = compute_bca_interval( ...
-            boot_r_all{k}, pair_theta_hat_r(k), pair_a_r(k), B_ci, alpha_level, z1, z2);
-        temp_ci_r(k, :) = [lo_r, hi_r];
-        temp_z0_r(k) = z0_r;
-        temp_a_r(k) = pair_a_r(k);
+        if ~isnan(pair_theta_hat_r(k))
+            [lo_r, hi_r, z0_r] = compute_bca_interval( ...
+                boot_r_all{k}, pair_theta_hat_r(k), pair_a_r(k), B_ci, alpha_level, z1, z2);
+            temp_ci_r(k, :) = [lo_r, hi_r];
+            temp_z0_r(k) = z0_r;
+            temp_a_r(k) = pair_a_r(k);
+        end
     end
 
     % Transfer the results from the temporary variables to the final output matrices.
@@ -1075,25 +1095,22 @@ function [ci_lo, ci_hi, z0] = compute_bca_interval(boot_stats, theta_hat, a, B_c
     z0 = norminv(sum(boot_stats < theta_hat) / B_ci);
     if ~isfinite(z0), z0 = 0; end
 
-    % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite
-    % values, or inverted quantiles by falling back to standard percentiles.
+    % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite values, or inverted quantiles
+    % by falling back BOTH tails symmetrically to standard percentile bounds (avoiding mixed-tail coverage distortion).
     % BCa skewness-adjusted quantiles are Phi(z0 + (z0 + z_k) / (1 - a*(z0 + z_k)));
     % when denom_k <= 0 the adjustment crosses its vertical asymptote and flips into the wrong tail.
     denom1 = 1 - a * (z0 + z1);
     denom2 = 1 - a * (z0 + z2);
-    if denom1 <= 0 || ~isfinite(denom1)
+    if denom1 <= 0 || ~isfinite(denom1) || denom2 <= 0 || ~isfinite(denom2)
         a1 = alpha_level / 2;
+        a2 = 1 - alpha_level / 2;
     else
         a1 = normcdf(z0 + (z0 + z1) / denom1);
-    end
-    if denom2 <= 0 || ~isfinite(denom2)
-        a2 = 1 - alpha_level / 2;
-    else
         a2 = normcdf(z0 + (z0 + z2) / denom2);
-    end
-    if isnan(a1) || isnan(a2) || a1 > a2
-        a1 = alpha_level / 2;
-        a2 = 1 - alpha_level / 2;
+        if isnan(a1) || isnan(a2) || a1 > a2
+            a1 = alpha_level / 2;
+            a2 = 1 - alpha_level / 2;
+        end
     end
 
     sorted_boots = sort(boot_stats);
