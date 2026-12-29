@@ -163,8 +163,9 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     % Apply Selection
     sc_defs = sc_defs(selected_idx);
 
+    % Preserve original field order ('name' before 'id') so configuration_*.json key order stays identical.
     n_scen = length(sc_defs);
-    scenarios = repmat(struct('id', 0, 'name', '', 'n', 0, 'Dist', '', 'Base', NaN, ...
+    scenarios = repmat(struct('name', '', 'id', 0, 'n', 0, 'Dist', '', 'Base', NaN, ...
         'Step', NaN, 'End', NaN, 'Base2', NaN, 'SD', NaN, 'rho', 0.0, 'nan_rate', 0.0, 'DataSummary', ''), 1, n_scen);
     for i = 1:n_scen
         def = sc_defs(i);
@@ -289,9 +290,9 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     end
     if ~isempty(val_mem)
         is_auto_mem = (ischar(val_mem) && strcmpi(strtrim(val_mem), 'auto')) || ...
-                      (isstring(val_mem) && strcmpi(strtrim(val_mem), "auto"));
+                      (isstring(val_mem) && isscalar(val_mem) && strcmpi(strtrim(val_mem), "auto"));
         if ~is_auto_mem
-            if ~isnumeric(val_mem) || ~isscalar(val_mem) || val_mem <= 0
+            if ~isnumeric(val_mem) || ~isscalar(val_mem) || ~isreal(val_mem) || ~isfinite(val_mem) || val_mem <= 0
                 if ~isempty(mem_src)
                     error('HERA:Analysis:InvalidConfig', 'system.target_memory must be numeric.');
                 end

@@ -137,14 +137,7 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         name = metrics{i, 1}; d_val = metrics{i, 2}; label_str = metrics{i, 3};
         metric_tag= metrics{i, 4}; ref_B = metrics{i, 5}; limit_B = metrics{i, 6};
         
-        f = figure('Name', ['Robustness: ' metric_tag ' - ' suffix_name], 'Color', 'w', ... 
-                   'Position', [100, 100, 1200, 950], 'Visible', 'off');
-        
-        % Set consistent paper size and positioning BEFORE any plotting or export
-        % This ensures the figure is in the exact same state for both PNG and PDF export.
-        set(f, 'PaperUnits', 'inches');
-        set(f, 'PaperSize', [12, 9.5]);  % Match figure aspect ratio
-        set(f, 'PaperPosition', [0, 0, 12, 9.5]);
+        f = init_convergence_figure(['Robustness: ' metric_tag ' - ' suffix_name], [100, 100, 1200, 950]);
         
         t = tiledlayout(2, 2, 'TileSpacing', 'compact', 'Padding', 'normal');
         
@@ -546,7 +539,15 @@ end
 
 function f = init_convergence_figure(fig_name, pos)
 % INIT_CONVERGENCE_FIGURE - Creates a standardized off-screen 12 x 9.5 in PDF-ready figure.
+%
+% Inputs:
+%   fig_name - (char) Figure window title.
+%   pos      - [1 x 4] figure position vector [left, bottom, width, height].
+%
+% Outputs:
+%   f        - Handle to the configured invisible figure.
     f = figure('Name', fig_name, 'Color', 'w', 'Position', pos, 'Visible', 'off');
+    % Set paper size BEFORE any plotting or export so PNG and PDF output match identically.
     set(f, 'PaperUnits', 'inches', 'PaperSize', [12, 9.5], 'PaperPosition', [0, 0, 12, 9.5]);
 end
 
