@@ -41,7 +41,8 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
         mkdir(subfolder_bca_CI);
     end
 
-    cleanup_defaults = set_arial_font_defaults(); %#ok<NASGU> Active until function exit
+    [orig_axes_font, orig_text_font] = set_arial_font_defaults();
+    cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
     effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
 
     % Expand width gently if long metric names appear in a multi-column subplot grid.
@@ -49,7 +50,8 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     scale_w_grid = max(1.0, (num_metrics * (max_metric_len + 16)) / 105);
 
     %% 1. Z0 Distribution (Bias Correction)
-    % z0 is a normal quantile (theoretically unbounded; no hard clip applied).
+    % z0 is a normal quantile (theoretically unbounded, realistically within [-3, 3] or [-5, 5];
+    % unlike CI widths, no hard clip is applied).
     h_z0 = render_bca_hist_figure( ...
         z0_d_all, z0_r_all, [], metric_names, effect_type_names, ...
         lang.plots.titles.bca_z0_dist_name, sprintf(lang.plots.titles.bca_z0_dist, num_pairs), ...
@@ -58,7 +60,7 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
         subfolder_bca_CI, ts, scale_w_grid, styles);
 
     %% 2. A Distribution (Acceleration/Skewness)
-    % The acceleration factor 'a' is also theoretically unbounded.
+    % The acceleration factor 'a' is also theoretically unbounded, but practically small.
     h_a = render_bca_hist_figure( ...
         a_d_all, a_r_all, [], metric_names, effect_type_names, ...
         lang.plots.titles.bca_a_dist_name, sprintf(lang.plots.titles.bca_a_dist, num_pairs), ...
@@ -81,11 +83,27 @@ end
 function h_fig = render_bca_hist_figure(data_d, data_r, bounds, metric_names, effect_type_names, ...
     fig_name, sgtitle_str, xlabel_str, ylabel_str, file_tpl, log_fmt, subfolder, ts, scale_w_grid, styles)
 % RENDER_BCA_HIST_FIGURE - Creates, styles (explicit axes handles), and exports one 2 x M BCa histogram grid.
+%
+% Inputs:
+%   data_d, data_r    - [P x M] matrices for Cliff's Delta (row 1) and RelDiff (row 2).
+%   bounds            - Optional [min, max] theoretical clip bounds ([] for unbounded).
+%   metric_names      - {1 x M} metric name labels.
+%   effect_type_names - {1 x 2} row labels ({'Cliff''s Delta', 'Rel Diff'}).
+%   fig_name          - (char) Figure window title.
+%   sgtitle_str       - (char) Super-title text.
+%   xlabel_str, ylabel_str - Axis labels.
+%   file_tpl, log_fmt - Filename template and localized save-log format string.
+%   subfolder, ts     - Output directory and timestamp string.
+%   scale_w_grid      - (double) Horizontal figure width scaling factor.
+%   styles            - (struct) Theme/font style struct from HERA.design.
+%
+% Outputs:
+%   h_fig - Handle to the exported 2 x M histogram figure.
     num_metrics = numel(metric_names);
     h_fig = figure('Name', fig_name, 'Color', styles.colors.background, 'Visible', 'off');
     HERA.plot.set_figure_size(h_fig, scale_w_grid, 1.0);
 
-    tcl = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
+    tcl = tiledlayout(h_fig, 2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     title(tcl, sgtitle_str, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
 
     for es_type = 1:2
@@ -129,7 +147,10 @@ function plot_distribution(ax, data, face_color, styles, bounds)
     grid(ax, 'on'); box(ax, 'on');
     set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color);
 
-    % Filter non-finite values (NaN / Inf) before histogram binning
+    % --- Step 1: Data Categorization & Initial Plotting ---
+    % Distinguish between constant data (e.g., zero variance) and standard distributions
+    % so histogram bins and axis limits always remain meaningful.
+    % Filter non-finite values (NaN / Inf) before histogram binning.
     data_clean = data(isfinite(data));
     unique_data = unique(data_clean);
 
@@ -137,10 +158,13 @@ function plot_distribution(ax, data, face_color, styles, bounds)
         hold(ax, 'off');
         return;
     elseif isscalar(unique_data)
+        % Case 1: Constant or effectively single-value data.
         bin_center = unique_data;
         bin_width = 0.02;
         histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], ...
             'Normalization', 'probability', 'FaceColor', face_color, 'EdgeColor', styles.colors.bar_edge);
+        % --- Step 2: Axis Scaling (Constant Data) ---
+        % If bounds are provided, clip the view to the theoretical range while keeping a buffer around the point.
         if ~isempty(bounds)
             final_xlim_min = max(bounds(1) - bin_width/2, bin_center - bin_width*2);
             final_xlim_max = min(bounds(2) + bin_width/2, bin_center + bin_width*2);
@@ -148,6 +172,7 @@ function plot_distribution(ax, data, face_color, styles, bounds)
             final_xlim_min = bin_center - bin_width*5;
             final_xlim_max = bin_center + bin_width*5;
         end
+        % Final safety guard: strictly enforce min < max to prevent MATLAB errors.
         if final_xlim_min >= final_xlim_max
             final_xlim_min = bin_center - bin_width*2;
             final_xlim_max = bin_center + bin_width*2;
@@ -155,6 +180,8 @@ function plot_distribution(ax, data, face_color, styles, bounds)
         xlim(ax, [final_xlim_min, final_xlim_max]);
         xticks(ax, sort([bin_center, bin_center - bin_width*2, bin_center + bin_width*2]));
     else
+        % Case 2: Standard Distribution.
+        % Calculate "nice" axis ticks for a clean auto-scaled display.
         min_val = min(data_clean);
         max_val = max(data_clean);
         data_range = max_val - min_val;
@@ -171,7 +198,10 @@ function plot_distribution(ax, data, face_color, styles, bounds)
         if isempty(ticks), ticks = linspace(min_val, max_val, 3); nice_step = ticks(2) - ticks(1); end
         if numel(ticks) < 2, ticks = linspace(ticks(1) - nice_step, ticks(1) + nice_step, 3); end
 
+        % --- Step 2: Binning and Scaling (Standard Data) ---
+        % Center bins precisely on the calculated ticks via +/- nice_step/2 offsets.
         bin_edges = (ticks(1) - nice_step/2):nice_step:(ticks(end) + nice_step/2);
+        % Clip x-axis to bounds if provided while respecting the bin structure.
         if ~isempty(bounds)
             final_xlim_min = max(bounds(1) - nice_step/2, bin_edges(1));
             final_xlim_max = min(bounds(2) + nice_step/2, bin_edges(end));
@@ -179,6 +209,7 @@ function plot_distribution(ax, data, face_color, styles, bounds)
             final_xlim_min = bin_edges(1);
             final_xlim_max = bin_edges(end);
         end
+        % Final safety guard: ensure valid numeric limits even with extreme data.
         if final_xlim_min >= final_xlim_max
             final_xlim_min = bin_edges(1);
             final_xlim_max = bin_edges(end);

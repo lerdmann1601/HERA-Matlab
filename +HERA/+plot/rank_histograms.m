@@ -24,7 +24,8 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
 %
 % Author: Lukas von Erdmannsdorff
 
-    cleanup_defaults = set_arial_font_defaults(); %#ok<NASGU> Active until function exit
+    [orig_axes_font, orig_text_font] = set_arial_font_defaults();
+    cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
     
     % Create the figure for the histograms.
     num_datasets_plot = size(final_bootstrap_ranks, 1);

@@ -31,7 +31,8 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     use_robust_convergence = isfield(cfg_rank, 'smoothing_window') && ~isempty(cfg_rank.smoothing_window) ...
                             && isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed);
 
-    cleanup_defaults = set_arial_font_defaults(); %#ok<NASGU> Active until function exit
+    [orig_axes_font, orig_text_font] = set_arial_font_defaults();
+    cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
     
     % Create the figure with specified properties.
     h_fig_rank = figure('Name', lang.plots.titles.rank_stability_convergence_name, 'Color', styles.colors.background, 'Visible', 'off');

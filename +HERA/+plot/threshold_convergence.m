@@ -37,7 +37,7 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
         elbow_indices = stability_data.elbow_indices;
     end
     converged = false;
-    if isfield(stability_data, 'converged')
+    if isfield(stability_data, 'converged') && ~isempty(stability_data.converged)
         converged = stability_data.converged;
     end
 

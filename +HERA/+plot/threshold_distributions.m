@@ -53,7 +53,8 @@ end
 
 ts = config.timestamp;
 
-cleanup_defaults = set_arial_font_defaults(); %#ok<NASGU> Active until function exit
+[orig_axes_font, orig_text_font] = set_arial_font_defaults();
+cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
 
 num_metrics = numel(metric_names);
 effect_type_names = {'Cliff''s Delta', 'Rel Diff'};

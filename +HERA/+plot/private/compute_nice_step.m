@@ -4,8 +4,24 @@ function nice_step = compute_nice_step(data_range, target_count)
 % Syntax:
 %   nice_step = compute_nice_step(data_range, target_count)
 %
+% Description:
+%   Rounds data_range / target_count to the nearest human-readable increment from
+%   {1, 2, 5, 10} scaled by the appropriate power of ten. Returns 1 safely if
+%   either argument is non-finite or non-positive.
+%
+% Inputs:
+%   data_range   - (double) Positive finite span (max - min).
+%   target_count - (double) Positive desired number of tick intervals.
+%
+% Outputs:
+%   nice_step    - (double) Clean positive tick/bin step size.
+%
 % Author: Lukas von Erdmannsdorff
 
+    if ~isfinite(data_range) || data_range <= 0 || ~isfinite(target_count) || target_count <= 0
+        nice_step = 1;
+        return;
+    end
     raw_step = data_range / target_count;
     power = 10^floor(log10(raw_step));
     norm_step = raw_step / power;
