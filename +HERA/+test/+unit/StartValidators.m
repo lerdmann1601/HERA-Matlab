@@ -24,7 +24,7 @@ classdef StartValidators
             import HERA.start.UserInterface
 
             % 1. Main action
-            [ok, ~, val] = ConfigValidator.validate_main_action('s', lang);
+            [ok, ~, val] = ConfigValidator.validate_main_action(' s ', lang);
             testCase.verifyTrue(ok); testCase.verifyEqual(val, 's');
             [ok, ~, val] = ConfigValidator.validate_main_action('M', lang);
             testCase.verifyTrue(ok); testCase.verifyEqual(val, 'm');
@@ -49,7 +49,7 @@ classdef StartValidators
             testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
 
             % 3. Yes/No parsing
-            [ok, ~, val] = ConfigValidator.validate_yes_no('y', true, lang);
+            [ok, ~, val] = ConfigValidator.validate_yes_no(' y ', true, lang);
             testCase.verifyTrue(ok); testCase.verifyTrue(val);
             [ok, ~, val] = ConfigValidator.validate_yes_no('n', true, lang);
             testCase.verifyTrue(ok); testCase.verifyFalse(val);
@@ -119,6 +119,12 @@ classdef StartValidators
             testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
             [ok, ~, ~] = ConfigValidator.validate_numeric('Inf', 10, true, lang);
             testCase.verifyFalse(ok, 'Inf must be rejected by validate_numeric');
+            [ok, ~, ~] = ConfigValidator.validate_numeric('1+1i', 10, true, lang);
+            testCase.verifyFalse(ok, 'Complex input must be rejected by validate_numeric');
+            [ok, ~, ~] = ConfigValidator.validate_numeric('1.0', 0.95, false, lang, 0, 1, true, true);
+            testCase.verifyFalse(ok, 'ci_level upper bound 1.0 must be rejected');
+            [ok, ~, ~] = ConfigValidator.validate_numeric('0', 100, true, lang, 1, Inf);
+            testCase.verifyFalse(ok, 'manual_B < 1 must be rejected');
 
             % 2. Worker count validator
             [ok, ~, val] = ConfigValidator.validate_worker_count('', 'auto', lang);
@@ -130,6 +136,8 @@ classdef StartValidators
             [ok, ~, ~] = ConfigValidator.validate_worker_count('0', 'auto', lang);
             testCase.verifyFalse(ok);
             [ok, ~, ~] = ConfigValidator.validate_worker_count('2.5', 'auto', lang);
+            testCase.verifyFalse(ok);
+            [ok, ~, ~] = ConfigValidator.validate_worker_count('1+1i', 'auto', lang);
             testCase.verifyFalse(ok);
 
             % 3. Bootstrap method (incl. allow_fixed gating)
@@ -182,11 +190,42 @@ classdef StartValidators
             [ok, err, ~] = ConfigValidator.validate_metric_count('3', 2, lang);
             testCase.verifyFalse(ok); testCase.verifyNotEmpty(err);
 
-            % 2. Metric order (reject non-literal expressions like '1+1 2')
+            % 2. Metric order (reject non-literal expressions like '1+1 2' and complex tokens)
             [ok, ~, ~] = ConfigValidator.validate_metric_order('1+1 2', 2, 3, lang);
             testCase.verifyFalse(ok, 'Non-literal expressions must be rejected');
+            [ok, ~, ~] = ConfigValidator.validate_metric_order('1+1i 2', 2, 3, lang);
+            testCase.verifyFalse(ok, 'Complex metric order tokens must be rejected');
             [ok, ~, val] = ConfigValidator.validate_metric_order('2 1 3', 3, 3, lang);
             testCase.verifyTrue(ok); testCase.verifyEqual(val, [2, 1, 3]);
+
+            % 2b. Prepare config validator guards (scalar char metric_names, directions, min_valid_metrics, output_file_type, quiet)
+            prep_defs = HERA.default().prepare;
+            prep_base = prep_defs;
+            prep_base.folderPath = pwd;
+            prep_base.fileType = '.csv';
+            prep_base.metric_names = {'M1', 'M2'};
+            prep_base.output_file_type = '.csv';
+            prep_base.directions = {'high', 'low'};
+            prep_base.min_valid_metrics = 1;
+            prep_base.quiet = true;
+            p_bad = prep_base; p_bad.metric_names = 'M1';
+            [ok, ~] = ConfigValidator.validate_prepare_config(p_bad, prep_defs, lang);
+            testCase.verifyFalse(ok, 'Scalar char metric_names must be rejected');
+            p_bad = prep_base; p_bad.directions = {'bogus', 'down'};
+            [ok, ~] = ConfigValidator.validate_prepare_config(p_bad, prep_defs, lang);
+            testCase.verifyFalse(ok, 'Invalid directions must be rejected');
+            p_bad = prep_base; p_bad.directions = {'', 'low'};
+            [ok, ~] = ConfigValidator.validate_prepare_config(p_bad, prep_defs, lang);
+            testCase.verifyFalse(ok, 'Empty direction token must be rejected');
+            p_bad = prep_base; p_bad.min_valid_metrics = 99;
+            [ok, ~] = ConfigValidator.validate_prepare_config(p_bad, prep_defs, lang);
+            testCase.verifyFalse(ok, 'Out-of-range min_valid_metrics must be rejected');
+            p_bad = prep_base; p_bad.output_file_type = '.txt';
+            [ok, ~] = ConfigValidator.validate_prepare_config(p_bad, prep_defs, lang);
+            testCase.verifyFalse(ok, 'Invalid output_file_type must be rejected');
+            p_bad = prep_base; p_bad.quiet = 'maybe';
+            [ok, ~] = ConfigValidator.validate_prepare_config(p_bad, prep_defs, lang);
+            testCase.verifyFalse(ok, 'Invalid quiet flag must be rejected');
 
             % 3. 2-metric & 3-metric ranking modes
             [ok, ~, val] = ConfigValidator.validate_ranking_mode_2_metrics('', lang);

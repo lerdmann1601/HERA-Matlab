@@ -206,16 +206,34 @@ else
                 json_text = fileread(args.configFile); 
                 % Decode the JSON string into a MATLAB structure.
                 loadedData = jsondecode(json_text);            
-                % Check if the loaded data contains the required 'userInput' structure.
-                if isfield(loadedData, 'userInput')
+                % Check if the loaded data contains a scalar 'userInput' struct.
+                if isstruct(loadedData) && isscalar(loadedData) && isfield(loadedData, 'userInput') ...
+                        && isstruct(loadedData.userInput) && isscalar(loadedData.userInput)
+                    raw_ui = loadedData.userInput;
+                    % Migrate legacy split-brain nested 'config' fields before fill_defaults and strip .config.
+                    if isfield(raw_ui, 'config')
+                        if isstruct(raw_ui.config) && isscalar(raw_ui.config)
+                            target_fields = {'manual_B_thr', 'bootstrap_thresholds', ...
+                                             'manual_B_ci', 'bootstrap_ci', ...
+                                             'manual_B_rank', 'bootstrap_ranks', ...
+                                             'fixed_d_thresh', 'fixed_rel_thresh', 'fixed_rel_sem_cap', ...
+                                             'ci_level', 'alphas'};
+                            for lf_idx = 1:numel(target_fields)
+                                tf = target_fields{lf_idx};
+                                if isfield(raw_ui.config, tf)
+                                    raw_ui.(tf) = raw_ui.config.(tf);
+                                end
+                            end
+                        end
+                        raw_ui = rmfield(raw_ui, 'config');
+                    end
                     % Load defaults from central library
                     userInput_defaults = HERA.default();
                     % Merge the loaded settings with the defaults, filling in any missing fields.
-                    userInput = Utils.fill_defaults(loadedData.userInput, userInput_defaults);
+                    userInput = Utils.fill_defaults(raw_ui, userInput_defaults);
                     
-                    % Verify that essential paths and metric names are not empty.
-                    % These cannot be determined non-interactively if missing.
-                    if isempty(userInput.folderPath) || isempty(userInput.metric_names) || isempty(userInput.output_dir) || isempty(userInput.ranking_mode)
+                    % Verify that essential paths, fileType, and metric names are not empty.
+                    if isempty(userInput.folderPath) || isempty(userInput.fileType) || isempty(userInput.metric_names) || isempty(userInput.output_dir) || isempty(userInput.ranking_mode)
                         fprintf(['\n' lang.errors.missing_critical_batch '\n']);
                         error('HERA:StartRanking:IncompleteConfig', '%s', lang.errors.batch_config_incomplete);
                     end
@@ -231,17 +249,26 @@ else
                     % Also handles string-to-number conversion for manual entries and marks non-interactive execution.
                     userInput = Utils.clean_struct(userInput);
                     userInput.non_interactive = true;
-                    
-                    % Call the main analysis function with the complete configuration.
-                    run_ranking(userInput);
                 else
                     % Error if the JSON file is not structured correctly.
                     fprintf('%s\n', lang.errors.invalid_config_file);
                     error('HERA:StartRanking:InvalidConfig', lang.errors.invalid_config_missing_field, args.configFile);
                 end
             catch ME
-                % Display error and propagate so batch/Python callers detect failure cleanly.
+                % Display load error and propagate so batch/Python callers detect failure cleanly.
                 fprintf([lang.errors.load_error '\n'], ME.message);
+                if args.exitOnComplete
+                    quit(1);
+                else
+                    rethrow(ME);
+                end
+            end
+            try
+                % Run the analysis separately so runtime errors are never mislabeled as config load errors.
+                run_ranking(userInput);
+            catch ME
+                fprintf('%s\n', lang.errors.analysis_aborted);
+                fprintf('%s: %s\n', lang.errors.error_message, ME.message);
                 if args.exitOnComplete
                     quit(1);
                 else
@@ -263,60 +290,74 @@ else
     %% Unit Test Mode
     % Check if the 'runtest' flag is set 
     if args.runtest ~= ""
-        fprintf('=======================\n');
-        fprintf([lang.start_ranking.header_unit_test '\n']);
-        fprintf('=======================\n');
-        
-        last_error = [];
-        try
-            % Call the test suite. 
-            % If logPath argument is provided, pass it through.
-            % If empty, call without args to trigger auto-detection in run_unit_test.
-            if args.logPath ~= ""
-                run_unit_test(args.logPath);
-            else
-                run_unit_test(); 
-            end
+        rt_arg = strtrim(args.runtest);
+        if any(strcmpi(rt_arg, ["false", "0"]))
+            % Explicit false skips unit tests cleanly (do not run the suite).
+        elseif ~any(strcmpi(rt_arg, ["true", "1"]))
+            error('HERA:StartRanking:InvalidRuntestArg', lang.errors.invalid_runtest_arg, rt_arg);
+        else
+            fprintf('=======================\n');
+            fprintf([lang.start_ranking.header_unit_test '\n']);
+            fprintf('=======================\n');
             
-            fprintf(['\n' lang.start_ranking.unit_test_complete '\n']);
-        catch ME
-            fprintf(['\n' lang.start_ranking.unit_test_error '\n'], ME.message);
-            if ~isempty(ME.stack)
-                fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            last_error = [];
+            try
+                % Call the test suite. 
+                % If logPath argument is provided, pass it through.
+                % If empty, call without args to trigger auto-detection in run_unit_test.
+                if args.logPath ~= ""
+                    run_unit_test(args.logPath);
+                else
+                    run_unit_test(); 
+                end
+                
+                fprintf(['\n' lang.start_ranking.unit_test_complete '\n']);
+            catch ME
+                fprintf(['\n' lang.start_ranking.unit_test_error '\n'], ME.message);
+                if ~isempty(ME.stack)
+                    fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+                end
+                last_error = ME;
             end
-            last_error = ME;
+            finalize_batch_mode(args, last_error);
+            return;
         end
-        finalize_batch_mode(args, last_error);
-        return;
     end
     
     %% Convergence Analysis Mode
     % Check if the 'convergence' flag is set
     if args.convergence ~= ""
-        fprintf('=======================\n');
-        fprintf([lang.start_ranking.header_convergence '\n']);
-        fprintf('=======================\n');
-        
-        last_error = [];
-        try
-            % convergence argument can be "true" (default path), "true" + logPath, OR a path to a .json file.
-            if endsWith(args.convergence, ".json", "IgnoreCase", true)
-                fprintf([lang.start_ranking.convergence_using_json '\n'], args.convergence);
-                HERA.analysis.convergence_analysis(args.convergence);
-            else
-                HERA.analysis.convergence_analysis(args.sims, args.logPath);
-            end
+        cv_arg = strtrim(args.convergence);
+        if any(strcmpi(cv_arg, ["false", "0"]))
+            % Explicit false skips convergence analysis cleanly.
+        elseif ~endsWith(cv_arg, ".json", "IgnoreCase", true) && ~any(strcmpi(cv_arg, ["true", "1"]))
+            error('HERA:StartRanking:InvalidConvergenceArg', lang.errors.invalid_convergence_arg, cv_arg);
+        else
+            fprintf('=======================\n');
+            fprintf([lang.start_ranking.header_convergence '\n']);
+            fprintf('=======================\n');
             
-            fprintf(['\n' lang.start_ranking.convergence_complete '\n']);
-        catch ME
-            fprintf(['\n' lang.start_ranking.convergence_error '\n'], ME.message);
-            if ~isempty(ME.stack)
-                fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            last_error = [];
+            try
+                % convergence argument can be "true" (default path), "true" + logPath, OR a path to a .json file.
+                if endsWith(cv_arg, ".json", "IgnoreCase", true)
+                    fprintf([lang.start_ranking.convergence_using_json '\n'], cv_arg);
+                    HERA.analysis.convergence_analysis(cv_arg);
+                else
+                    HERA.analysis.convergence_analysis(args.sims, args.logPath);
+                end
+                
+                fprintf(['\n' lang.start_ranking.convergence_complete '\n']);
+            catch ME
+                fprintf(['\n' lang.start_ranking.convergence_error '\n'], ME.message);
+                if ~isempty(ME.stack)
+                    fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+                end
+                last_error = ME;
             end
-            last_error = ME;
+            finalize_batch_mode(args, last_error);
+            return;
         end
-        finalize_batch_mode(args, last_error);
-        return;
     end
 
     %% Multi-Metric Data Preparation Mode
@@ -475,7 +516,9 @@ while true
                     % Catch and display any errors that occur during the analysis.
                     fprintf('%s\n', lang.errors.analysis_aborted);
                     fprintf('%s: %s\n', lang.errors.error_message, ME.message);
-                    fprintf('%s: %s, %s: %d\n', lang.errors.in_file, ME.stack(1).file, lang.errors.at_line, ME.stack(1).line);
+                    if ~isempty(ME.stack)
+                        fprintf('%s: %s, %s: %d\n', lang.errors.in_file, ME.stack(1).file, lang.errors.at_line, ME.stack(1).line);
+                    end
                 end
                 break; % Exit the main configuration loop.
             case lang.general.new_char
@@ -529,7 +572,8 @@ function args = parse_args(lang, options)
             error('HERA:StartRanking:InvalidSims', lang.errors.invalid_sims_value, string(options.sims));
         end
         options.sims = parsed_sims;
-    elseif ~isnumeric(options.sims) || ~isscalar(options.sims) || isnan(options.sims) || ~isfinite(options.sims) || options.sims < 1
+    elseif ~isnumeric(options.sims) || ~isscalar(options.sims) || ~isreal(options.sims) || ...
+            isnan(options.sims) || ~isfinite(options.sims) || options.sims < 1 || options.sims ~= floor(options.sims)
         error('HERA:StartRanking:InvalidSims', '%s', lang.errors.invalid_sims_type);
     else
         options.sims = double(options.sims);

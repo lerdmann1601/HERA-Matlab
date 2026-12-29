@@ -46,7 +46,7 @@ function Summary(userInput, configLoadedFromFile, lang)
             case 'M1_POOLED'
                 logic_mode_str = lang.summary.logic_M1_POOLED;
             otherwise
-                logic_mode_str = 'Unknown';
+                logic_mode_str = lang.general.unknown;
         end
     end
     metric_sep = ' -> ';
@@ -79,16 +79,23 @@ function Summary(userInput, configLoadedFromFile, lang)
     fprintf('       %s\n', strjoin(userInput.metric_names, metric_sep));
     pause(0.5);
 
-    % Display sensitivity analysis details if enabled (skipped for permutation-invariant M1_POOLED).
+    % Display sensitivity analysis details if enabled (derive default permutations for minimal loaded JSONs).
     is_pooled_mode = isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED');
-    if ~is_pooled_mode && userInput.run_sensitivity_analysis && size(userInput.selected_permutations, 1) > 1
-        fprintf([' -> ' lang.summary.sensitivity_analysis '\n'], size(userInput.selected_permutations, 1));
-        if configLoadedFromFile
+    perms_to_show = userInput.selected_permutations;
+    if ~is_pooled_mode && userInput.run_sensitivity_analysis && numel(userInput.metric_names) > 1 && isempty(perms_to_show)
+        perms_to_show = flipud(perms(1:numel(userInput.metric_names)));
+    end
+    if ~is_pooled_mode && userInput.run_sensitivity_analysis && size(perms_to_show, 1) > 1
+        fprintf([' -> ' lang.summary.sensitivity_analysis '\n'], size(perms_to_show, 1));
+        if configLoadedFromFile && ~isempty(userInput.selected_permutations)
             % Re-read metric names and validate/display permutations inside try/catch so
             % stale or mismatched loaded configs trigger files_changed_warning cleanly.
             try
                 available_metrics_check = HERA.start.Utils.list_metric_files(userInput.folderPath, userInput.fileType);
-                perms_mat = userInput.selected_permutations;
+                perms_mat = perms_to_show;
+                if isvector(perms_mat) && numel(perms_mat) == numel(userInput.metric_names)
+                    perms_mat = reshape(perms_mat, 1, numel(userInput.metric_names));
+                end
                 if any(~ismember(userInput.metric_names, available_metrics_check)) || ...
                         size(perms_mat, 2) ~= numel(userInput.metric_names) || ...
                         any(perms_mat(:) < 1 | perms_mat(:) > numel(available_metrics_check)) || ...
@@ -97,13 +104,17 @@ function Summary(userInput, configLoadedFromFile, lang)
                         % permute row 1 guarantees valid non-zero local_indices inside print_selected_permutations.
                     error('HERA:Summary:FilesChanged', 'Metric files changed.');
                 end
-                print_selected_permutations(userInput);
+                userInput_disp = userInput;
+                userInput_disp.selected_permutations = perms_mat;
+                print_selected_permutations(userInput_disp);
             catch
                 fprintf([lang.start_ranking.files_changed_warning '\n']);
                 pause(0.5);
             end
         else
-            print_selected_permutations(userInput);
+            userInput_disp = userInput;
+            userInput_disp.selected_permutations = perms_to_show;
+            print_selected_permutations(userInput_disp);
         end
     end
 
@@ -114,15 +125,16 @@ function Summary(userInput, configLoadedFromFile, lang)
     end
     % Display the chosen graphics theme only if graphics are actually generated.
     if show_theme_summary
-        switch lower(userInput.plot_theme)
+        theme_key = strrep(lower(strtrim(char(userInput.plot_theme))), '_', ' ');
+        switch theme_key
             case 'dark'
-                theme_str = 'Dark';
+                theme_str = lang.summary.theme_dark;
             case 'colourblind dark'
-                theme_str = 'Colourblind Dark';
+                theme_str = lang.summary.theme_cb_dark;
             case 'colourblind light'
-                theme_str = 'Colourblind Light';
+                theme_str = lang.summary.theme_cb_light;
             otherwise
-                theme_str = 'Light';
+                theme_str = lang.summary.theme_light;
         end
         fprintf(' -> %s: %s\n', lang.summary.graphics_theme, theme_str);
         pause(0.5);

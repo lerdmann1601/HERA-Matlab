@@ -44,7 +44,7 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
     end
     pause(0.5);
     fprintf([' - ' lang.start_ranking.default_ci_level '\n'], defaults.ci_level); pause(0.5);
-    fprintf([' - ' lang.start_ranking.default_alpha '\n']); pause(0.5);
+    fprintf([' - ' lang.start_ranking.default_alpha '\n'], defaults.alphas(1)); pause(0.5);
     fprintf([' - ' lang.start_ranking.default_bootstrap '\n']); pause(0.5);
     fprintf([' - ' lang.start_ranking.default_analyses '\n']); pause(0.5);
     fprintf([' - ' lang.start_ranking.default_report '\n']); pause(0.5);
@@ -103,7 +103,7 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
                 % Reproducibility and parallel processing settings.
                 userInput.reproducible = UserInterface.get_yes_no_input(lang.prompts.reproducible, defaults.reproducible, lang);
                 if userInput.reproducible
-                    userInput.seed = UserInterface.get_numeric_input(lang.prompts.seed, defaults.seed, true, lang);
+                    userInput.seed = UserInterface.get_numeric_input(lang.prompts.seed, defaults.seed, true, lang, 0, 2^32 - 1, false, false);
                 else
                     userInput.seed = []; % Seed is not needed if not reproducible.
                 end
@@ -143,52 +143,52 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
                     % Read and decode the selected JSON file.
                     json_text = fileread(fullFilePath); 
                     loadedData = jsondecode(json_text);
-                    % Check for the required 'userInput' field.
-                    if isfield(loadedData, 'userInput')
-                        % Load defaults and merge the loaded configuration.
-                        userInput_defaults = HERA.default();
-                        userInput = Utils.fill_defaults(loadedData.userInput, userInput_defaults);
-                        % Ensure compatibility for direct calls. If input has no .config, wrap it to match expected structure.
-                        % Downstream Summary.m reads userInput.config when calling UserInterface.get_bootstrap_string.
-                        if ~isfield(userInput, 'config')
-                            userInput.config = userInput;
+                    % Check for a scalar 'userInput' struct.
+                    if isstruct(loadedData) && isscalar(loadedData) && isfield(loadedData, 'userInput') ...
+                            && isstruct(loadedData.userInput) && isscalar(loadedData.userInput)
+                        raw_ui = loadedData.userInput;
+                        % Migrate legacy split-brain nested 'config' fields BEFORE fill_defaults so
+                        % partial legacy bootstrap_* structs inherit missing fields from HERA.default().
+                        if isfield(raw_ui, 'config')
+                            if isstruct(raw_ui.config) && isscalar(raw_ui.config)
+                                target_fields = {'manual_B_thr', 'bootstrap_thresholds', ...
+                                                 'manual_B_ci', 'bootstrap_ci', ...
+                                                 'manual_B_rank', 'bootstrap_ranks', ...
+                                                 'fixed_d_thresh', 'fixed_rel_thresh', 'fixed_rel_sem_cap', ...
+                                                 'ci_level', 'alphas'};
+                                for i = 1:numel(target_fields)
+                                    tf = target_fields{i};
+                                    if isfield(raw_ui.config, tf)
+                                        raw_ui.(tf) = raw_ui.config.(tf);
+                                    end
+                                end
+                            end
+                            raw_ui = rmfield(raw_ui, 'config');
                         end
-                        % Check if critical, environment-specific fields are present.
-                        if isempty(userInput.folderPath) || isempty(userInput.metric_names) || isempty(userInput.output_dir) ...
-                           || isempty(userInput.ranking_mode) % Check ranking_mode
+                        % Load defaults, merge, and sanitize immediately so Summary.m never prints ASCII codes.
+                        userInput_defaults = HERA.default();
+                        userInput = Utils.fill_defaults(raw_ui, userInput_defaults);
+                        userInput = Utils.clean_struct(userInput);
+                        % Validate fileType presence & format alongside critical paths and selections.
+                        has_valid_ft = (ischar(userInput.fileType) || (isstring(userInput.fileType) && isscalar(userInput.fileType))) ...
+                            && any(strcmpi(strtrim(char(userInput.fileType)), {'.csv', '.xlsx'}));
+                        has_valid_metrics = ~ischar(userInput.metric_names) && (iscell(userInput.metric_names) || isstring(userInput.metric_names)) ...
+                            && ~isempty(userInput.metric_names);
+                        if isempty(userInput.folderPath) || ~has_valid_ft || ~has_valid_metrics || ...
+                                isempty(userInput.output_dir) || isempty(userInput.ranking_mode)
                             fprintf('%s\n', lang.warnings.incomplete_config);
                             configLoadedFromFile = false; % Treat as incomplete, forcing user to select paths.
                             % Reset dynamic paths to ensure they are re-queried.
                             userInput.folderPath = '';
+                            userInput.fileType = '';
                             userInput.metric_names = {};
                             userInput.output_dir = '';
-                            % userInput.ranking_mode = ''; % Keep loaded ranking_mode if possible, or reset? logic says reset.
-                            % user code reset it.
                             % Clearing ranking_mode is required because incomplete configs re-run DataSelection,
                             % preventing a stale mode from conflicting with a newly chosen metric count.
                             userInput.ranking_mode = '';
                         else
                             fprintf('%s\n', lang.prompts.load_success);
                             configLoadedFromFile = true; % Flag that config is complete.
-                        end                    
-                        
-                        % Restore the specific nested config structure fields from older
-                        % split-brain JSON files to the root level.
-                        % Use an explicit whitelist so legacy nested copies never clobber freshly
-                        % defaulted or reset root-level paths and selections.
-                        if isfield(userInput, 'config')
-                            % Only copy the fields that were stored in 'config' in prior versions
-                            target_fields = {'manual_B_thr', 'bootstrap_thresholds', ...
-                                             'manual_B_ci', 'bootstrap_ci', ...
-                                             'manual_B_rank', 'bootstrap_ranks', ...
-                                             'fixed_d_thresh', 'fixed_rel_thresh', 'fixed_rel_sem_cap', ...
-                                             'ci_level', 'alphas'};
-                            for i = 1:numel(target_fields)
-                                tf = target_fields{i};
-                                if isfield(userInput.config, tf)
-                                    userInput.(tf) = userInput.config.(tf);
-                                end
-                            end
                         end
                         config = userInput;
                         break; % Exit the choice loop.

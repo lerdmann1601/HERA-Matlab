@@ -52,6 +52,12 @@ classdef StartUtils
             testCase.verifyEmpty(merged.bootstrap_thresholds.convergence_streak_needed);
             testCase.verifyEmpty(merged.bootstrap_ci.smoothing_window);
             testCase.verifyEmpty(merged.bootstrap_ranks.smoothing_window);
+
+            %% 4. Non-scalar struct arrays safely reset to scalar defaults
+            arr_merged = Utils.fill_defaults([struct('a', 1), struct('a', 2)], defaults);
+            testCase.verifyTrue(isscalar(arr_merged));
+            testCase.verifyEqual(arr_merged.a, 1);
+            testCase.verifyEqual(arr_merged.b, 2);
         end
 
         function test_clean_struct_and_strict_boolean_parsing(testCase, lang)
@@ -85,6 +91,15 @@ classdef StartUtils
             testCase.verifyEqual(result.list{1}.id, 10);
             testCase.verifyEqual(result.list{2}.id, 20);
             testCase.verifyClass(result.list{1}.id, 'double');
+
+            % Struct arrays and additional protected text fields ('name', 'Dist')
+            arr_res = Utils.clean_struct([struct('name', '007', 'Dist', '123', 'v', '42'), ...
+                                          struct('name', '008', 'Dist', '456', 'v', '99')]);
+            testCase.verifyEqual(arr_res(1).name, '007');
+            testCase.verifyEqual(arr_res(1).Dist, '123');
+            testCase.verifyEqual(arr_res(1).v, 42);
+            testCase.verifyEqual(arr_res(2).name, '008');
+            testCase.verifyEqual(arr_res(2).v, 99);
 
             testCase.verifyTrue(Utils.parse_logical_flag(true, 'flag', lang));
             testCase.verifyFalse(Utils.parse_logical_flag(false, 'flag', lang));

@@ -171,8 +171,10 @@ function [prepConfig, proceed] = PrepareWizard(prep_defaults, lang)
                             candidate_cfg = Utils.clean_struct(candidate_cfg);
 
                             % Verify required file-mode fields are complete before skipping interactive selection
-                            if isempty(candidate_cfg.folderPath) || isempty(candidate_cfg.metric_names) || ...
-                                    numel(candidate_cfg.metric_names) < 2 || isempty(candidate_cfg.output_dir)
+                            has_mn = ~ischar(candidate_cfg.metric_names) && ...
+                                (iscell(candidate_cfg.metric_names) || isstring(candidate_cfg.metric_names)) && ...
+                                numel(candidate_cfg.metric_names) >= 2;
+                            if isempty(candidate_cfg.folderPath) || ~has_mn || isempty(candidate_cfg.output_dir)
                                 fprintf('%s\n', lang.prepare_data.error_incomplete_config);
                                 continue;
                             end
@@ -368,7 +370,7 @@ function val = prompt_min_valid_metrics(max_m, lang)
             return;
         end
         num_mvm = str2double(raw_mvm);
-        if isfinite(num_mvm) && num_mvm >= 1 && num_mvm == floor(num_mvm) && num_mvm <= max_m
+        if isreal(num_mvm) && isfinite(num_mvm) && num_mvm >= 1 && num_mvm == floor(num_mvm) && num_mvm <= max_m
             val = num_mvm;
             return;
         end
@@ -406,19 +408,19 @@ function lbl = tern_polarity(d, lang)
 %   lang - (struct) Localized language pack passed to validate_polarity.
 %
 % Outputs:
-%   lbl  - (char) Display label ('lower(-1)' or 'higher(+1)').
+%   lbl  - (char) Localized polarity display label per metric.
     if isnumeric(d) && isscalar(d)
         if d < 0
-            lbl = 'lower(-1)';
+            lbl = lang.prepare_data.report_polarity_lower;
         else
-            lbl = 'higher(+1)';
+            lbl = lang.prepare_data.report_polarity_higher;
         end
         return;
     end
     [ok, ~, pol_val] = HERA.start.ConfigValidator.validate_polarity(d, lang);
     if ok && pol_val < 0
-        lbl = 'lower(-1)';
+        lbl = lang.prepare_data.report_polarity_lower;
     else
-        lbl = 'higher(+1)';
+        lbl = lang.prepare_data.report_polarity_higher;
     end
 end

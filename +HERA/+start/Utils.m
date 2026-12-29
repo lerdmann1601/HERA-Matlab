@@ -38,8 +38,8 @@ classdef Utils
             % Outputs:
             %   loadedInput - (struct) The merged structure with defaults filled in.
             
-            % Ensure loadedInput is a struct even if the input was empty or invalid.
-            if ~isstruct(loadedInput) || isempty(loadedInput), loadedInput = struct(); end 
+            % Ensure loadedInput is a scalar struct even if the input was empty, non-struct, or an array.
+            if ~isstruct(loadedInput) || ~isscalar(loadedInput), loadedInput = struct(); end 
             
             % Iterate through all fields in the default structure.
             fields = fieldnames(default); 
@@ -259,12 +259,23 @@ classdef Utils
             % Outputs:
             %   s - (struct) The sanitized structure.
             
+            % Handle struct arrays safely when clean_struct is invoked directly or recursively on cell entries.
+            if ~isstruct(s)
+                return;
+            end
+            if ~isscalar(s)
+                for idx = 1:numel(s)
+                    s(idx) = HERA.start.Utils.clean_struct(s(idx));
+                end
+                return;
+            end
+
             % Identifier, path, and label fields must never be coerced to numeric types
             % Otherwise numeric-looking labels (e.g., ID '001', composite_name '2026') lose leading zeros or break string comparisons.
             text_fields = {'folderPath', 'output_dir', 'fileType', 'language', ...
                            'plot_theme', 'ranking_mode', 'metric_names', ...
                            'available_metrics', 'dataset_names', 'subject_ids', 'timestamp', ...
-                           'nan_policy', 'composite_name', 'output_file_type'};
+                           'nan_policy', 'composite_name', 'output_file_type', 'name', 'Dist'};
 
             fields = fieldnames(s);
             for i = 1:numel(fields)

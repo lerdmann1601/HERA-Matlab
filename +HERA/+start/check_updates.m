@@ -55,7 +55,7 @@ function check_updates(lang)
         % Fetch JSON
         data = webread(url, options);
         
-        if isfield(data, 'tag_name')
+        if isstruct(data) && isscalar(data) && isfield(data, 'tag_name')
             latest_version = strtrim(char(data.tag_name));
             current_version = strtrim(char(HERA.get_version()));
             
@@ -75,7 +75,7 @@ function check_updates(lang)
 end
 
 function tf = is_newer_version(latest_str, current_str)
-% IS_NEWER_VERSION - SemVer comparison returning true iff latest_str > current_str.
+% IS_NEWER_VERSION - SemVer 2.0.0 comparison returning true iff latest_str > current_str.
 %
 % Inputs:
 %   latest_str  - (char) Latest release tag fetched from GitHub.
@@ -83,8 +83,8 @@ function tf = is_newer_version(latest_str, current_str)
 %
 % Outputs:
 %   tf          - (logical) True strictly when latest_str represents a newer version.
-    latest_parts = parse_semver(latest_str);
-    current_parts = parse_semver(current_str);
+    [latest_parts, latest_pre] = parse_semver(latest_str);
+    [current_parts, current_pre] = parse_semver(current_str);
     if isempty(latest_parts) || isempty(current_parts)
         % Fall back to string inequality for non-SemVer custom tags.
         tf = ~strcmp(latest_str, current_str);
@@ -104,19 +104,52 @@ function tf = is_newer_version(latest_str, current_str)
             return;
         end
     end
-    tf = false;
+    % SemVer 2.0.0 §11: equal numeric tuples compare prerelease tags (stable > prerelease).
+    if isempty(latest_pre) && ~isempty(current_pre)
+        tf = true;
+    elseif ~isempty(latest_pre) && ~isempty(current_pre)
+        tf = compare_prerelease(latest_pre, current_pre) > 0;
+    else
+        tf = false;
+    end
 end
 
-function parts = parse_semver(ver_str)
-% PARSE_SEMVER - Parses numeric major.minor.patch tuple from a version tag string.
+function cmp = compare_prerelease(pre_a, pre_b)
+% COMPARE_PRERELEASE - Compares dot-separated SemVer prerelease identifiers (>0 if pre_a > pre_b).
+    toks_a = strsplit(pre_a, '.');
+    toks_b = strsplit(pre_b, '.');
+    n_min = min(numel(toks_a), numel(toks_b));
+    for k = 1:n_min
+        a = toks_a{k};
+        b = toks_b{k};
+        if strcmp(a, b), continue; end
+        a_num = ~isempty(regexp(a, '^\d+$', 'once'));
+        b_num = ~isempty(regexp(b, '^\d+$', 'once'));
+        if a_num && b_num
+            cmp = sign(str2double(a) - str2double(b));
+        elseif a_num
+            cmp = -1;
+        elseif b_num
+            cmp = 1;
+        else
+            cmp = sign(double(issorted({b, a})) * 2 - 1);
+        end
+        return;
+    end
+    cmp = sign(numel(toks_a) - numel(toks_b));
+end
+
+function [parts, prerelease] = parse_semver(ver_str)
+% PARSE_SEMVER - Parses anchored SemVer numeric tuple and optional prerelease tag.
 %
 % Inputs:
-%   ver_str - (char) Version tag (e.g., 'v1.6.0' or '1.6.0-rc1').
+%   ver_str    - (char) Version tag (e.g., 'v1.6.0' or '1.6.0-rc1').
 %
 % Outputs:
-%   parts   - (double row vector) Parsed numeric components, or [] if unparseable.
-    % Strips optional leading 'v' and ignores prerelease/build suffixes after the numeric tuple.
-    tok = regexp(ver_str, 'v?(\d+(?:\.\d+)*)', 'tokens', 'once');
+%   parts      - (double row vector) Parsed numeric components, or [] if unparseable.
+%   prerelease - (char) Optional prerelease identifier without leading '-', or ''.
+    prerelease = '';
+    tok = regexp(strtrim(char(ver_str)), '^[vV]?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$', 'tokens', 'once');
     if isempty(tok)
         parts = [];
         return;
@@ -124,5 +157,9 @@ function parts = parse_semver(ver_str)
     parts = str2double(strsplit(tok{1}, '.'));
     if any(isnan(parts))
         parts = [];
+        return;
+    end
+    if numel(tok) >= 2 && ~isempty(tok{2})
+        prerelease = tok{2};
     end
 end

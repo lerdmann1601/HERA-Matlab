@@ -20,7 +20,10 @@
         "fixed_char": "f",
         "all": "all",
         "auto": "auto",
-        "or": "or"
+        "or": "or",
+        "on": "on",
+        "off": "off",
+        "unknown": "Unknown"
     },
     "start_ranking": {
         "main_title": "Ranking Configuration",
@@ -34,7 +37,7 @@
         "default_reproducibility_true": "Reproducibility: true (Seed: %d)",
         "default_reproducibility_false": "Reproducibility: false",
         "default_ci_level": "Confidence Level: %.2f",
-        "default_alpha": "Significance Level: Alpha = 0.05 for all metrics",
+        "default_alpha": "Significance Level: Alpha = %g for all metrics",
         "default_bootstrap": "Number of Bootstraps: Automatic, robust convergence search",
         "default_analyses": "Sensitivity & Power Analysis: Enabled",
         "default_report": "Scientific Reports and Graphics: Enabled",
@@ -202,6 +205,10 @@
         "invalid_target_memory": "Invalid system.target_memory value. Expected empty, 'auto', or a positive finite number (MB).",
         "invalid_permutations": "Invalid selected_permutations: expected an [P x %d] integer matrix where every row permutes row 1.",
         "invalid_file_type_config": "Invalid or missing fileType \"%s\". Expected '.csv' or '.xlsx'.",
+        "non_string_token": "<non-string>",
+        "numeric_out_of_range": "ERROR: Please enter a value in %s.",
+        "invalid_runtest_arg": "Invalid 'runtest' argument: \"%s\". Expected 'true', '1', 'false', or '0'.",
+        "invalid_convergence_arg": "Invalid 'convergence' argument: \"%s\". Expected 'true', '1', 'false', '0', or a '.json' config file.",
         "user_exit": "User aborted the configuration."
     },
     "warnings": {
@@ -230,6 +237,10 @@
         "sensitivity_analysis": "Sensitivity Analysis: %d permutations",
         "power_analysis": "Power Analysis: %d simulations",
         "graphics_theme": "Graphics Theme",
+        "theme_light": "Light",
+        "theme_dark": "Dark",
+        "theme_cb_light": "Colourblind Light",
+        "theme_cb_dark": "Colourblind Dark",
         "create_reports": "Report Generation",
         "report_yes": "Yes (Full Analysis)",
         "report_no": "No (Diagnostic Mode - Faster)",

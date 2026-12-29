@@ -46,27 +46,42 @@ classdef UserInterface
             end
         end
         
-        function val = get_numeric_input(prompt, default_val, is_integer, lang)
-            % get_numeric_input - Prompts the user for a numeric value.
+        function val = get_numeric_input(prompt, default_val, is_integer, lang, min_val, max_val, min_open, max_open)
+            % get_numeric_input - Prompts the user for a numeric value with optional domain bounds.
             %
             % Syntax:
             %   val = HERA.start.UserInterface.get_numeric_input(prompt, default_val, is_integer, lang);
+            %   val = HERA.start.UserInterface.get_numeric_input(..., min_val, max_val, min_open, max_open);
             %
             % Inputs:
             %   prompt      - (char) The input prompt description.
             %   default_val - (double) Default value if input is empty.
             %   is_integer  - (logical) Flag to enforce integer input.
             %   lang        - (struct) Language structure.
+            %   min_val     - (double, optional) Lower bound (default: 0).
+            %   max_val     - (double, optional) Upper bound (default: Inf).
+            %   min_open    - (logical, optional) Strict '>' lower bound (default: false).
+            %   max_open    - (logical, optional) Strict '<' upper bound (default: false).
             %
             % Outputs:
             %   val         - (double) The validated numeric value.
+            if nargin < 5, min_val = []; end
+            if nargin < 6, max_val = []; end
+            if nargin < 7, min_open = false; end
+            if nargin < 8, max_open = false; end
             
             while true
                 val_str = input(sprintf('%s [%g]: ', prompt, default_val), 's');
                 HERA.start.UserInterface.check_exit_command(val_str, lang);
                 
                 % Delegate validation.
-                [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_numeric(val_str, default_val, is_integer, lang);
+                if nargin >= 5
+                    [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_numeric( ...
+                        val_str, default_val, is_integer, lang, min_val, max_val, min_open, max_open);
+                else
+                    [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_numeric( ...
+                        val_str, default_val, is_integer, lang);
+                end
                 
                 if isValid
                     val = value;
@@ -92,7 +107,7 @@ classdef UserInterface
             %   num_workers - (double or 'auto') Validated parallel worker count setting.
             
             while true
-                user_input = input(sprintf('%s [%s]: ', prompt, default_val), 's');
+                user_input = input(sprintf('%s [%s]: ', prompt, char(string(default_val))), 's');
                 HERA.start.UserInterface.check_exit_command(user_input, lang);
                 
                 [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_worker_count(user_input, default_val, lang);
@@ -191,8 +206,8 @@ classdef UserInterface
                         auto_config = default_auto_cfg;
                         break;
                     elseif strcmpi(choice, lang.general.manual_char)
-                        % If Manual: Ask for the fixed B value.
-                        manual_B = HERA.start.UserInterface.get_numeric_input(lang.prompts.manual_b_value, default_manual_B, true, lang);
+                        % If Manual: Ask for the fixed B value (>= 1).
+                        manual_B = HERA.start.UserInterface.get_numeric_input(lang.prompts.manual_b_value, default_manual_B, true, lang, 1, Inf, false, false);
                         auto_config = struct(); % Clear auto settings.
                         break;
                     elseif strcmpi(choice, lang.general.robust_char)
@@ -237,12 +252,12 @@ classdef UserInterface
             
             cfg_custom = default_cfg; 
             
-            % 1. Start Value
-            cfg_custom.B_start = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.b_start], default_cfg.B_start, true, lang);
+            % 1. Start Value (>= 1)
+            cfg_custom.B_start = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.b_start], default_cfg.B_start, true, lang, 1, Inf, false, false);
             
             % 2. End Value (Must be > Start Value)
             while true
-                b_end_val = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.b_end], default_cfg.B_end, true, lang);
+                b_end_val = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.b_end], default_cfg.B_end, true, lang, 1, Inf, false, false);
                 [isValid, error_msg, val] = HERA.start.ConfigValidator.validate_convergence_b_end(b_end_val, cfg_custom.B_start, lang);
                 if isValid
                     cfg_custom.B_end = val;
@@ -252,16 +267,16 @@ classdef UserInterface
                 end
             end
             
-            % 3. Step size and trials and Min Steps
-            cfg_custom.B_step = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.b_step], default_cfg.B_step, true, lang);
-            cfg_custom.n_trials = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.n_trials], default_cfg.n_trials, true, lang);
-            cfg_custom.min_steps_for_convergence_check = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.min_steps], default_cfg.min_steps_for_convergence_check, true, lang);      
-            cfg_custom.convergence_tolerance = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.tolerance], default_cfg.convergence_tolerance, false, lang);
+            % 3. Step size, trials, min steps, and tolerance
+            cfg_custom.B_step = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.b_step], default_cfg.B_step, true, lang, 1, Inf, false, false);
+            cfg_custom.n_trials = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.n_trials], default_cfg.n_trials, true, lang, 1, Inf, false, false);
+            cfg_custom.min_steps_for_convergence_check = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.min_steps], default_cfg.min_steps_for_convergence_check, true, lang, 0, Inf, false, false);      
+            cfg_custom.convergence_tolerance = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.tolerance], default_cfg.convergence_tolerance, false, lang, 0, Inf, true, false);
             
             % 4. Robust/Smoothing parameters (only if applicable)
             if ~isempty(cfg_custom.smoothing_window)
-                cfg_custom.smoothing_window = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.smoothing], default_cfg.smoothing_window, true, lang);
-                cfg_custom.convergence_streak_needed = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.streak], default_cfg.convergence_streak_needed, true, lang);
+                cfg_custom.smoothing_window = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.smoothing], default_cfg.smoothing_window, true, lang, 1, Inf, false, false);
+                cfg_custom.convergence_streak_needed = HERA.start.UserInterface.get_numeric_input(['    ' lang.params.streak], default_cfg.convergence_streak_needed, true, lang, 1, Inf, false, false);
             end
         end
         
@@ -302,9 +317,9 @@ classdef UserInterface
                         d_str = ['[', strjoin(d_toks, ', '), ']'];
                         r_str = ['[', strjoin(r_toks, ', '), ']'];
                         if thr_spec.fixed_rel_sem_cap
-                            sem_str = 'on';
+                            sem_str = lang.general.on;
                         else
-                            sem_str = 'off';
+                            sem_str = lang.general.off;
                         end
                         if thr_spec.all_fixed
                             parts{end+1} = sprintf(['    ' lang.summary.thresholds_fixed], d_str, r_str, sem_str);
@@ -323,7 +338,8 @@ classdef UserInterface
                 if isfield(config, 'manual_B_thr') && ~isempty(config.manual_B_thr)
                     parts{end+1} = sprintf(['    ' lang.summary.percentile_manual], config.manual_B_thr);
                 elseif isfield(config, 'bootstrap_thresholds') && isstruct(config.bootstrap_thresholds)
-                    if isempty(config.bootstrap_thresholds.smoothing_window)
+                    if ~isfield(config.bootstrap_thresholds, 'smoothing_window') || isempty(config.bootstrap_thresholds.smoothing_window) || ...
+                            ~isfield(config.bootstrap_thresholds, 'convergence_streak_needed') || isempty(config.bootstrap_thresholds.convergence_streak_needed)
                         parts{end+1} = ['    ' lang.summary.percentile_simple];
                     else
                         parts{end+1} = ['    ' lang.summary.percentile_robust];
@@ -335,7 +351,8 @@ classdef UserInterface
             if isfield(config, 'manual_B_ci') && ~isempty(config.manual_B_ci)
                 parts{end+1} = sprintf(['    ' lang.summary.bca_manual], config.manual_B_ci);
             elseif isfield(config, 'bootstrap_ci') && isstruct(config.bootstrap_ci)
-                if isempty(config.bootstrap_ci.smoothing_window)
+                if ~isfield(config.bootstrap_ci, 'smoothing_window') || isempty(config.bootstrap_ci.smoothing_window) || ...
+                        ~isfield(config.bootstrap_ci, 'convergence_streak_needed') || isempty(config.bootstrap_ci.convergence_streak_needed)
                     parts{end+1} = ['    ' lang.summary.bca_simple];
                 else
                     parts{end+1} = ['    ' lang.summary.bca_robust];
@@ -346,7 +363,8 @@ classdef UserInterface
             if isfield(config, 'manual_B_rank') && ~isempty(config.manual_B_rank)
                 parts{end+1} = sprintf(['    ' lang.summary.cluster_manual], config.manual_B_rank);
             elseif isfield(config, 'bootstrap_ranks') && isstruct(config.bootstrap_ranks)
-                if isempty(config.bootstrap_ranks.smoothing_window)
+                if ~isfield(config.bootstrap_ranks, 'smoothing_window') || isempty(config.bootstrap_ranks.smoothing_window) || ...
+                        ~isfield(config.bootstrap_ranks, 'convergence_streak_needed') || isempty(config.bootstrap_ranks.convergence_streak_needed)
                     parts{end+1} = ['    ' lang.summary.cluster_simple];
                 else
                     parts{end+1} = ['    ' lang.summary.cluster_robust];
@@ -366,7 +384,7 @@ classdef UserInterface
             %   user_input - (char/string) Raw terminal entry checked against exit/quit/q.
             %   lang       - (struct, optional) Localized language pack providing errors.user_exit.
             
-            if any(strcmpi(user_input, {'exit', 'quit', 'q'}))
+            if any(strcmpi(strtrim(char(user_input)), {'exit', 'quit', 'q'}))
                  msg = 'User aborted the configuration.';
                  if nargin >= 2 && isstruct(lang) && isfield(lang, 'errors') && isfield(lang.errors, 'user_exit')
                      msg = lang.errors.user_exit;
@@ -409,20 +427,28 @@ classdef UserInterface
                     fprintf('%s\n', lang.errors.selection_cancelled);
                     return;
                 end
-                % Perform a real create/write/delete probe rather than fileattrib because OS ACLs,
-                % network mounts, and Windows permissions can report writable metadata yet fail actual writes.
-                test_filename = fullfile(candidate, 'permission_test.tmp');
+                % Perform a real create/write/delete probe using a unique JVM-free temp name so existing
+                % files or concurrent sessions in the same folder never collide.
+                probe_name = sprintf('.hera_write_test_%s_%06d.tmp', ...
+                    char(datetime('now', 'Format', 'yyyyMMdd_HHmmss_SSS')), randi(999999));
+                test_filename = fullfile(candidate, probe_name);
                 try
                     fid = fopen(test_filename, 'w');
                     if fid == -1
                         error('HERA:Start:NoWritePermission', '%s', lang.errors.no_write_permission);
                     end
-                    fclose(fid);
-                    delete(test_filename);
+                    clean_fid = onCleanup(@() fclose(fid));
+                    clear clean_fid;
+                    if isfile(test_filename)
+                        delete(test_filename);
+                    end
                     fprintf([lang.prompts.output_folder_success '\n'], candidate);
                     output_dir = candidate;
                     return;
                 catch
+                    if isfile(test_filename)
+                        try delete(test_filename); catch, end
+                    end
                     fprintf(['\n' lang.errors.write_permission_denied '\n'], candidate);
                 end
             end

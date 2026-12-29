@@ -38,18 +38,18 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
     end
 
     %% Statistical Parameters and Power Analysis
-    % This section is skipped in 'standard' mode OR if a config was loaded.
-    if ~strcmpi(main_choice, lang.general.standard_char) && ~configLoadedFromFile
+    % Run only in Manual mode so incomplete loaded JSON configs keep their statistical/report/theme overrides.
+    if strcmpi(main_choice, lang.general.manual_char) && ~configLoadedFromFile
         fprintf('%s\n', lang.prompts.stat_params_header);
-        % Get the confidence level for CIs.
-        userInput.ci_level = UserInterface.get_numeric_input(lang.prompts.ci_level, defaults.ci_level, false, lang);
+        % Get the confidence level for CIs strictly within (0, 1).
+        userInput.ci_level = UserInterface.get_numeric_input(lang.prompts.ci_level, defaults.ci_level, false, lang, 0, 1, true, true);
     
-        % Get the alpha level for each metric in the hierarchy.
+        % Get the alpha level for each metric in the hierarchy strictly within (0, 1).
         num_metrics = numel(userInput.metric_names);
         alphas = zeros(1, num_metrics);
         for i = 1:num_metrics
             alpha_prompt = sprintf(lang.prompts.alpha_level, i, userInput.metric_names{i});
-            alphas(i) = UserInterface.get_numeric_input(alpha_prompt, defaults.alphas(1), false, lang);
+            alphas(i) = UserInterface.get_numeric_input(alpha_prompt, defaults.alphas(1), false, lang, 0, 1, true, true);
         end
         userInput.alphas = alphas; 
 
@@ -99,8 +99,8 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
         if userInput.run_power_analysis
             fprintf('%s\n', lang.prompts.power_description);
             pause(0.5);
-            % Get the number of simulations for the power analysis.
-            userInput.power_simulations = UserInterface.get_numeric_input(lang.prompts.power_sims, defaults.power_simulations, true, lang);
+            % Get the number of simulations for the power analysis (>= 1).
+            userInput.power_simulations = UserInterface.get_numeric_input(lang.prompts.power_sims, defaults.power_simulations, true, lang, 1, Inf, false, false);
         else
             userInput.power_simulations = []; % Set to empty if disabled.
         end
@@ -108,7 +108,7 @@ function [userInput, config] = Statistics(userInput, config, configLoadedFromFil
         %% Report Generation and Graphics Style
         userInput.create_reports = UserInterface.get_yes_no_input(lang.prompts.create_reports, defaults.create_reports, lang);
         
-        userInput.plot_theme = 'light'; % Default theme.
+        userInput.plot_theme = defaults.plot_theme; % Default theme from HERA.default().
         % Only ask for Theme when graphic reports and plots are enabled (create_reports == false skips all plots).
         if userInput.create_reports
             fprintf('%s\n', lang.prompts.graphics_theme);
