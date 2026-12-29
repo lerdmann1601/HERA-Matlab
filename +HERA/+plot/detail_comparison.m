@@ -178,16 +178,28 @@ for page = 1:num_pages
     handles_list(page) = h_fig;
     
     % Create a 1x3 tiled layout for the three subplots.
-    tcl = tiledlayout(1, 3, 'Padding', 'compact', 'TileSpacing', 'compact');
+    tcl = tiledlayout(h_fig, 1, 3, 'Padding', 'compact', 'TileSpacing', 'compact');
     
     % Subplot 1: p-values (log scale)
-    ax1 = nexttile;
+    ax1 = nexttile(tcl);
     hold(ax1, 'on');
-    % Apply a display-only floor for the log p-value axis to prevent log(0) issues
-    % while keeping statistical ordering completely independent of axis clamping.
-    p_min_display_floor = 1e-4;
-    % Add tiny random jitter to visually separate identical p-values while preserving NaN entries.
-    jitter = (rand(size(page_data.p_values))) * 1e-9;
+    % Derive display-only log-axis floor and ticks from Holm-Bonferroni alpha (preserving 1e-4 default).
+    pos_alphas = page_data.alpha_holm(isfinite(page_data.alpha_holm) & page_data.alpha_holm > 0);
+    min_alpha = min(pos_alphas);
+    if isempty(min_alpha) || min_alpha >= 1e-3
+        p_min_display_floor = 1e-4;
+        xlim_min = 1e-5;
+        p_ticks_fixed = [1e-4, 1e-3, 1e-2, 1e-1, 1];
+    else
+        min_exp = max(-300, floor(log10(min_alpha)) - 1);
+        p_min_display_floor = 10^min_exp;
+        xlim_min = 10^(min_exp - 1);
+        tick_step = max(1, ceil((0 - min_exp) / 6));
+        p_ticks_fixed = unique([10.^(min_exp:tick_step:0), 1]);
+    end
+    % Add tiny deterministic jitter (local stream) to separate identical p-values without mutating global RNG.
+    rng_jitter = RandStream('mt19937ar', 'Seed', 0);
+    jitter = rand(rng_jitter, size(page_data.p_values)) * (p_min_display_floor * 1e-5);
     p_values_for_plot = max(page_data.p_values + jitter, p_min_display_floor, 'includenan');
     % Plot the horizontal bars with significance-based colors.
     barh(ax1, 1:num_current_items, p_values_for_plot, 'FaceColor', 'flat', 'CData', colors_combined, 'BarWidth', 0.7);
@@ -196,7 +208,7 @@ for page = 1:num_pages
     hold(ax1, 'off');
 
     % Subplot 2: Cliff's Delta
-    ax2 = nexttile;
+    ax2 = nexttile(tcl);
     hold(ax2, 'on');
     % Plot the horizontal bars for the effect size.
     barh(ax2, 1:num_current_items, page_data.delta, 'FaceColor', 'flat', 'CData', colors_combined, 'BarWidth', 0.7);
@@ -210,7 +222,7 @@ for page = 1:num_pages
     hold(ax2, 'off');
 
     % Subplot 3: Relative Difference
-    ax3 = nexttile;
+    ax3 = nexttile(tcl);
     hold(ax3, 'on');
     % Plot the horizontal bars for the relative difference.
     barh(ax3, 1:num_current_items, page_data.reldiff, 'FaceColor', 'flat', 'CData', colors_combined, 'BarWidth', 0.7);
@@ -222,11 +234,9 @@ for page = 1:num_pages
     plot(ax3, [rel_thresh(metric_idx) rel_thresh(metric_idx)], [0.5, num_current_items + 0.5], styles.line.threshold{:});
     hold(ax3, 'off');
 
-    % Configure Subplot 1 (p-values): reverse Y-axis (Rank 1 at top), log X-axis with fixed ticks
-    % Start xlim at 1e-5 (one decade below p_min_display_floor = 1e-4) so floored bars remain visibly non-zero on log scale.
-    p_ticks_fixed = [1e-4, 1e-3, 1e-2, 1e-1, 1];
+    % Configure Subplot 1 (p-values): reverse Y-axis (Rank 1 at top), log X-axis with dynamic ticks
     configure_detail_axes(ax1, num_current_items, page_data.labels, ...
-        [1e-5, 1.1], p_ticks_fixed, cellstr(num2str(p_ticks_fixed(:))), ...
+        [xlim_min, 1.1], p_ticks_fixed, cellstr(num2str(p_ticks_fixed(:))), ...
         {lang.plots.xlabels.p_value_log, lang.plots.xlabels.holm_threshold}, ...
         sprintf([lang.plots.titles.stat_significance '\n']), styles, 'log');
 
@@ -236,9 +246,22 @@ for page = 1:num_pages
         {sprintf(lang.plots.xlabels.cliffs_delta_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, ...
         sprintf([lang.plots.titles.effect_size_delta '\n']), styles, 'linear');
 
-    % Configure Subplot 3 (Relative Difference): [0, 2] range with buffer and explicit ticks.
+    % Configure Subplot 3 (Relative Difference): [0, 2] default or expanded dynamically if values exceed 2.0.
+    finite_rel = [page_data.reldiff(:); sorted_ci_r(:); rel_thresh(metric_idx)];
+    finite_rel = finite_rel(isfinite(finite_rel));
+    max_rel_val = 0;
+    if ~isempty(finite_rel)
+        max_rel_val = max(finite_rel);
+    end
+    if max_rel_val > 2.0
+        rel_xlim = [0.0, max_rel_val * 1.05];
+        rel_ticks = [];
+    else
+        rel_xlim = [0.0, 2.1];
+        rel_ticks = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2.0];
+    end
     configure_detail_axes(ax3, num_current_items, page_data.labels, ...
-        [0.0, 2.1], [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2.0], [], ...
+        rel_xlim, rel_ticks, [], ...
         {sprintf(lang.plots.xlabels.rel_mean_diff_ci, shared_info.config.ci_level * 100), lang.plots.xlabels.red_line_threshold}, ...
         sprintf([lang.plots.titles.rel_mean_diff '\n']), styles, 'linear');
 
@@ -289,7 +312,8 @@ function configure_detail_axes(ax, num_items, y_labels, x_lim, x_ticks, x_tick_l
 %   title_str     - (char) Subplot title text.
 %   styles        - (struct) Theme/font style specification from HERA.design.
 %   x_scale       - (char) 'linear' or 'log'.
-    set(ax, 'YDir', 'reverse', 'XScale', x_scale, 'YTick', 1:num_items, 'YTickLabel', y_labels, ...
+    set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color, ...
+        'YDir', 'reverse', 'XScale', x_scale, 'YTick', 1:num_items, 'YTickLabel', y_labels, ...
         'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
         'TickLabelInterpreter', 'none');
     % Fit Y-axis tightly around the horizontal bars.

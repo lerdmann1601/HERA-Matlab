@@ -239,6 +239,24 @@ classdef PlotThemeAndModeGuards
             testCase.verifyNotEmpty(dir(fullfile(gfx_dir, 'Ranking', 'Borda_Plot_*.png')));
             testCase.verifyNotEmpty(dir(fullfile(pdf_dir, 'Ranking_Report_*.pdf')));
             testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'Final_Report_*.pdf')));
+
+            % Case-insensitive dark theme and explicit axes Color/GridColor propagation
+            styles_dark = HERA.design('Dark', num_ds, false);
+            testCase.verifyEqual(styles_dark.colors.background, [0, 0, 0]);
+            shared_dark = shared_info;
+            shared_dark.config.timestamp = 'TestDarkAxes';
+            h_rk_dark = HERA.test.TestHelper.runQuiet(@() HERA.plot.ranking_bar(1, [1, 2, 3], ...
+                'RankDark', 'Rank', 'Dark %s', 'RankDark.png', shared_dark, styles_dark, lang, gfx_dir));
+            testCase.addTeardown(@() close(h_rk_dark(isgraphics(h_rk_dark))));
+            ax_rk_dark = findall(h_rk_dark, 'Type', 'axes');
+            testCase.verifyEqual(ax_rk_dark.Color, styles_dark.colors.background);
+            testCase.verifyEqual(ax_rk_dark.GridColor, styles_dark.colors.grid_color);
+            h_det_dark = HERA.test.TestHelper.runQuiet(@() HERA.plot.detail_comparison(1, results, thresholds, ...
+                shared_dark, styles_dark, lang, gfx_dir));
+            testCase.addTeardown(@() close(h_det_dark(isgraphics(h_det_dark))));
+            ax_det_dark = findall(h_det_dark, 'Type', 'axes');
+            testCase.verifyTrue(all(arrayfun(@(a) isequal(a.Color, styles_dark.colors.background) && ...
+                isequal(a.GridColor, styles_dark.colors.grid_color), ax_det_dark)));
         end
 
     end

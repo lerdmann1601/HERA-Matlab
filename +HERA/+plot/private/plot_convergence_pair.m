@@ -117,7 +117,7 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
     fig_title_det = sprintf(spec.detailed_title_fmt, stage_cfg.n_trials);
     title(tcl_detailed, fig_title_det, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
 
-    effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
+    effect_type_names = {lang.plots.misc.effect_cliffs_delta, lang.plots.misc.effect_rel_diff};
     % Reuse the global smoothed-curve color for local elbow markers.
     color_local_elbow = styles.colors.convergence;
     subplot_title_fmt = '%s - %s';

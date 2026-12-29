@@ -106,8 +106,8 @@ scale_w = max(1.0, max(cellfun(@strlength, sorted_names)) / 28);
 scale_h = max(1.0, num_datasets / 15);
 HERA.plot.set_figure_size(h_fig, scale_w, scale_h);
 
-tcl = tiledlayout(1, 1, 'Padding', 'compact');
-ax = nexttile;
+tcl = tiledlayout(h_fig, 1, 1, 'Padding', 'compact');
+ax = nexttile(tcl);
 hold(ax, 'on');
 set(ax, 'Color', styles.colors.background);
 

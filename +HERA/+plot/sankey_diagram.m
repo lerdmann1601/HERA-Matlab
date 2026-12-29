@@ -83,8 +83,8 @@ if numel(stages) > 1
     
     % Set deterministic DPI-independent physical figure size before measuring text extents.
     HERA.plot.set_figure_size(h_fig_sankey);
-    tcl_sankey = tiledlayout(1, 1, 'Padding', 'compact');
-    ax = nexttile;
+    tcl_sankey = tiledlayout(h_fig_sankey, 1, 1, 'Padding', 'compact');
+    ax = nexttile(tcl_sankey);
     hold(ax, 'on');
     set(ax, 'Color', styles.colors.background);
 

@@ -31,8 +31,8 @@ function styles = design(plot_theme, num_datasets, has_power_results)
 % Author: Lukas von Erdmannsdorff
 
 styles = struct();
-is_dark_theme = contains(plot_theme, 'dark');
-is_colourblind = contains(plot_theme, 'colourblind');
+is_dark_theme = contains(plot_theme, 'dark', 'IgnoreCase', true);
+is_colourblind = contains(plot_theme, 'colourblind', 'IgnoreCase', true);
 
 %% Dark Theme
 if is_dark_theme

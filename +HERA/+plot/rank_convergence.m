@@ -47,8 +47,8 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     % Set deterministic, DPI-independent physical figure size for consistent PNG and PDF export.
     HERA.plot.set_figure_size(h_fig_rank);
     
-    tcl_rank = tiledlayout(1, 1, 'Padding', 'compact');
-    ax = nexttile;
+    tcl_rank = tiledlayout(h_fig_rank, 1, 1, 'Padding', 'compact');
+    ax = nexttile(tcl_rank);
     
     % Prepare plot handles and names for the dynamic legend 
     handles_to_legend = [];
@@ -135,7 +135,7 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     end
     
     % Create the final, dynamic legend 
-    lgd = legend(handles_to_legend, names_to_legend, 'Location', 'best');
+    lgd = legend(ax, handles_to_legend, names_to_legend, 'Location', 'best');
     set(lgd, 'Color', styles.colors.background, 'TextColor', styles.colors.text, 'EdgeColor', styles.colors.text);
     lgd.FontSize = styles.font.tick;
     lgd.ItemTokenSize = [15, 18];

@@ -48,7 +48,7 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
     HERA.plot.set_figure_size(h_fig_hist_rank, scale_w, scale_h);
     
     % Set up the title and explicit grid layout for the combined plot.
-    tcl_hist = tiledlayout(n_rows, n_cols, 'TileSpacing', 'compact', 'Padding', 'compact');
+    tcl_hist = tiledlayout(h_fig_hist_rank, n_rows, n_cols, 'TileSpacing', 'compact', 'Padding', 'compact');
     sgtitle_str = sprintf(lang.plots.titles.rank_dist, selected_B);
     title(tcl_hist, sgtitle_str, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
     

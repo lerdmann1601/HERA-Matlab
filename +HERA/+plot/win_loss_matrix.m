@@ -69,13 +69,13 @@ h_fig_winloss = figure('Name', lang.plots.figure_names.win_loss_matrix, 'Color',
 scale_dim = max([1.0, num_datasets / 12, max(cellfun(@strlength, ordered_names)) / 20]);
 HERA.plot.set_figure_size(h_fig_winloss, scale_dim, scale_dim);
 % Tiled layout is dynamic based on num_metrics
-tcl_wl = tiledlayout(1, num_metrics, 'Padding', 'loose', 'TileSpacing', 'compact');
+tcl_wl = tiledlayout(h_fig_winloss, 1, num_metrics, 'Padding', 'loose', 'TileSpacing', 'compact');
 title_str_winloss = sprintf([lang.plots.titles.win_loss_matrix '\n']);
 title(tcl_wl, title_str_winloss, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
 
 % Loop through each metric to create a separate win-loss matrix.
 for metric_idx = 1:num_metrics
-    ax = nexttile;
+    ax = nexttile(tcl_wl);
     sig_matrix = results.all_sig_matrices{metric_idx};
     % Convert the power results vector into a full matrix (in original dataset indices) if available.
     power_matrix_full = zeros(num_datasets);

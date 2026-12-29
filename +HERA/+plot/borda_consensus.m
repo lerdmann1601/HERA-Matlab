@@ -51,7 +51,7 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
 
     % Use a 3:2 two-panel layout with loose outer margins (matching final_summary and win_loss_matrix)
     % so the left lollipop panel (with Y-axis dataset labels) and right rank distribution panel stay balanced.
-    tcl_borda = tiledlayout(1, 5, 'Padding', 'loose', 'TileSpacing', 'compact');
+    tcl_borda = tiledlayout(h_fig_borda, 1, 5, 'Padding', 'loose', 'TileSpacing', 'compact');
     
     % Prepare and sort data based on the Borda consensus rank.
     % Sorting by consensus rank guarantees column-order invariance; max(1, ...) guards against div-by-zero if empty.

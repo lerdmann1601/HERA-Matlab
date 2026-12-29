@@ -68,6 +68,10 @@ if ~exist(subfolder_ranking, 'dir')
     mkdir(subfolder_ranking);
 end
 
+% Close only figures created inside generate_plots if an error aborts before normal export cleanup.
+pre_existing_figs = findall(groot, 'Type', 'figure');
+cleanup_created_figs = onCleanup(@() close(setdiff(findall(groot, 'Type', 'figure'), pre_existing_figs)));
+
 % Initialize array to collect ranking figure handles for PDF export.
 ranking_report_handles = gobjects(0);
 
@@ -143,7 +147,7 @@ else
 
     %% 5. Plot: Detailed Pairwise Comparisons for Metric 2
     % Conditional plotting (if metric 2 exists, except 2-metric M1_M3A / M1_M3B which are handled in Sec 6)
-    if num_metrics >= 2 && ~strcmp(ranking_mode, 'M1_M3A') && ~strcmp(ranking_mode, 'M1_M3B')
+    if num_metrics >= 2 && ~(num_metrics == 2 && (strcmp(ranking_mode, 'M1_M3A') || strcmp(ranking_mode, 'M1_M3B')))
         % Generate the detailed comparison plots for the second metric.
         handles = HERA.plot.detail_comparison(2, results, thresholds, shared_info, styles, lang, subfolder_detail_comp);
         ranking_report_handles = [ranking_report_handles, handles];
@@ -274,8 +278,9 @@ export_pdf_report(bootstrap_report_handles,   pdf_dir, lang.files.bootstrap_repo
 export_pdf_report(ranking_report_handles,     pdf_dir, lang.files.ranking_report,     ts, styles, lang);
 export_pdf_report(final_report,               output_dir, lang.files.final_report,  ts, styles, lang);
 
-% Close all generated figures to free up memory.
+% Close all generated figures to free up memory, then disarm error-path cleanup.
 close(all_handles_to_close);
+clear cleanup_created_figs;
 
 fprintf([lang.plots.log_messages.creation_finished '\n']);
 end

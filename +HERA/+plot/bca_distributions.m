@@ -49,7 +49,7 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
     % Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
     [orig_axes_font, orig_text_font] = set_arial_font_defaults();
     cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
-    effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
+    effect_type_names = {lang.plots.misc.effect_cliffs_delta, lang.plots.misc.effect_rel_diff};
 
     % Expand width gently if long metric names appear in a multi-column subplot grid.
     % +16 accounts for the " - Cliff's Delta" / " - Rel Diff" title suffix; 105 is the default-width char budget.
@@ -171,19 +171,29 @@ function plot_distribution(ax, data, face_color, styles, bounds)
     if isempty(unique_data)
         hold(ax, 'off');
         return;
-    elseif isscalar(unique_data)
-        % Case 1: Constant or effectively single-value data.
+    elseif isscalar(unique_data) || (max(data_clean) - min(data_clean)) <= 1e-6
+        % Case 1: Constant or effectively single-value data (within 1e-6 rounding dust).
         % Synthetic width 0.02 renders a visible bar instead of a zero-width degenerate bin;
         % unbounded z0/a receives a wider 5x view margin than bounded CI widths (2x).
-        bin_center = unique_data;
+        val_lo = min(data_clean);
+        val_hi = max(data_clean);
+        bin_center = (val_lo + val_hi) / 2;
         bin_width = 0.02;
-        histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], ...
+        edge_lo = min(bin_center - bin_width/2, val_lo);
+        edge_hi = max(bin_center + bin_width/2, val_hi);
+        histogram(ax, data_clean, 'BinEdges', [edge_lo, edge_hi], ...
             'Normalization', 'probability', 'FaceColor', face_color, 'EdgeColor', styles.colors.bar_edge);
         % --- Step 2: Axis Scaling (Constant Data) ---
-        % If bounds are provided, clip the view to the theoretical range while keeping a buffer around the point.
+        % If bounds are provided and data lies within them, clip the view to the theoretical range.
         if ~isempty(bounds)
-            final_xlim_min = max(bounds(1) - bin_width/2, bin_center - bin_width*2);
-            final_xlim_max = min(bounds(2) + bin_width/2, bin_center + bin_width*2);
+            final_xlim_min = bin_center - bin_width*2;
+            final_xlim_max = bin_center + bin_width*2;
+            if val_lo >= bounds(1)
+                final_xlim_min = max(bounds(1) - bin_width/2, final_xlim_min);
+            end
+            if val_hi <= bounds(2)
+                final_xlim_max = min(bounds(2) + bin_width/2, final_xlim_max);
+            end
         else
             final_xlim_min = bin_center - bin_width*5;
             final_xlim_max = bin_center + bin_width*5;
@@ -202,30 +212,27 @@ function plot_distribution(ax, data, face_color, styles, bounds)
         max_val = max(data_clean);
         data_range = max_val - min_val;
 
-        % 1e-6 prevents compute_nice_step from emitting ultra-fine ticks on floating-point rounding dust.
-        if data_range > 1e-6
-            nice_step = compute_nice_step(data_range, 5);
-            nice_min = floor(min_val / nice_step) * nice_step;
-            nice_max = ceil(max_val / nice_step) * nice_step;
-            ticks = nice_min:nice_step:nice_max;
-        else
-            ticks = unique_data;
-            % Proportional fallback step with +0.01 floor guarantees a positive step even when ticks(1) == 0.
-            nice_step = 0.1 * abs(ticks(1)) + 0.01;
-        end
+        nice_step = compute_nice_step(data_range, 5);
+        nice_min = floor(min_val / nice_step) * nice_step;
+        nice_max = ceil(max_val / nice_step) * nice_step;
+        ticks = nice_min:nice_step:nice_max;
         % Guarantee at least 2 strictly increasing ticks so bin_edges and xlim never degenerate.
         if isempty(ticks), ticks = linspace(min_val, max_val, 3); nice_step = ticks(2) - ticks(1); end
         if numel(ticks) < 2, ticks = linspace(ticks(1) - nice_step, ticks(1) + nice_step, 3); end
 
         % --- Step 2: Binning and Scaling (Standard Data) ---
-        % Center bins precisely on the calculated ticks via +/- nice_step/2 offsets.
-        % Tick-centered bars align z0/a diagnostics directly over tick marks; expanding bounds by
-        % +/- nice_step/2 preserves the full outer half-bin around boundary ticks (e.g., 0 or 2).
-        bin_edges = (ticks(1) - nice_step/2):nice_step:(ticks(end) + nice_step/2);
-        % Clip x-axis to bounds if provided while respecting the bin structure.
+        % Center bins precisely on the calculated ticks via linspace to avoid floating-point step drift.
+        bin_edges = linspace(ticks(1) - nice_step/2, ticks(end) + nice_step/2, numel(ticks) + 1);
+        % Clip x-axis to bounds only when observed data stays within theoretical bounds.
         if ~isempty(bounds)
-            final_xlim_min = max(bounds(1) - nice_step/2, bin_edges(1));
-            final_xlim_max = min(bounds(2) + nice_step/2, bin_edges(end));
+            final_xlim_min = bin_edges(1);
+            final_xlim_max = bin_edges(end);
+            if min_val >= bounds(1)
+                final_xlim_min = max(bounds(1) - nice_step/2, final_xlim_min);
+            end
+            if max_val <= bounds(2)
+                final_xlim_max = min(bounds(2) + nice_step/2, final_xlim_max);
+            end
         else
             final_xlim_min = bin_edges(1);
             final_xlim_max = bin_edges(end);

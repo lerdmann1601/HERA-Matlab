@@ -41,13 +41,13 @@ h_fig_summary = figure('Name', lang.plots.figure_names.final_ranking, 'Color', s
 
 % Set deterministic DPI-independent physical figure size before measuring table text extents.
 HERA.plot.set_figure_size(h_fig_summary);
-tcl_summary = tiledlayout(1, 2, 'Padding', 'loose', 'TileSpacing', 'compact');
+tcl_summary = tiledlayout(h_fig_summary, 1, 2, 'Padding', 'loose', 'TileSpacing', 'compact');
 title_str_summary = sprintf([lang.plots.titles.final_ranking '\n']);
 title(tcl_summary, title_str_summary, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
 
 %% 2. Tile 1: Dynamically Sized Results Table
 % Tile 1: Create the results table.
-ax_table = nexttile;
+ax_table = nexttile(tcl_summary);
 set(ax_table, 'Visible', 'off', 'YDir', 'reverse');
 ylim(ax_table, [0.5, num_datasets + 0.5]); xlim(ax_table, [0, 1]);
 % Sort by final_rank (Rank 1 -> Rank N) to enforce column-order invariance across both panels.
@@ -103,8 +103,8 @@ if scale_w > 1.0 || scale_h > 1.0
     max_widths = max_widths / eff_scale_w;
 end
 
-if num_metrics == 3
-    % Keep the exact layout for 3 metrics by centering all columns together.
+if num_metrics >= 3
+    % Center all columns together for 3 or more metrics.
     total_width = sum(max_widths) + padding * (num_table_cols - 1);
     start_pos = (1.0 - total_width) / 2; % Center the entire table within the tile.
     col_pos_vals(1) = start_pos + max_widths(1)/2;
@@ -162,7 +162,7 @@ end
 
 %% 3. Tile 2: Final Rank Distribution Plot & Export
 % Tile 2: Create the final rank plot.
-ax_rank = nexttile;
+ax_rank = nexttile(tcl_summary);
 hold(ax_rank, 'on');
 set(ax_rank, 'Color', styles.colors.background);
 
@@ -177,14 +177,16 @@ end
 if isfield(results, 'ci_lower_rank') && isfield(results, 'ci_upper_rank') && ...
    ~isempty(results.ci_lower_rank) && ~isempty(results.ci_upper_rank)
     ci_ranks = [results.ci_lower_rank(:), results.ci_upper_rank(:)];
-else
+elseif isfield(results, 'final_bootstrap_ranks') && ~isempty(results.final_bootstrap_ranks)
     alpha_rank = 1 - ci_level;
     ci_ranks = quantile(results.final_bootstrap_ranks, [alpha_rank / 2, 1 - (alpha_rank / 2)], 2);
+else
+    ci_ranks = [results.final_rank(:), results.final_rank(:)];
 end
 [~, sort_idx] = sort(results.final_rank);
 sorted_names = dataset_names(sort_idx);
 sorted_ci = ci_ranks(sort_idx, :);
-sorted_ranks_final = results.final_rank(sort_idx);
+sorted_ranks_final = reshape(results.final_rank(sort_idx), [], 1);
 
 % Plot the confidence interval error bars as a background element.
 errorbar(ax_rank, sorted_ranks_final, 1:num_datasets, ...

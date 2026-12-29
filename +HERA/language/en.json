@@ -746,7 +746,9 @@
             "fixed_no_bootstrap": "Fixed threshold\n(no bootstrap)",
             "fixed_no_bootstrap_val": "Fixed threshold: %.3f\n(no bootstrap)",
             "fixed_no_bootstrap_sem": "Fixed threshold: %.3f\n(SEM-capped to %.3f)",
-            "optimal_b": "  Optimal B = %d"
+            "optimal_b": "  Optimal B = %d",
+            "effect_cliffs_delta": "Cliff's Delta",
+            "effect_rel_diff": "Rel Diff"
         },
         "table": {
             "rank": "Rank",

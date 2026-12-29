@@ -51,8 +51,8 @@ scale_w = max(1.0, max(cellfun(@strlength, names)) / 30);
 scale_h = max(1.0, num_datasets / 15);
 HERA.plot.set_figure_size(h_fig_rank, scale_w, scale_h);
 
-tcl = tiledlayout(1, 1, 'Padding', 'compact');
-ax = nexttile;
+tcl = tiledlayout(h_fig_rank, 1, 1, 'Padding', 'compact');
+ax = nexttile(tcl);
 
 % Generate a horizontal bar chart of the mean values.
 barh(ax, 1:num_datasets, means, 'FaceColor', styles.colors.p_significant, 'BarWidth', 0.7);
@@ -62,7 +62,8 @@ hold(ax, 'on');
 errorbar(ax, means, 1:num_datasets, stds, styles.errorbar.intermediate{:});
 
 % Adjust axes properties (rank 1 at the top, labels, etc.).
-set(ax, 'YDir', 'reverse', 'FontSize', styles.font.tick, 'YTick', 1:num_datasets, 'YTickLabel', names, ...
+set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color, ...
+    'YDir', 'reverse', 'FontSize', styles.font.tick, 'YTick', 1:num_datasets, 'YTickLabel', names, ...
     'XColor', styles.colors.text, 'YColor', styles.colors.text, 'TickLabelInterpreter', 'none');
 
 xlabel(ax, sprintf(lang.plots.xlabels.mean_sd, metric_names{metric_idx}), 'FontSize', styles.font.label, ...

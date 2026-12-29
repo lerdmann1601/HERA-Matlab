@@ -63,7 +63,7 @@ ts = config.timestamp;
 cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
 
 num_metrics = numel(metric_names);
-effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
+effect_type_names = {lang.plots.misc.effect_cliffs_delta, lang.plots.misc.effect_rel_diff};
 
 % Resolve optional fixed-threshold metadata (backward-compatible when omitted)
 if nargin < 14 || isempty(thr_spec)
@@ -85,13 +85,13 @@ else
     HERA.plot.set_figure_size(h_fig_hist_thr, scale_w_grid, 1.0);
 
     % Dynamic tiled layout
-    tcl_thr = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
+    tcl_thr = tiledlayout(h_fig_hist_thr, 2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
     sgtitle_str = sprintf([lang.plots.titles.threshold_dist '\n'], selected_B);
     title(tcl_thr, sgtitle_str, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
 
     % Loop for the top row (|Cliff's Delta|).
     for metric_idx = 1:num_metrics
-        ax = nexttile;
+        ax = nexttile(tcl_thr);
         if thr_spec.is_fixed_d(metric_idx)
             % Mixed mode: fixed tile has no bootstrap distribution -> render clean notice.
             render_fixed_placeholder(ax, sprintf(lang.plots.misc.fixed_no_bootstrap_val, d_thresh(metric_idx)), styles);
@@ -121,7 +121,7 @@ else
 
     % Loop for the bottom row (Relative Difference).
     for metric_idx = 1:num_metrics
-        ax = nexttile;
+        ax = nexttile(tcl_thr);
         if thr_spec.is_fixed_rel(metric_idx)
             % Mixed mode: fixed tile has no bootstrap distribution -> render clean notice.
             has_sem_override_fixed = thr_spec.fixed_rel_sem_cap && isfinite(rel_thresh(metric_idx)) && ...
@@ -182,13 +182,13 @@ h_fig_hist_raw = figure('Name', lang.plots.titles.raw_effect_dist_name, 'Color',
 HERA.plot.set_figure_size(h_fig_hist_raw, scale_w_grid, 1.0);
 
 % Dynamic tiled layout
-tcl_thr = tiledlayout(2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
+tcl_thr = tiledlayout(h_fig_hist_raw, 2, num_metrics, 'TileSpacing', 'compact', 'Padding', 'compact');
 sgtitle_str = sprintf([lang.plots.titles.raw_effect_dist '\n']);
 title(tcl_thr, sgtitle_str, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
 
 % Loop for the top row (|Cliff's Delta|).
 for metric_idx = 1:num_metrics
-    ax = nexttile;
+    ax = nexttile(tcl_thr);
     % Use |Cliff's Delta| so the unlabeled pooled pairwise distribution is invariant to
     % arbitrary dataset column order (since d(i,j) = -d(j,i)) and directly aligns with d_thresh.
     data = abs(d_vals_all(:, metric_idx));
@@ -214,7 +214,7 @@ end
 
 % Loop for the bottom row (Relative Difference).
 for metric_idx = 1:num_metrics
-    ax = nexttile;
+    ax = nexttile(tcl_thr);
     data = rel_vals_all(:, metric_idx);
     data_clean = data(isfinite(data));
 
@@ -320,9 +320,16 @@ all_pts = [data_clean(:); extra_points(:)];
 
 hold(ax, 'on');
 if isempty(unique_data)
-    % Case 1: No finite data available -> render empty bounded axes safely.
-    xlim(ax, [domain_min, domain_max]);
-    xticks(ax, linspace(domain_min, domain_max, 3));
+    % Case 1: No finite data available -> render empty axes, expanding if extra_points exceed domain.
+    if isempty(extra_points)
+        eff_min = domain_min;
+        eff_max = domain_max;
+    else
+        eff_min = min(domain_min, min(extra_points));
+        eff_max = max(domain_max, max(extra_points));
+    end
+    xlim(ax, [eff_min, eff_max]);
+    xticks(ax, unique(sort([eff_min, (eff_min + eff_max)/2, eff_max])));
 % 1e-6 tolerance absorbs floating-point noise when data and thresholds coincide.
 elseif (max(all_pts) - min(all_pts)) <= 1e-6
     % Case 2: Constant or near-constant data (and thresholds) -> single flush bin inside domain.

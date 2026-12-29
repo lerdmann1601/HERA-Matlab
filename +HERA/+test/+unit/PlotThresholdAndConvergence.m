@@ -255,23 +255,50 @@ classdef PlotThresholdAndConvergence
             testCase.verifyGreaterThanOrEqual(numel(thr_pngs), 2);
             testCase.verifyTrue(all([thr_pngs.bytes] > 0));
 
-            %% 2. bca_distributions (Standard, Constant & All-NaN Branches)
-            z0_d = [[ -0.2; 0.0; 0.15; 0.3; 0.5 ], zeros(5, 1), NaN(5, 1)];
+            %% 2. bca_distributions (Standard, Constant, Spread 1e-7, Width > 2 & All-NaN Branches)
+            z0_d = [[ -0.2; 0.0; 0.15; 0.3; 0.5 ], [0; 1e-7; 0; 1e-7; 0], NaN(5, 1)];
             a_d  = [[ -0.1; 0.05; 0.1; 0.2; 0.25 ], zeros(5, 1), NaN(5, 1)];
             z0_r = z0_d;
             a_r  = a_d;
             ci_d = cat(2, zeros(5, 1, 3), repmat(reshape([0.2, 0.0, NaN], 1, 1, 3), 5, 1, 1));
             ci_r = ci_d;
-            ci_d(:, 2, 1) = [0.1; 0.25; 0.4; 0.55; 0.8];
+            ci_d(:, 2, 1) = [0.1; 0.25; 0.4; 0.55; 2.5];
 
             [h_z0, h_a, h_w] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_distributions( ...
                 z0_d, a_d, z0_r, a_r, ci_d, ci_r, {'Var', 'Const', 'AllNaN'}, ...
                 styles_light, lang, tmp_dir, 'TestBcaDist', 100));
             testCase.addTeardown(@() close([h_z0(isgraphics(h_z0)), h_a(isgraphics(h_a)), h_w(isgraphics(h_w))]));
             testCase.verifyTrue(isgraphics(h_z0) && isgraphics(h_a) && isgraphics(h_w));
+            ax_w = findall(h_w, 'Type', 'axes');
+            ax_w_var = ax_w(arrayfun(@(a) strcmp(a.Title.String, 'Var - Cliff''s Delta'), ax_w));
+            testCase.verifyGreaterThanOrEqual(ax_w_var.XLim(2), 2.5, 'CI widths > 2 must not be clipped');
+            ax_z0 = findall(h_z0, 'Type', 'axes');
+            ax_z0_c = ax_z0(arrayfun(@(a) strcmp(a.Title.String, 'Const - Cliff''s Delta'), ax_z0));
+            testCase.verifyEqual(numel(findall(ax_z0_c, 'Type', 'Histogram').Values), 1, ...
+                'Near-constant spread <= 1e-6 must route through single-bin branch');
             bca_pngs = dir(fullfile(tmp_dir, 'CI_Histograms', '*TestBcaDist*.png'));
             testCase.verifyEqual(numel(bca_pngs), 3);
             testCase.verifyTrue(all([bca_pngs.bytes] > 0));
+
+            % Verify detail_comparison expands RelDiff xlim above 2.0 and final_summary accepts row-vector final_rank
+            res_ext = struct('all_p_value_matrices', {{[1, 0.01; 0.01, 1]}}, ...
+                'all_alpha_matrices', {{[0.05, 0.05; 0.05, 0.05]}}, ...
+                'all_sig_matrices', {{[false, true; false, false]}}, ...
+                'd_vals_all', 0.8, 'rel_vals_all', 2.8, ...
+                'ci_d_all', reshape([0.5, 0.95], 1, 2, 1), 'ci_r_all', reshape([2.1, 3.2], 1, 2, 1), ...
+                'final_rank', [1, 2], 'final_bootstrap_ranks', []);
+            sh_ext = struct('metric_names', {{'M1'}}, 'dataset_names', {{'A', 'B'}}, 'num_datasets', 2, ...
+                'pair_idx_all', [1, 2], 'mean_metrics', [5; 1], 'std_metrics', [1; 1], ...
+                'config', struct('timestamp', 'TestExt', 'ci_level', 0.95));
+            h_ext = HERA.test.TestHelper.runQuiet(@() HERA.plot.detail_comparison( ...
+                1, res_ext, struct('d_thresh', 0.2, 'rel_thresh', 0.1), sh_ext, styles_light, lang, tmp_dir));
+            testCase.addTeardown(@() close(h_ext(isgraphics(h_ext))));
+            ax_ext = findall(h_ext, 'Type', 'axes');
+            ax_rel = ax_ext(arrayfun(@(a) any(contains(string(a.Title.String), lang.plots.titles.rel_mean_diff)), ax_ext));
+            testCase.verifyGreaterThanOrEqual(ax_rel.XLim(2), 3.2, 'RelDiff axis must expand when values exceed 2.0');
+            h_sum = HERA.test.TestHelper.runQuiet(@() HERA.plot.final_summary(res_ext, sh_ext, styles_light, lang, tmp_dir));
+            testCase.addTeardown(@() close(h_sum(isgraphics(h_sum))));
+            testCase.verifyTrue(isgraphics(h_sum), 'final_summary must handle row-vector final_rank and empty bootstrap ranks');
         end
 
     end
