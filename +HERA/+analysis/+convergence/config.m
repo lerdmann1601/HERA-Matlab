@@ -53,10 +53,11 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     %% 1. General Settings
     N = 6; % Number of datasets/candidates (Default)
     if isfield(customConfig, 'N')
-        if ~isnumeric(customConfig.N) || ~isscalar(customConfig.N) || ~isfinite(customConfig.N)
-            error('HERA:Analysis:InvalidConfig', 'Parameter "N" must be a finite numeric scalar.');
+        if ~isnumeric(customConfig.N) || ~isscalar(customConfig.N) || ~isreal(customConfig.N) ...
+                || ~isfinite(customConfig.N) || mod(customConfig.N, 1) ~= 0
+            error('HERA:Analysis:InvalidConfig', 'Parameter "N" must be a finite real integer scalar.');
         end
-        N = round(customConfig.N);
+        N = double(customConfig.N);
     end
     % Hard constraint: N must be at least 2 for pairs calculation (nchoosek)
     if N < 2
@@ -75,8 +76,18 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     full_modes = {'Relaxed', 'Default', 'Strict'};
     
     selected_modes = full_modes;
-    if isfield(customConfig, 'selected_modes') && (iscellstr(customConfig.selected_modes) || isstring(customConfig.selected_modes))
-        input_modes = cellstr(customConfig.selected_modes);
+    if isfield(customConfig, 'selected_modes')
+        sm_raw = customConfig.selected_modes;
+        if ischar(sm_raw)
+            input_modes = {strtrim(sm_raw)};
+        elseif iscellstr(sm_raw) || isstring(sm_raw)
+            input_modes = cellstr(sm_raw(:)');
+        else
+            error('HERA:Analysis:InvalidConfig', 'Parameter "selected_modes" must be a non-empty string or cell array of mode names.');
+        end
+        if isempty(input_modes) || any(cellfun(@isempty, input_modes))
+            error('HERA:Analysis:InvalidConfig', 'Parameter "selected_modes" must not be empty.');
+        end
         for idx = 1:length(input_modes)
             if ~ismember(input_modes{idx}, full_modes)
                 error('HERA:Analysis:InvalidConfig', 'Invalid mode "%s" in selected_modes. Must be a combination of "Relaxed", "Default", "Strict".', input_modes{idx});
@@ -86,9 +97,19 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     end
     
     selected_methods = {'thr', 'bca', 'rnk'};
-    if isfield(customConfig, 'selected_methods') && (iscellstr(customConfig.selected_methods) || isstring(customConfig.selected_methods))
+    if isfield(customConfig, 'selected_methods')
         valid_methods = {'thr', 'bca', 'rnk'};
-        input_methods = cellstr(customConfig.selected_methods);
+        smeth_raw = customConfig.selected_methods;
+        if ischar(smeth_raw)
+            input_methods = {strtrim(smeth_raw)};
+        elseif iscellstr(smeth_raw) || isstring(smeth_raw)
+            input_methods = cellstr(smeth_raw(:)');
+        else
+            error('HERA:Analysis:InvalidConfig', 'Parameter "selected_methods" must be a non-empty string or cell array of method names.');
+        end
+        if isempty(input_methods) || any(cellfun(@isempty, input_methods))
+            error('HERA:Analysis:InvalidConfig', 'Parameter "selected_methods" must not be empty.');
+        end
         for idx = 1:length(input_methods)
             if ~ismember(input_methods{idx}, valid_methods)
                 error('HERA:Analysis:InvalidConfig', 'Invalid method "%s" in selected_methods. Must be a combination of "thr", "bca", "rnk".', input_methods{idx});
@@ -121,53 +142,108 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     selected_idx = 1:length(sc_defs);
    
     % Selected Scenarios
-    if isfield(customConfig, 'selected_scenarios') && isnumeric(customConfig.selected_scenarios)
-        selected_idx = customConfig.selected_scenarios(:)';
-        % Validate all indices
+    if isfield(customConfig, 'selected_scenarios')
+        sel_sc_raw = customConfig.selected_scenarios;
+        if ~isnumeric(sel_sc_raw) || isempty(sel_sc_raw) || ~isreal(sel_sc_raw) || ...
+                any(~isfinite(sel_sc_raw(:))) || any(mod(sel_sc_raw(:), 1) ~= 0)
+            error('HERA:Analysis:InvalidConfig', ...
+                'selected_scenarios must be a non-empty vector of finite integer indices between 1 and %d.', length(sc_defs));
+        end
+        selected_idx = double(sel_sc_raw(:)');
+        % Validate bounds and uniqueness
         if any(selected_idx < 1 | selected_idx > length(sc_defs))
             error('HERA:Analysis:InvalidConfig', ...
                 'selected_scenarios contains invalid indices. Must be between 1 and %d.', length(sc_defs));
         end
-    elseif isfield(customConfig, 'num_scenarios') && isnumeric(customConfig.num_scenarios)
-        num_target = round(customConfig.num_scenarios);
+        if numel(unique(selected_idx)) ~= numel(selected_idx)
+            error('HERA:Analysis:InvalidConfig', ...
+                'selected_scenarios must not contain duplicate indices.');
+        end
+    elseif isfield(customConfig, 'num_scenarios')
+        ns_raw = customConfig.num_scenarios;
+        if ~isnumeric(ns_raw) || ~isscalar(ns_raw) || ~isreal(ns_raw) || ~isfinite(ns_raw) || mod(ns_raw, 1) ~= 0
+            error('HERA:Analysis:InvalidConfig', ...
+                'num_scenarios must be an integer scalar between 1 and %d.', length(sc_defs));
+        end
+        num_target = double(ns_raw);
         if num_target >= 1 && num_target <= length(sc_defs)
             selected_idx = 1:num_target;
         else
-             error('HERA:Analysis:InvalidConfig', ...
-                 'num_scenarios must be between 1 and %d. Provided: %d.', length(sc_defs), num_target);
+            error('HERA:Analysis:InvalidConfig', ...
+                'num_scenarios must be between 1 and %d. Provided: %d.', length(sc_defs), num_target);
         end
     end
 
-    % Parse JSON Overrides for Scenarios
-    if isfield(customConfig, 'scenarios') && isstruct(customConfig.scenarios)
-        % Support both full 8-scenario arrays and already-subsetted arrays (e.g. from exported configuration_*.json)
-        if length(customConfig.scenarios) == length(selected_idx) && length(selected_idx) < length(sc_defs)
-            override_targets = selected_idx;
+    % Parse JSON Overrides for Scenarios (supports struct arrays and heterogeneous cell arrays from jsondecode)
+    if isfield(customConfig, 'scenarios') && ~isempty(customConfig.scenarios)
+        ov_raw = customConfig.scenarios;
+        if isstruct(ov_raw)
+            ov_list = num2cell(ov_raw(:)');
+        elseif iscell(ov_raw)
+            ov_list = ov_raw(:)';
+            if ~all(cellfun(@(x) isstruct(x) && isscalar(x), ov_list))
+                error('HERA:Analysis:InvalidConfig', 'Each entry in "scenarios" must be a scalar struct/object.');
+            end
         else
-            override_targets = 1:min(length(sc_defs), length(customConfig.scenarios));
+            error('HERA:Analysis:InvalidConfig', '"scenarios" must be a struct array or cell array of structs.');
         end
+
+        % Align overrides by explicit 'id' when all entries provide one, else 1-to-1 with selected_idx or sc_defs.
+        all_have_id = all(cellfun(@(x) isfield(x, 'id') && isnumeric(x.id) && isscalar(x.id) ...
+            && isreal(x.id) && isfinite(x.id) && mod(x.id, 1) == 0, ov_list));
+        if all_have_id
+            override_targets = cellfun(@(x) double(x.id), ov_list);
+            if any(override_targets < 1 | override_targets > length(sc_defs)) || numel(unique(override_targets)) ~= numel(override_targets)
+                error('HERA:Analysis:InvalidConfig', 'Scenario override "id" values must be unique integers between 1 and %d.', length(sc_defs));
+            end
+        elseif numel(ov_list) == numel(selected_idx)
+            override_targets = selected_idx;
+        elseif numel(ov_list) == length(sc_defs)
+            override_targets = 1:length(sc_defs);
+        else
+            error('HERA:Analysis:InvalidConfig', ...
+                'Scenario override count (%d) does not match selected_scenarios (%d) or default scenarios (%d); include explicit "id" fields to map subsets.', ...
+                numel(ov_list), numel(selected_idx), length(sc_defs));
+        end
+
         for k = 1:length(override_targets)
             i = override_targets(k);
-            ov = customConfig.scenarios(k);
+            ov = ov_list{k};
             % Loop through fields to allow partial overrides
             f_ov = fieldnames(ov);
             for f = 1:length(f_ov)
-                if isfield(sc_defs(i), f_ov{f})
-                    % Type validation for critical fields
-                    if strcmp(f_ov{f}, 'n') && ~isnumeric(ov.n)
-                        error('HERA:Analysis:InvalidConfig', 'Scenario %d: "n" must be numeric.', i);
-                    end
-                    if strcmp(f_ov{f}, 'Dist') && ~(ischar(ov.Dist) || isstring(ov.Dist))
-                        error('HERA:Analysis:InvalidConfig', 'Scenario %d: "Dist" must be a string.', i);
-                    end
-                    if ismember(f_ov{f}, {'Base','Step','End','Base2','SD','rho','nan_rate'}) && ~isnumeric(ov.(f_ov{f}))
-                        error('HERA:Analysis:InvalidConfig', 'Scenario %d: "%s" must be numeric.', i, f_ov{f});
-                    end
-                    % Preserve NaN for JSON null values (decoded as empty numeric [])
-                    if ismember(f_ov{f}, {'Base','Step','End','Base2','SD'}) && isempty(ov.(f_ov{f}))
-                        sc_defs(i).(f_ov{f}) = NaN;
-                    else
-                        sc_defs(i).(f_ov{f}) = ov.(f_ov{f});
+                fname = f_ov{f};
+                if isfield(sc_defs(i), fname) && ~strcmp(fname, 'id')
+                    val = ov.(fname);
+                    if strcmp(fname, 'name')
+                        if ~isempty(val) && ~(ischar(val) || (isstring(val) && isscalar(val)))
+                            error('HERA:Analysis:InvalidConfig', 'Scenario %d: "name" must be a string or empty.', i);
+                        end
+                        sc_defs(i).name = char(val);
+                    elseif strcmp(fname, 'n')
+                        if ~isnumeric(val) || ~isscalar(val) || ~isreal(val) || ~isfinite(val) || mod(val, 1) ~= 0
+                            error('HERA:Analysis:InvalidConfig', 'Scenario %d: "n" must be a finite real integer scalar.', i);
+                        end
+                        sc_defs(i).n = double(val);
+                    elseif strcmp(fname, 'Dist')
+                        if ~(ischar(val) || (isstring(val) && isscalar(val))) || strlength(strtrim(string(val))) == 0
+                            error('HERA:Analysis:InvalidConfig', 'Scenario %d: "Dist" must be a non-empty string.', i);
+                        end
+                        sc_defs(i).Dist = char(strtrim(string(val)));
+                    elseif ismember(fname, {'Base','Step','End','Base2','SD','rho','nan_rate'})
+                        if isempty(val)
+                            if ismember(fname, {'Base','Step','End','Base2','SD'})
+                                % Preserve NaN for JSON null values (decoded as empty numeric [])
+                                sc_defs(i).(fname) = NaN;
+                            else
+                                sc_defs(i).(fname) = 0.0;
+                            end
+                        else
+                            if ~isnumeric(val) || ~isscalar(val) || ~isreal(val)
+                                error('HERA:Analysis:InvalidConfig', 'Scenario %d: "%s" must be a real numeric scalar.', i, fname);
+                            end
+                            sc_defs(i).(fname) = double(val);
+                        end
                     end
                 end
             end
@@ -214,24 +290,47 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
         scenarios(i).rho      = def.rho;
         scenarios(i).nan_rate = def.nan_rate;
         
-        % Generate dynamic DataSummary
+        % Validate distribution parameters and generate dynamic DataSummary
+        if ~isfinite(def.rho) || def.rho < 0 || def.rho >= 1
+            error('HERA:Analysis:InvalidConfig', 'Scenario %d: "rho" must be finite in [0, 1).', i);
+        end
+        if ~isfinite(def.nan_rate) || def.nan_rate < 0 || def.nan_rate >= 1
+            error('HERA:Analysis:InvalidConfig', 'Scenario %d: "nan_rate" must be finite in [0, 1).', i);
+        end
         switch def.Dist
             case {'Normal', 'Large Effect', 'Small Effect'}
+                if ~isfinite(def.Base) || ~isfinite(def.Step) || ~isfinite(def.SD) || def.SD <= 0
+                    error('HERA:Analysis:InvalidConfig', 'Scenario %d (%s): finite Base, Step, and SD > 0 are required.', i, def.Dist);
+                end
                 scenarios(i).DataSummary = sprintf('%d Datasets, Means %.1f-%.1f, SD = %.1f', ...
                     N, def.Base, def.Base + (N-1)*def.Step, def.SD);
             case 'Null'
+                if ~isfinite(def.Base) || ~isfinite(def.SD) || def.SD <= 0
+                    error('HERA:Analysis:InvalidConfig', 'Scenario %d (Null): finite Base and SD > 0 are required.', i);
+                end
                 scenarios(i).DataSummary = sprintf('%d Datasets, Identical Means %.1f, SD = %.1f (Null)', ...
                     N, def.Base, def.SD);
             case 'Skewed'
+                if ~isfinite(def.Base) || ~isfinite(def.Step) || ~isfinite(def.SD) || def.SD <= 0
+                    error('HERA:Analysis:InvalidConfig', 'Scenario %d (Skewed): finite Base, Step, and SD > 0 are required.', i);
+                end
                 scenarios(i).DataSummary = sprintf('%d Datasets, Means %.1f-%.1f (Log), SD = %.1f (Log)', ...
                     N, def.Base, def.Base + (N-1)*def.Step, def.SD);
             case 'Likert'
+                if ~isfinite(def.Base) || ~isfinite(def.End) || ~isfinite(def.SD) || def.SD <= 0
+                    error('HERA:Analysis:InvalidConfig', 'Scenario %d (Likert): finite Base, End, and SD > 0 are required.', i);
+                end
                 scenarios(i).DataSummary = sprintf('%d Datasets, Scale 1-7, Means %.1f-%.1f, SD = %.1f', ...
                     N, def.Base, def.End, def.SD);
             case 'Bimodal'
+                if ~isfinite(def.Base) || ~isfinite(def.Base2) || ~isfinite(def.Step) || ~isfinite(def.SD) || def.SD <= 0
+                    error('HERA:Analysis:InvalidConfig', 'Scenario %d (Bimodal): finite Base, Base2, Step, and SD > 0 are required.', i);
+                end
                 % For Bimodal, we show both means and the internal SD
                 scenarios(i).DataSummary = sprintf('%d Datasets, Mix Means %.1f & %.1f, Mode SD = %.1f', ...
                     N, def.Base, def.Base2, def.SD);
+            otherwise
+                error('HERA:Analysis:InvalidConfig', 'Scenario %d: unsupported Dist "%s".', i, def.Dist);
         end
     end
     
@@ -263,13 +362,15 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     % Set 2x-4x above each method's B_end to yield low-variance asymptotic reference estimates.
     ref_B_thr = 30000; ref_B_bca = 50000; ref_B_rnk = 10000;
     
-    % Override Reference settings
+    % Override and validate Reference settings
     if isfield(customConfig, 'refs') && isstruct(customConfig.refs)
         if isfield(customConfig.refs, 'thr'), ref_B_thr = customConfig.refs.thr; end
         if isfield(customConfig.refs, 'bca'), ref_B_bca = customConfig.refs.bca; end
         if isfield(customConfig.refs, 'rnk'), ref_B_rnk = customConfig.refs.rnk; end
     end
-    refs.thr = ref_B_thr; refs.bca = ref_B_bca; refs.rnk = ref_B_rnk;
+    refs.thr = validate_ref_spec(ref_B_thr, 'refs.thr');
+    refs.bca = validate_ref_spec(ref_B_bca, 'refs.bca');
+    refs.rnk = validate_ref_spec(ref_B_rnk, 'refs.rnk');
     
     %% 4. Base Framework Config
     % Validate single-metric convergence ('M1') with reports/CSVs/console disabled to prevent worker I/O contention.
@@ -280,19 +381,14 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     cfg_base.timestamp = 'RobustnessStudy';
     cfg_base.quiet_mode = true;
     cfg_base.create_csvs = false;
-    % Dynamic Target Memory Calculation
+    % Dynamic Target Memory Calculation (delegated to shared HERA.run.get_target_memory)
     ram_gb = NaN;
     try
-        [~, ram_gb, ~] = HERA.run.get_target_memory();
-        
+        [target_mem, ram_gb, ~] = HERA.run.get_target_memory(cfg_base);
         if isnan(ram_gb)
-             target_mem = 200; % Fallback
-             fprintf('Warning: RAM detection failed. Using fallback: %d MB.\n', target_mem);
+            fprintf('Warning: RAM detection failed. Using fallback: %d MB.\n', target_mem);
         else
-             % Formula: 25 MB per GB 
-             % (Conservative for parfeval overhead in this module but should be safe since we don't store all data and no graphics are generated)
-             target_mem = max(200, round(ram_gb * 25));
-             fprintf('System RAM: %.1f GB. Dynamic target_memory: %d MB.\n', ram_gb, target_mem);
+            fprintf('System RAM: %.1f GB. Dynamic target_memory: %d MB.\n', ram_gb, target_mem);
         end
     catch
         target_mem = 200;
@@ -334,41 +430,49 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
         cfg_base.num_workers = 'auto'; % Default
     end
     
-    % Final Validation for num_workers
-    is_auto = (ischar(cfg_base.num_workers) && strcmp(cfg_base.num_workers, 'auto')) || ...
-              (isstring(cfg_base.num_workers) && cfg_base.num_workers == "auto");
-    if ~is_auto && (~isnumeric(cfg_base.num_workers) || cfg_base.num_workers < 1)
+    % Final Validation for num_workers (preserve fallback to 'auto' on invalid values)
+    is_auto = (ischar(cfg_base.num_workers) && strcmpi(strtrim(cfg_base.num_workers), 'auto')) || ...
+              (isstring(cfg_base.num_workers) && isscalar(cfg_base.num_workers) && strcmpi(strtrim(cfg_base.num_workers), "auto"));
+    is_valid_num_workers = isnumeric(cfg_base.num_workers) && isscalar(cfg_base.num_workers) && ...
+        isreal(cfg_base.num_workers) && isfinite(cfg_base.num_workers) && ...
+        cfg_base.num_workers >= 1 && mod(cfg_base.num_workers, 1) == 0;
+    if is_auto
+        cfg_base.num_workers = 'auto';
+    elseif ~is_valid_num_workers
         fprintf('Warning: Invalid num_workers provided. Falling back to "auto".\n');
         cfg_base.num_workers = 'auto';
+    else
+        cfg_base.num_workers = double(cfg_base.num_workers);
     end
 
     cfg_base.system.selected_methods = selected_methods;
     
     cfg_base.simulation_seed = 123;
-    if isfield(customConfig, 'simulation_seed') && isnumeric(customConfig.simulation_seed)
-        cfg_base.simulation_seed = customConfig.simulation_seed;
+    if isfield(customConfig, 'simulation_seed')
+        cfg_base.simulation_seed = validate_seed_uint32(customConfig.simulation_seed, 'simulation_seed');
     end
     
-    if isfield(customConfig, 'bootstrap_seed_offset') && isnumeric(customConfig.bootstrap_seed_offset)
-        cfg_base.bootstrap_seed_offset = customConfig.bootstrap_seed_offset;
+    if isfield(customConfig, 'bootstrap_seed_offset')
+        cfg_base.bootstrap_seed_offset = validate_seed_uint32(customConfig.bootstrap_seed_offset, 'bootstrap_seed_offset');
+    end
+    
+    cfg_base.reference_step_offset = 1000; % Default gap between ref components (Thr, BCa, Rnk)
+    if isfield(customConfig, 'reference_step_offset')
+        cfg_base.reference_step_offset = validate_seed_uint32(customConfig.reference_step_offset, 'reference_step_offset');
+    end
+    
+    cfg_base.reference_seed_offset = max(5000, round(n_sims_per_cond) + 1);
+    if isfield(customConfig, 'reference_seed_offset')
+        cfg_base.reference_seed_offset = validate_seed_uint32(customConfig.reference_seed_offset, 'reference_seed_offset');
     end
     
     % Scale scenario seed offset dynamically for large simulation counts to avoid collisions
     % Seed partitioning hierarchy: base + (id-1)*scenario_offset + s_idx, + ref_offset, + method*ref_step_offset;
-    % keeping scenario_offset >= 3*n_sims, ref_offset = 5000, and ref_step_offset = 1000 prevents stream overlaps.
-    cfg_base.scenario_seed_offset = max(10000, round(n_sims_per_cond) * 3);
-    if isfield(customConfig, 'scenario_seed_offset') && isnumeric(customConfig.scenario_seed_offset)
-        cfg_base.scenario_seed_offset = customConfig.scenario_seed_offset;
-    end
-    
-    cfg_base.reference_seed_offset = 5000;
-    if isfield(customConfig, 'reference_seed_offset') && isnumeric(customConfig.reference_seed_offset)
-        cfg_base.reference_seed_offset = customConfig.reference_seed_offset;
-    end
-    
-    cfg_base.reference_step_offset = 1000; % Default gap between ref components (Thr, BCa, Rnk)
-    if isfield(customConfig, 'reference_step_offset') && isnumeric(customConfig.reference_step_offset)
-        cfg_base.reference_step_offset = customConfig.reference_step_offset;
+    % keeping scenario_offset >= max(10000, 3*n_sims, ref_offset + 4*ref_step_offset) prevents stream overlaps.
+    cfg_base.scenario_seed_offset = max([10000, round(n_sims_per_cond) * 3, ...
+        cfg_base.reference_seed_offset + 4 * cfg_base.reference_step_offset]);
+    if isfield(customConfig, 'scenario_seed_offset')
+        cfg_base.scenario_seed_offset = validate_seed_uint32(customConfig.scenario_seed_offset, 'scenario_seed_offset');
     end
     
     % Override Params using customConfig
@@ -388,15 +492,17 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
                         fn = fieldnames(sub_data);
                         for f_idx = 1:length(fn)
                             fname = fn{f_idx};
-                            % We only override if it's a known numeric parameter
+                            % We only override if it's a known numeric parameter (allow empty [] for sm/st)
                             if ismember(fname, {'n', 'sm', 'st', 'tol', 'start', 'step', 'end'})
-                                if ~isnumeric(sub_data.(fname))
-                                    error('HERA:Analysis:InvalidConfig', 'Mode %s/%s: Field "%s" must be numeric.', f, sm, fname);
+                                fval = sub_data.(fname);
+                                is_empty_opt = isempty(fval) && ismember(fname, {'sm', 'st'});
+                                if ~is_empty_opt && (~isnumeric(fval) || ~isscalar(fval) || ~isreal(fval))
+                                    error('HERA:Analysis:InvalidConfig', 'Mode %s/%s: Field "%s" must be a real numeric scalar.', f, sm, fname);
                                 end
                                 switch sm
-                                    case 'thr', p_thr{i}.(fname) = sub_data.(fname);
-                                    case 'bca', p_bca{i}.(fname) = sub_data.(fname);
-                                    case 'rnk', p_rank{i}.(fname) = sub_data.(fname);
+                                    case 'thr', p_thr{i}.(fname) = fval;
+                                    case 'bca', p_bca{i}.(fname) = fval;
+                                    case 'rnk', p_rank{i}.(fname) = fval;
                                 end
                             end
                         end
@@ -435,32 +541,94 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     if ismember('bca', selected_methods), limits.bca = max(cellfun(@(x) x.end, p_bca)); else, limits.bca = NaN; end
     if ismember('rnk', selected_methods), limits.rnk = max(cellfun(@(x) x.end, p_rank)); else, limits.rnk = NaN; end
     
-    full_colors = [0.8 0.3 0.3; 0.2 0.5 0.8; 0.3 0.7 0.4]; 
+    % Okabe-Ito CVD-safe palette for Relaxed (vermilion), Default (blue), and Strict (bluish green)
+    full_colors = [0.85, 0.37, 0.01; 0.00, 0.45, 0.70; 0.00, 0.62, 0.45]; 
     colors = full_colors(mode_indices, :);
+end
+
+function ref_out = validate_ref_spec(ref_val, label)
+% VALIDATE_REF_SPEC - Validates a reference bootstrap specification (scalar B or convergence struct).
+%
+% Inputs:
+%   ref_val - Positive finite integer scalar B or scalar struct with n, sm, st, tol, start, step, end.
+%   label   - (char) Config key label for contextual error messages.
+%
+% Outputs:
+%   ref_out - Validated scalar double or convergence parameter struct.
+    if isstruct(ref_val) && isscalar(ref_val)
+        req_fields = {'n', 'sm', 'st', 'tol', 'start', 'step', 'end'};
+        if ~all(isfield(ref_val, req_fields))
+            error('HERA:Analysis:InvalidConfig', '%s struct must contain fields: %s.', label, strjoin(req_fields, ', '));
+        end
+        validate_convergence_params({ref_val}, label);
+        ref_out = ref_val;
+    elseif isnumeric(ref_val) && isscalar(ref_val) && isreal(ref_val) && isfinite(ref_val) ...
+            && ref_val >= 1 && mod(ref_val, 1) == 0
+        ref_out = double(ref_val);
+    else
+        error('HERA:Analysis:InvalidConfig', '%s must be a positive finite integer or a valid convergence struct.', label);
+    end
+end
+
+function seed_val = validate_seed_uint32(raw_val, label)
+% VALIDATE_SEED_UINT32 - Validates a scalar RNG seed or offset in [0, 2^32 - 1].
+%
+% Inputs:
+%   raw_val - Candidate numeric seed/offset value.
+%   label   - (char) Config key label for contextual error messages.
+%
+% Outputs:
+%   seed_val - Validated double integer in [0, 2^32 - 1].
+    if ~isnumeric(raw_val) || ~isscalar(raw_val) || ~isreal(raw_val) || ~isfinite(raw_val) ...
+            || mod(raw_val, 1) ~= 0 || raw_val < 0 || raw_val >= 2^32
+        error('HERA:Analysis:InvalidConfig', 'Parameter "%s" must be an integer in [0, 2^32 - 1].', label);
+    end
+    seed_val = double(raw_val);
 end
 
 function validate_convergence_params(p_cells, method_label)
 % VALIDATE_CONVERGENCE_PARAMS - Validates bootstrap convergence parameter ranges.
 %
 % Inputs:
-%   p_cells      - {1 x K} cell array of mode parameter structs (start, step, end, tol, n).
+%   p_cells      - {1 x K} cell array of mode parameter structs (start, step, end, tol, n, sm, st).
 %   method_label - (char) Method name label for contextual error messages.
-% Enforces start < end, step > 0, tol > 0, and n >= 1 to prevent empty B grids or non-terminating loops.
+% Enforces start >= 1, start < end, step > 0, tol > 0, n >= 1, and integer/empty sm, st.
     mode_names = {'Relaxed', 'Default', 'Strict'};
     for i = 1:length(p_cells)
         p = p_cells{i};
-        label = sprintf('%s/%s', method_label, mode_names{i});
+        if isscalar(p_cells)
+            label = method_label;
+        else
+            label = sprintf('%s/%s', method_label, mode_names{i});
+        end
+        for fname_cell = {'start', 'step', 'end', 'n'}
+            fn = fname_cell{1};
+            v = p.(fn);
+            if ~isnumeric(v) || ~isscalar(v) || ~isreal(v) || ~isfinite(v) || mod(v, 1) ~= 0
+                error('HERA:Analysis:InvalidConfig', '%s: %s must be a finite real integer scalar.', label, fn);
+            end
+        end
+        if ~isnumeric(p.tol) || ~isscalar(p.tol) || ~isreal(p.tol) || ~isfinite(p.tol) || p.tol <= 0
+            error('HERA:Analysis:InvalidConfig', '%s: tol must be a finite real value > 0.', label);
+        end
+        if p.start < 1
+            error('HERA:Analysis:InvalidConfig', '%s: start (%d) must be >= 1.', label, p.start);
+        end
         if p.start >= p.end
             error('HERA:Analysis:InvalidConfig', '%s: start (%d) must be < end (%d).', label, p.start, p.end);
         end
         if p.step <= 0
             error('HERA:Analysis:InvalidConfig', '%s: step must be > 0.', label);
         end
-        if p.tol <= 0
-            error('HERA:Analysis:InvalidConfig', '%s: tol must be > 0.', label);
-        end
         if p.n < 1
             error('HERA:Analysis:InvalidConfig', '%s: n (convergence trials) must be >= 1.', label);
+        end
+        for fname_cell = {'sm', 'st'}
+            fn = fname_cell{1};
+            v = p.(fn);
+            if ~isempty(v) && (~isnumeric(v) || ~isscalar(v) || ~isreal(v) || ~isfinite(v) || mod(v, 1) ~= 0 || v < 1)
+                error('HERA:Analysis:InvalidConfig', '%s: %s must be empty or a positive finite integer.', label, fn);
+            end
         end
     end
 end

@@ -51,6 +51,7 @@ arguments
     log_path_or_mode (1,1) string = ""
 end
 
+log_path_or_mode = strtrim(log_path_or_mode);
 clc;
 
 %% Parse JSON Config if provided
@@ -72,9 +73,14 @@ if ischar(n_sims_per_cond) || isstring(n_sims_per_cond)
                 % Sanitize configuration (convert string numbers to pure doubles)
                 customConfig = HERA.start.Utils.clean_struct(customConfig);
 
-                % Extract n_sims_per_cond
-                if isfield(customConfig, 'n_sims_per_cond') && isnumeric(customConfig.n_sims_per_cond)
-                    n_sims_per_cond = customConfig.n_sims_per_cond;
+                % Extract n_sims_per_cond (fail fast on invalid JSON value instead of defaulting to 15)
+                if isfield(customConfig, 'n_sims_per_cond')
+                    raw_sims = customConfig.n_sims_per_cond;
+                    if ~isnumeric(raw_sims) || ~isscalar(raw_sims) || ~isreal(raw_sims) || ~isfinite(raw_sims) ...
+                            || raw_sims <= 0 || mod(raw_sims, 1) ~= 0
+                        error('HERA:Convergence:InvalidSimCount', 'JSON field "n_sims_per_cond" must be a positive finite integer.');
+                    end
+                    n_sims_per_cond = double(raw_sims);
                 else
                     n_sims_per_cond = 15;
                 end
@@ -94,9 +100,10 @@ if ischar(n_sims_per_cond) || isstring(n_sims_per_cond)
     end
 end
 
-% Validate n_sims_per_cond as numeric scalar
-if ~isnumeric(n_sims_per_cond) || ~isscalar(n_sims_per_cond) || n_sims_per_cond <= 0 || mod(n_sims_per_cond, 1) ~= 0
-    error('HERA:Convergence:InvalidSimCount', 'n_sims_per_cond must be a positive integer.');
+% Validate n_sims_per_cond as real finite positive integer scalar
+if ~isnumeric(n_sims_per_cond) || ~isscalar(n_sims_per_cond) || ~isreal(n_sims_per_cond) ...
+        || ~isfinite(n_sims_per_cond) || n_sims_per_cond <= 0 || mod(n_sims_per_cond, 1) ~= 0
+    error('HERA:Convergence:InvalidSimCount', 'n_sims_per_cond must be a positive finite integer.');
 end
 
 %% 1. User Input & Initialization
@@ -106,7 +113,13 @@ if log_path_or_mode == ""
     [out_dir, path_source] = get_writable_convergence_log_path();
     fprintf('Auto-Log Mode enabled. Saving to: %s (%s)\n', out_dir, path_source);
 elseif strcmpi(log_path_or_mode, 'interactive')
-    % Interactive Mode
+    % Interactive Mode (guard headless sessions)
+    % Detect headless sessions without usejava('desktop') so JVM-free Standalone Runtime (-R -nojvm) GUI dialogs still work.
+    is_headless_gui = batchStartupOptionUsed || ~feature('ShowFigureWindows') || (~ispc && ~ismac && isempty(getenv('DISPLAY')));
+    if is_headless_gui
+        error('HERA:Convergence:InteractiveNotSupported', ...
+            'Interactive folder selection is unavailable in headless mode. Provide an explicit output path.');
+    end
     out_dir = uigetdir(pwd, 'Select Folder to Save Robustness Reports');
     if isequal(out_dir, 0)
         fprintf('Cancelled by user.\n');
@@ -173,9 +186,14 @@ fprintf('\n==========================================================\n');
 fprintf('   Scientific Bootstrap Robustness Study (Sims/Cond=%d)\n', n_sims_per_cond);
 fprintf('   Configuration: %d Scenarios, %d Candidates (N)\n', length(scenarios), N);
 fprintf('==========================================================\n');
-if (isfield(customConfig, 'system') && isstruct(customConfig.system) ...
-        && isfield(customConfig.system, 'target_memory') && isnumeric(customConfig.system.target_memory) && ~isempty(customConfig.system.target_memory)) ...
-        || (isfield(customConfig, 'target_memory') && isnumeric(customConfig.target_memory) && ~isempty(customConfig.target_memory))
+has_mem_override = false;
+if isfield(customConfig, 'system') && isstruct(customConfig.system) ...
+        && isfield(customConfig.system, 'target_memory') && ~isempty(customConfig.system.target_memory)
+    has_mem_override = isnumeric(customConfig.system.target_memory);
+elseif isfield(customConfig, 'target_memory') && ~isempty(customConfig.target_memory)
+    has_mem_override = isnumeric(customConfig.target_memory);
+end
+if has_mem_override
     fprintf(' Memory Limit:          %d MB (User Override)\n', cfg_base.system.target_memory);
 else
     fprintf(' Detected RAM:          %.1f GB\n', ram_gb);
@@ -339,6 +357,13 @@ try
         end
     end
     cfg_base.num_workers = pool.NumWorkers;
+    if ~isdeployed
+        try
+            packageParentDir = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+            parfevalOnAll(pool, @addpath, 0, packageParentDir);
+        catch
+        end
+    end
     fprintf('\n');
 
     % Run Simulation
@@ -434,7 +459,8 @@ try
     if fid == -1
         error('HERA:Convergence:NoWriteAccess', 'No write access');
     end
-    fclose(fid);
+    cleanTestFid = onCleanup(@() fclose(fid));
+    clear cleanTestFid;
     delete(testFile);
 
     log_folder = target_path;

@@ -45,15 +45,17 @@ function save_config_csv(modes, scenarios, params, out_dir, ts_str)
     %   modes, scenarios, params - Mode labels, scenario structs, and parameter sweep structs.
     %   out_dir, ts_str          - Destination CSV folder and timestamp suffix.
     % Creates Configuration CSVs (Scenarios & Methods)
+    if ~exist(out_dir, 'dir'), mkdir(out_dir); end
     scenarios_filename = fullfile(out_dir, sprintf('Scenarios_%s.csv', ts_str));
     % Idempotency guard ensures static configuration CSVs are written only once per timestamped folder.
     if ~exist(scenarios_filename, 'file')
         try
-            s_fid = fopen(scenarios_filename, 'w');
+            s_fid = fopen(scenarios_filename, 'w', 'n', 'UTF-8');
             if s_fid ~= -1
+                cleanSFid = onCleanup(@() fclose(s_fid));
                 % Two-phase write (fprintf header + writetable append) preserves exact headers instead of Var1..VarN.
                 fprintf(s_fid, 'Index,Scenario_Name,n,Distribution,Data_Summary\n');
-                fclose(s_fid);
+                clear cleanSFid;
                 
                 s_T = cell(length(scenarios), 5);
                 for i = 1:length(scenarios)
@@ -68,11 +70,12 @@ function save_config_csv(modes, scenarios, params, out_dir, ts_str)
             end
             
             p_filename = fullfile(out_dir, sprintf('Method_Parameters_%s.csv', ts_str));
-            p_fid = fopen(p_filename, 'w');
+            p_fid = fopen(p_filename, 'w', 'n', 'UTF-8');
             if p_fid ~= -1
+                cleanPFid = onCleanup(@() fclose(p_fid));
                 mode_str = strjoin(modes, ',');
                 fprintf(p_fid, 'Metric,Parameter,%s\n', mode_str);
-                fclose(p_fid);
+                clear cleanPFid;
                 
                 param_metrics = {};
                 param_structs = {};
@@ -152,25 +155,34 @@ function save_results_csv(results, modes, out_dir, ts_str)
     global_fid = fopen(global_filename, 'a', 'n', 'UTF-8'); % Open in Append mode
     can_write_global = (global_fid ~= -1);
     if can_write_global
+        cleanGFid = onCleanup(@() fclose(global_fid));
         if write_header
             % Header for Aggregated Data
             fprintf(global_fid, 'Scenario,Metric,Mode,Median_Cliffs_d,Median_Error,IQR_Error,Error_Q1,Error_Q3,CI95_Lower,CI95_Upper,Min_Error,Max_Error,Median_Cost_B,IQR_Cost_B,Cost_Q1,Cost_Q3,Cost_CI95_Lower,Cost_CI95_Upper,Min_Cost,Max_Cost,Failure_Rate_Percent\n');
         end
-        fclose(global_fid);
+        clear cleanGFid;
     else
         warning('HERA:Convergence:FileOpenFailed', 'Could not create/open Global Summary CSV: %s', global_filename);
     end
 
     % Check across ALL scenarios (including 100%-failure methods where err is NaN but fail is true)
     [metric_names, metric_fields] = detect_active_metrics(results);
+    used_safe_names = repmat({''}, 1, length(results));
     try
         % Iterate over each scenario
         for s = 1:length(results)
             sc = results(s);
             
-            % Generate Safe Scenario Name
+            % Generate Safe Scenario Name (disambiguate empty or colliding sanitized names)
             safe_name = regexprep(sc.name, '[^a-zA-Z0-9]+', '_'); 
-            safe_name = regexprep(safe_name, '_$', ''); 
+            safe_name = regexprep(safe_name, '^_|_$', '');
+            if isempty(safe_name)
+                safe_name = sprintf('Scenario_%d', s);
+            end
+            if ismember(safe_name, used_safe_names(1:s-1))
+                safe_name = sprintf('%s_%d', safe_name, s);
+            end
+            used_safe_names{s} = safe_name;
             
             % Scenario Filename (Saved in the Results_timestamp subfolder)
             filename = fullfile(results_subfolder, sprintf('%s_%s.csv', safe_name, ts_str));
@@ -180,10 +192,11 @@ function save_results_csv(results, modes, out_dir, ts_str)
                 warning('HERA:Convergence:FileOpenFailed', 'Could not open file for writing: %s', filename);
                 continue;
             end
+            cleanRFid = onCleanup(@() fclose(fileID));
 
             % Write Header for Detailed Scenario File (Raw Data)
             fprintf(fileID, 'SimID,Metric,Mode,Error,Cost,Fail\n');
-            fclose(fileID);
+            clear cleanRFid;
             
             % Iterate over each metric type
             for m_id = 1:length(metric_fields)

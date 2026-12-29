@@ -79,6 +79,24 @@ classdef ConvergenceConfig
             testCase.verifyEqual(numel(sc3), 2);
             testCase.verifyEqual(cfg3.system.target_memory, 300);
             testCase.verifyEqual(cfg3.num_workers, 'auto');
+
+            %% 4. Heterogeneous cell-array scenarios (as decoded by jsondecode) & unequal-sim calc_pooled_csv
+            cu_cell = struct('selected_scenarios', [1, 4], 'scenarios', {{ ...
+                struct('id', 1, 'n', 18), ...
+                struct('id', 4, 'n', 22, 'Dist', 'Skewed', 'Base', 1.5)}});
+            [~, ~, sc_cell] = HERA.test.TestHelper.runQuiet(@() config(2, cu_cell));
+            testCase.verifyEqual(numel(sc_cell), 2);
+            testCase.verifyEqual([sc_cell.n], [18, 22]);
+
+            fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            r_un = repmat(struct('thr', struct('err', [], 'cost', [], 'fail', []), ...
+                'bca', struct('err', [], 'cost', [], 'fail', []), ...
+                'rnk', struct('err', [], 'cost', [], 'fail', [])), 1, 2);
+            r_un(1).thr = struct('err', [0.1; 0.2], 'cost', [100; 100], 'fail', [false; true]);
+            r_un(2).thr = struct('err', [0.3; 0.4; 0.5; 0.6], 'cost', [200; 200; 200; 200], 'fail', [false; false; false; true]);
+            HERA.analysis.convergence.calc_pooled_csv(r_un, {'Default'}, fixture.Folder, 'Unequal');
+            T_pool = readtable(fullfile(fixture.Folder, 'Pooled_Results_Unequal.csv'), 'VariableNamingRule', 'preserve');
+            testCase.verifyEqual(T_pool.Failure_Rate_Percent, round(2 / 6 * 100, 1), 'AbsTol', 1e-9);
         end
 
         function test_convergence_config_fail_fast_guards(testCase)
@@ -107,6 +125,22 @@ classdef ConvergenceConfig
             cu_bad_tol = struct();
             cu_bad_tol.modes.Relaxed.thr = struct('tol', -0.01);
             testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, cu_bad_tol)), 'HERA:Analysis:InvalidConfig');
+
+            cu_bad_start = struct();
+            cu_bad_start.modes.Relaxed.thr = struct('start', 0);
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, cu_bad_start)), 'HERA:Analysis:InvalidConfig');
+
+            cu_bad_sm = struct();
+            cu_bad_sm.modes.Relaxed.thr = struct('sm', 0);
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, cu_bad_sm)), 'HERA:Analysis:InvalidConfig');
+
+            cu_bad_nan = struct();
+            cu_bad_nan.modes.Relaxed.thr = struct('n', NaN);
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, cu_bad_nan)), 'HERA:Analysis:InvalidConfig');
+
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_modes', {{}}))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_scenarios', [1, 1]))), 'HERA:Analysis:InvalidConfig');
+            testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_scenarios', 1, 'scenarios', struct('Dist', 'Bogus')))), 'HERA:Analysis:InvalidConfig');
         end
 
     end

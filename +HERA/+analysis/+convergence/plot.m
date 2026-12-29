@@ -57,7 +57,8 @@ function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_
         colors = colors_in;
     else
         full_modes = {'Relaxed', 'Default', 'Strict'};
-        full_colors = [0.8 0.3 0.3; 0.2 0.5 0.8; 0.3 0.7 0.4];
+        % Okabe-Ito CVD-safe palette matching config.m
+        full_colors = [0.85, 0.37, 0.01; 0.00, 0.45, 0.70; 0.00, 0.62, 0.45];
         [~, mode_indices] = ismember(modes, full_modes);
         mode_indices = mode_indices(mode_indices > 0);
         if length(mode_indices) == length(modes)
@@ -124,6 +125,8 @@ function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_
         
         if is_incremental
              target_pdfs = {pdf_sc};
+        elseif ~isfile(pdf_sc)
+             target_pdfs = {pdf_sc, pdf_full};
         else
              target_pdfs = {pdf_full};
         end
@@ -166,26 +169,29 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
     % Generates a 2x2 summary tiled layout for a specific dataset/scenario.
     % Layout: Error (Boxplot), Deviation (Scatter), Cost (Boxplot), Failure (Bar).
     
-    % OR with fail(:) ensures methods with 100% convergence failure (all-NaN errors) still render their failure-rate plot.
+    % Reuse shared detect_active_metrics (checks err, cost, and fail)
+    [~, active_fields] = detect_active_metrics(data);
     metrics = cell(0, 6);
-    if any(~isnan(data.thr.err(:))) || any(logical(data.thr.fail(:)))
+    if ismember('thr', active_fields)
         metrics(end+1, :) = {'Thresholds (Delta)', data.thr, 'Error (Abs)',      'Thresholds', refs.thr, limits.thr};
     end
-    if any(~isnan(data.bca.err(:))) || any(logical(data.bca.fail(:)))
+    if ismember('bca', active_fields)
         metrics(end+1, :) = {'BCa CI (Width)',     data.bca, 'Width Dev (%)',    'BCa',        refs.bca, limits.bca};
     end
-    if any(~isnan(data.rnk.err(:))) || any(logical(data.rnk.fail(:)))
+    if ismember('rnk', active_fields)
         metrics(end+1, :) = {'Ranking (CI Width)', data.rnk, 'CI Width Dev (%)', 'Ranking',    refs.rnk, limits.rnk};
     end
     if ~iscell(pdf_paths), pdf_paths = {pdf_paths}; end
+    if ~exist(out_path, 'dir'), mkdir(out_path); end
 
     for i = 1:size(metrics, 1)
         name = metrics{i, 1}; d_val = metrics{i, 2}; label_str = metrics{i, 3};
         metric_tag= metrics{i, 4}; ref_B = metrics{i, 5}; limit_B = metrics{i, 6};
         
         f = init_convergence_figure(['Robustness: ' metric_tag ' - ' suffix_name], [100, 100, 1200, 950]);
+        cleanF = onCleanup(@() close_if_valid(f));
         
-        t = tiledlayout(2, 2, 'TileSpacing', 'compact', 'Padding', 'normal');
+        t = tiledlayout(f, 2, 2, 'TileSpacing', 'compact', 'Padding', 'normal');
         
         clean_suffix = strrep(suffix_name, '_', ' ');
         if isstruct(ref_B), rb_str = sprintf('%d (Dyn)', ref_B.end); else, rb_str = sprintf('%d', ref_B); end
@@ -211,7 +217,7 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         title(t, title_str, 'FontSize', 16, 'FontWeight', 'bold', 'FontName', 'Helvetica', 'Color', 'k');
           
         % 1. Error Distribution (Boxplot)
-        nexttile; hold on;
+        ax1 = nexttile(t); hold(ax1, 'on');
         d_plot = d_val.err;
         
         % Dynamic axis scaling without mutating raw data (preserves exact boxplot quartiles/whiskers)
@@ -232,24 +238,24 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
             bound_label = sprintf('±%.1f%%', y_err_max);
         end
         
-        yline(0, '--k', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+        yline(ax1, 0, '--k', 'LineWidth', 1.2, 'HandleVisibility', 'off');
         num_modes = length(modes);
         for m = 1:num_modes
-             boxchart(m * ones(size(d_plot,1),1), d_plot(:,m), 'BoxFaceColor', colors(m,:), ...
+             boxchart(ax1, m * ones(size(d_plot,1),1), d_plot(:,m), 'BoxFaceColor', colors(m,:), ...
                  'BoxEdgeColor', 'k', 'WhiskerLineColor', 'k', 'MarkerStyle', '.', 'MarkerColor', 'k', 'BoxFaceAlpha', 0.6);
         end
-        xticks(1:num_modes); xticklabels(modes);
-        ylabel(label_str, 'FontWeight', 'bold', 'Color', 'k');
+        xticks(ax1, 1:num_modes); xticklabels(ax1, modes);
+        ylabel(ax1, label_str, 'FontWeight', 'bold', 'Color', 'k');
         if n_outside > 0
-            title(sprintf('Error Distribution (%d outside %s)', n_outside, bound_label), 'Color', 'k', 'FontSize', 12);
+            title(ax1, sprintf('Error Distribution (%d outside %s)', n_outside, bound_label), 'Color', 'k', 'FontSize', 12);
         else
-            title('Error Distribution', 'Color', 'k', 'FontSize', 12);
+            title(ax1, 'Error Distribution', 'Color', 'k', 'FontSize', 12);
         end
-        ylim([-y_err_max, y_err_max]);
-        setup_axis();
+        ylim(ax1, [-y_err_max, y_err_max]);
+        setup_axis(ax1);
         
         % 2. Deviation Per Simulation (Scatter)
-        nexttile; hold on;
+        ax2 = nexttile(t); hold(ax2, 'on');
         n_points = size(d_plot, 1);
         % Shrink marker size and opacity at higher simulation counts to reduce overplotting.
         if n_points < 50, sz = 30; alpha_val = 0.8;
@@ -258,64 +264,61 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         end
         num_modes = length(modes);
         h_sc = gobjects(1,num_modes);
-        % Small horizontal offset to prevent overlapping points from hiding each other
-        % Y-values stay unchanged to accurately represent the actual error
+        % Evenly spaced horizontal offset across any number of modes to prevent overlapping points
         if num_modes == 1
             jitter_offset = 0;
-        elseif num_modes == 2
-            jitter_offset = [-0.15, 0.15];
         else
-            jitter_offset = [-0.15, 0, 0.15]; % Relaxed left, Default center, Strict right
+            jitter_offset = linspace(-0.15, 0.15, num_modes);
         end
         
         for m = 1:num_modes
             x_jittered = (1:n_points) + jitter_offset(m);
-            h_sc(m) = scatter(x_jittered, d_plot(:,m), sz, colors(m,:), 'filled', ...
+            h_sc(m) = scatter(ax2, x_jittered, d_plot(:,m), sz, colors(m,:), 'filled', ...
                 'MarkerFaceAlpha', alpha_val, 'MarkerEdgeColor', 'none', 'DisplayName', modes{m});
         end
-        yline(0, '--k', 'LineWidth', 1.5, 'HandleVisibility', 'off'); 
-        if n_points <= 20, xticks(1:n_points); else, xticks('auto'); end
-        ylabel(label_str, 'FontWeight', 'bold', 'Color', 'k');
-        xlabel('Simulation Index', 'Color', 'k');
+        yline(ax2, 0, '--k', 'LineWidth', 1.5, 'HandleVisibility', 'off'); 
+        if n_points <= 20, xticks(ax2, 1:n_points); else, xticks(ax2, 'auto'); end
+        ylabel(ax2, label_str, 'FontWeight', 'bold', 'Color', 'k');
+        xlabel(ax2, 'Simulation Index', 'Color', 'k');
         if n_outside > 0
-            title(sprintf('Deviation per Simulation (%d outside %s)', n_outside, bound_label), 'Color', 'k', 'FontSize', 12);
+            title(ax2, sprintf('Deviation per Simulation (%d outside %s)', n_outside, bound_label), 'Color', 'k', 'FontSize', 12);
         else
-            title('Deviation per Simulation', 'Color', 'k', 'FontSize', 12);
+            title(ax2, 'Deviation per Simulation', 'Color', 'k', 'FontSize', 12);
         end
-        legend(h_sc, modes, 'Location', 'best', 'Box', 'off', 'TextColor', 'k');
-        ylim([-y_err_max, y_err_max]);
-        setup_axis(); xlim([0, n_points+1]);
+        legend(ax2, h_sc, modes, 'Location', 'best', 'Box', 'off', 'TextColor', 'k');
+        ylim(ax2, [-y_err_max, y_err_max]);
+        setup_axis(ax2); xlim(ax2, [0, n_points+1]);
         
         % 3. Computational Cost (Boxplot)
-        nexttile; hold on;
+        ax3 = nexttile(t); hold(ax3, 'on');
         for m = 1:num_modes
-            boxchart(m * ones(size(d_val.cost,1),1), d_val.cost(:,m), 'BoxFaceColor', colors(m,:), ...
+            boxchart(ax3, m * ones(size(d_val.cost,1),1), d_val.cost(:,m), 'BoxFaceColor', colors(m,:), ...
                  'BoxEdgeColor', 'k', 'WhiskerLineColor', 'k', 'MarkerStyle', '+', 'MarkerColor', 'k', 'BoxFaceAlpha', 0.6);
         end
-        xticks(1:num_modes); xticklabels(modes);
-        ylabel('Bootstrap Steps (B)', 'FontWeight', 'bold', 'Color', 'k');
-        title('Computational Cost', 'Color', 'k', 'FontSize', 12);
+        xticks(ax3, 1:num_modes); xticklabels(ax3, modes);
+        ylabel(ax3, 'Bootstrap Steps (B)', 'FontWeight', 'bold', 'Color', 'k');
+        title(ax3, 'Computational Cost', 'Color', 'k', 'FontSize', 12);
         max_cost = max(d_val.cost(:), [], 'all', 'omitnan');
-        if isempty(max_cost) || isnan(max_cost), max_cost = 1000; end
-        ylim([0, max_cost * 1.15]);
-        setup_axis();
+        if isempty(max_cost) || ~isfinite(max_cost) || max_cost <= 0, max_cost = 1000; end
+        ylim(ax3, [0, max_cost * 1.15]);
+        setup_axis(ax3);
         
         % 4. Failure Rate (Bar)
-        nexttile;
+        ax4 = nexttile(t);
         fail_rate = mean(d_val.fail, 1) * 100;
-        b = bar(1:num_modes, fail_rate(:)', 'FaceColor', 'flat'); 
+        b = bar(ax4, 1:num_modes, fail_rate(:)', 'FaceColor', 'flat'); 
         if num_modes == 1
             b.FaceColor = colors(1, :); 
         else
             b.CData = colors;
         end
-        xticks(1:num_modes); xticklabels(modes);
-        ylabel('Failure Rate (%)', 'FontWeight', 'bold', 'Color', 'k');
-        title(sprintf('Convergence Failures (Limit: %d)', limit_B), 'Color', 'k', 'FontSize', 12);
+        xticks(ax4, 1:num_modes); xticklabels(ax4, modes);
+        ylabel(ax4, 'Failure Rate (%)', 'FontWeight', 'bold', 'Color', 'k');
+        title(ax4, sprintf('Convergence Failures (Limit: %d)', limit_B), 'Color', 'k', 'FontSize', 12);
         % 15% headroom above 100% prevents bar-top percentage labels from clipping against the axes frame.
-        ylim([0 115]); 
-        text(b.XEndPoints, b.YEndPoints, string(round(fail_rate,1))+"%", 'HorizontalAlignment','center', 'VerticalAlignment','bottom', 'Color', 'k');
-        setup_axis();
+        ylim(ax4, [0 115]); 
+        text(ax4, b.XEndPoints, b.YEndPoints, string(round(fail_rate,1))+"%", 'HorizontalAlignment','center', 'VerticalAlignment','bottom', 'Color', 'k');
+        setup_axis(ax4);
         
         % Save Graphic
         clean_metric = regexprep(metric_tag, '[^a-zA-Z0-9]', '');
@@ -325,6 +328,8 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         % Append to PDFs
         for k = 1:length(pdf_paths)
             try
+                p_parent = fileparts(pdf_paths{k});
+                if ~isempty(p_parent) && ~exist(p_parent, 'dir'), mkdir(p_parent); end
                 if exist(pdf_paths{k}, 'file')
                      exportgraphics(f, pdf_paths{k}, 'Append', true, 'ContentType', 'vector', 'BackgroundColor', 'w');
                 else
@@ -334,16 +339,19 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
                  warning('HERA:Convergence:PdfExportFailed', 'Could not save to PDF %s: %s', pdf_paths{k}, ME.message);
             end
         end
-        close(f);
+        close(f); clear cleanF;
     end
 end
 
-function setup_axis()
-% SETUP_AXIS - Applies standardized white-background, font, border, and dashed-grid styling to current axes.
-    set(gca, 'FontSize', 10, 'XColor', 'k', 'YColor', 'k', 'Color', 'w', ... 
+function setup_axis(ax)
+% SETUP_AXIS - Applies standardized white-background, font, border, and dashed-grid styling to the given axes.
+%
+% Inputs:
+%   ax - (Axes) Target subplot axes handle.
+    set(ax, 'FontSize', 10, 'XColor', 'k', 'YColor', 'k', 'Color', 'w', ... 
         'Box', 'on', 'LineWidth', 1.2, 'FontName', 'Helvetica', ...
         'GridColor', [0.7 0.7 0.7], 'GridAlpha', 0.6, 'GridLineStyle', '--');         
-    grid on;
+    grid(ax, 'on');
 end
 
 function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_str, pdf_path, pdf_dir)
@@ -359,23 +367,24 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     common_font = 'Helvetica'; header_box_h = 0.035; 
     pdf_config = ''; % Initialize for later use
     
+    if ~exist(out_path, 'dir'), mkdir(out_path); end
     % Page 1: Scenarios
     f1 = init_convergence_figure('Study Config: Scenarios', [100, 100, 1200, 950]);
     cleanF1 = onCleanup(@() close_if_valid(f1)); % Ensure f1 is closed even on error
     
-    axes('Position', [0 0 1 1], 'Visible', 'off'); hold on; xlim([0 1]); ylim([0 1]);
+    ax1 = axes(f1, 'Position', [0 0 1 1], 'Visible', 'off'); hold(ax1, 'on'); xlim(ax1, [0 1]); ylim(ax1, [0 1]);
     
     y_curr = 0.75; 
-    text(0.5, y_curr, 'Configuration: Data Scenarios', 'HorizontalAlignment', 'center', 'FontSize', 18, 'FontWeight', 'bold', 'FontName', common_font, 'Color', 'k');
+    text(ax1, 0.5, y_curr, 'Configuration: Data Scenarios', 'HorizontalAlignment', 'center', 'FontSize', 18, 'FontWeight', 'bold', 'FontName', common_font, 'Color', 'k');
     y_curr = y_curr - 0.08; 
-    draw_data_section_clean(scenarios, y_curr);
+    draw_data_section_clean(ax1, scenarios, y_curr);
     
     % Force MATLAB to compute the final layout before saving.
     set(f1, 'Units', 'pixels');
     set(f1, 'Position', [100, 100, 1200, 950]);
     drawnow; pause(0.1); drawnow;
     
-    axis off;
+    axis(ax1, 'off');
     
     name_p1 = fullfile(out_path, sprintf('Param_Scenarios_%s.png', ts_str));
     exportgraphics(f1, name_p1, 'Resolution', 300, 'BackgroundColor', 'w', 'Padding', 30);
@@ -386,6 +395,7 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     
     % Export separate PDF for Configuration tables (will be appended to by Methods)
     if nargin >= 8 && ~isempty(pdf_dir)
+        if ~exist(pdf_dir, 'dir'), mkdir(pdf_dir); end
         pdf_config = fullfile(pdf_dir, sprintf('Config_Tables_%s.pdf', ts_str));
         exportgraphics(f1, pdf_config, 'ContentType', 'vector', 'BackgroundColor', 'w');
     end
@@ -397,16 +407,16 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     f2 = init_convergence_figure('Study Config: Methods', [150, 150, 1200, 950]);
     cleanF2 = onCleanup(@() close_if_valid(f2)); % Ensure f2 is closed even on error
     
-    axes('Position', [0 0 1 1], 'Visible', 'off'); hold on; xlim([0 1]); ylim([0 1]);
+    ax2 = axes(f2, 'Position', [0 0 1 1], 'Visible', 'off'); hold(ax2, 'on'); xlim(ax2, [0 1]); ylim(ax2, [0 1]);
     
     y_curr = 0.75;
-    text(0.5, y_curr, 'Configuration: Method Parameters', 'HorizontalAlignment', 'center', 'FontSize', 18, 'FontWeight', 'bold', 'FontName', common_font, 'Color', 'k');
+    text(ax2, 0.5, y_curr, 'Configuration: Method Parameters', 'HorizontalAlignment', 'center', 'FontSize', 18, 'FontWeight', 'bold', 'FontName', common_font, 'Color', 'k');
     y_curr = y_curr - 0.04; 
     if isstruct(refs.thr), r_t = sprintf('%d (Dyn)', refs.thr.end); else, r_t = sprintf('%d', refs.thr); end
     if isstruct(refs.bca), r_b = sprintf('%d (Dyn)', refs.bca.end); else, r_b = sprintf('%d', refs.bca); end
     if isstruct(refs.rnk), r_r = sprintf('%d (Dyn)', refs.rnk.end); else, r_r = sprintf('%d', refs.rnk); end
     ref_str = sprintf('References (B):   Thresholds = %s   |   BCa = %s   |   Ranking = %s', r_t, r_b, r_r);
-    text(0.5, y_curr, ref_str, 'HorizontalAlignment', 'center', 'FontSize', 11, 'FontWeight', 'bold', 'Color', 'k', 'FontName', common_font);
+    text(ax2, 0.5, y_curr, ref_str, 'HorizontalAlignment', 'center', 'FontSize', 11, 'FontWeight', 'bold', 'Color', 'k', 'FontName', common_font);
     
     % Dynamic Width Calculation for Methods Table
     % Empirically calibrated Helvetica character width/padding in normalized [0, 1] coordinates (0.90 leaves 5% margins).
@@ -446,24 +456,24 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     
     y_curr = y_curr - 0.04; 
     
-    rectangle('Position', [x_start, y_curr - 0.012, total_w, header_box_h], 'FaceColor', [0.95 0.95 0.95], 'EdgeColor', 'none');
-    text(x_start + col_lbl_w/2, y_curr + 0.005, 'Parameter Set', 'FontWeight', 'bold', 'FontSize', 11, 'FontName', common_font, 'Color', 'k', 'HorizontalAlignment', 'center');
+    rectangle(ax2, 'Position', [x_start, y_curr - 0.012, total_w, header_box_h], 'FaceColor', [0.95 0.95 0.95], 'EdgeColor', 'none');
+    text(ax2, x_start + col_lbl_w/2, y_curr + 0.005, 'Parameter Set', 'FontWeight', 'bold', 'FontSize', 11, 'FontName', common_font, 'Color', 'k', 'HorizontalAlignment', 'center');
 
     for m = 1:num_modes
-        text(x_start + col_lbl_w + (m-1)*col_w + col_w/2, y_curr + 0.005, modes{m}, 'FontWeight', 'bold', 'FontSize', 11, 'HorizontalAlignment', 'center', 'FontName', common_font, 'Color', 'k');
+        text(ax2, x_start + col_lbl_w + (m-1)*col_w + col_w/2, y_curr + 0.005, modes{m}, 'FontWeight', 'bold', 'FontSize', 11, 'HorizontalAlignment', 'center', 'FontName', common_font, 'Color', 'k');
     end
-    plot([x_start, x_start + total_w], [y_curr - 0.015, y_curr - 0.015], 'k-', 'LineWidth', 1.5);
+    plot(ax2, [x_start, x_start + total_w], [y_curr - 0.015, y_curr - 0.015], 'k-', 'LineWidth', 1.5);
     y_curr = y_curr - 0.035;  
     if isfield(params, 'thr')
-        y_curr = draw_param_section_clean('1. Bootstrap Thresholds', params.thr, y_curr, x_start, col_lbl_w, col_w);
+        y_curr = draw_param_section_clean(ax2, '1. Bootstrap Thresholds', params.thr, y_curr, x_start, col_lbl_w, col_w);
         y_curr = y_curr - 0.005; 
     end
     if isfield(params, 'bca')
-        y_curr = draw_param_section_clean('2. BCa Confidence Intervals', params.bca, y_curr, x_start, col_lbl_w, col_w);
+        y_curr = draw_param_section_clean(ax2, '2. BCa Confidence Intervals', params.bca, y_curr, x_start, col_lbl_w, col_w);
         y_curr = y_curr - 0.005;
     end
     if isfield(params, 'rnk')
-        draw_param_section_clean('3. Ranking Stability', params.rnk, y_curr, x_start, col_lbl_w, col_w);
+        draw_param_section_clean(ax2, '3. Ranking Stability', params.rnk, y_curr, x_start, col_lbl_w, col_w);
     end
     
     % Force MATLAB to compute the final layout before saving.
@@ -471,7 +481,7 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     set(f2, 'Position', [150, 150, 1200, 950]);
     drawnow; pause(0.1); drawnow;
     
-    axis off;
+    axis(ax2, 'off');
     
     name_p2 = fullfile(out_path, sprintf('Param_Methods_%s.png', ts_str));
     exportgraphics(f2, name_p2, 'Resolution', 300, 'BackgroundColor', 'w', 'Padding', 30);
@@ -487,10 +497,11 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     close(f2); clear cleanF2;
 end
 
-    function draw_data_section_clean(scenarios, y_top)
+    function draw_data_section_clean(ax, scenarios, y_top)
 % DRAW_DATA_SECTION_CLEAN - Draws the centered scenarios summary table in normalized figure coordinates.
 %
 % Inputs:
+%   ax        - (Axes) Target axes handle.
 %   scenarios - (struct array) Scenario definitions (name, n, Dist, DataSummary).
 %   y_top     - (double) Top normalized y-coordinate for the table header row.
     font_name = 'Helvetica'; row_h = 0.065;
@@ -548,53 +559,54 @@ end
     cols = {c1, c2, c3, c4, c5}; 
     
     % Draw header background
-    rectangle('Position', [x_start, y_top - 0.025, total_w, 0.05], 'FaceColor', [0.95 0.95 0.95], 'EdgeColor', 'none');
+    rectangle(ax, 'Position', [x_start, y_top - 0.025, total_w, 0.05], 'FaceColor', [0.95 0.95 0.95], 'EdgeColor', 'none');
 
     headers = {'', 'Scenario', 'n', 'Distribution', 'Data Summary'};
     for i = 1:length(headers)
-        text(cols{i}, y_top, headers{i}, 'FontWeight', 'bold', 'FontSize', 11, 'FontName', font_name, 'Color', 'k');
+        text(ax, cols{i}, y_top, headers{i}, 'FontWeight', 'bold', 'FontSize', 11, 'FontName', font_name, 'Color', 'k');
     end
     y = y_top - 0.04; 
-    plot([x_start, x_end], [y, y], 'k-', 'LineWidth', 1.2); 
+    plot(ax, [x_start, x_end], [y, y], 'k-', 'LineWidth', 1.2); 
     y = y - 0.035; 
     for i = 1:length(scenarios)
         sc = scenarios(i); y_text = y + 0.005; 
-        text(cols{1}, y_text, sprintf('%d', i), 'FontSize', 10, 'FontName', font_name, 'Color', 'k');
-        text(cols{2}, y_text, sc.name, 'FontSize', 10, 'FontWeight', 'bold', 'FontName', font_name, 'Interpreter', 'none', 'Color', 'k');
-        text(cols{3}, y_text, sprintf('%d', sc.n), 'FontSize', 10, 'FontName', font_name, 'Color', 'k');
-        text(cols{4}, y_text, sc.Dist, 'FontSize', 10, 'FontName', font_name, 'Color', 'k');
-        text(cols{5}, y_text, sc.DataSummary, 'FontSize', 10, 'Color', 'k', 'FontName', font_name);
-        plot([x_start, x_end], [y-0.025, y-0.025], 'Color', [0.85 0.85 0.85], 'LineWidth', 0.5);
+        text(ax, cols{1}, y_text, sprintf('%d', i), 'FontSize', 10, 'FontName', font_name, 'Color', 'k');
+        text(ax, cols{2}, y_text, sc.name, 'FontSize', 10, 'FontWeight', 'bold', 'FontName', font_name, 'Interpreter', 'none', 'Color', 'k');
+        text(ax, cols{3}, y_text, sprintf('%d', sc.n), 'FontSize', 10, 'FontName', font_name, 'Color', 'k');
+        text(ax, cols{4}, y_text, sc.Dist, 'FontSize', 10, 'FontName', font_name, 'Interpreter', 'none', 'Color', 'k');
+        text(ax, cols{5}, y_text, sc.DataSummary, 'FontSize', 10, 'Color', 'k', 'FontName', font_name, 'Interpreter', 'none');
+        plot(ax, [x_start, x_end], [y-0.025, y-0.025], 'Color', [0.85 0.85 0.85], 'LineWidth', 0.5);
         y = y - row_h;
     end
 end
 
-function y_next = draw_param_section_clean(title_str, p, y, x, lbl_w, val_w)
+function y_next = draw_param_section_clean(ax, title_str, p, y, x, lbl_w, val_w)
 % DRAW_PARAM_SECTION_CLEAN - Draws one method-parameter table block and returns the next vertical cursor.
 %
 % Inputs:
-%   title_str   - (char) Section heading.
-%   p           - {1 x K} cell array of mode parameter structs.
-%   y, x        - (double) Starting normalized top-left coordinates.
+%   ax           - (Axes) Target axes handle.
+%   title_str    - (char) Section heading.
+%   p            - {1 x K} cell array of mode parameter structs.
+%   y, x         - (double) Starting normalized top-left coordinates.
 %   lbl_w, val_w - (double) Label column width and per-mode column width.
 %
 % Outputs:
-%   y_next      - (double) Updated normalized vertical cursor below the section.
+%   y_next       - (double) Updated normalized vertical cursor below the section.
     row_h = 0.026; font_name = 'Helvetica';
     total_w = lbl_w + length(p) * val_w;
-    text(x, y, title_str, 'FontWeight', 'bold', 'FontSize', 12, 'Color', 'k', 'FontName', font_name);
-    y = y - 0.015; plot([x, x + total_w], [y, y], 'k-', 'LineWidth', 0.8); y = y - 0.020; 
+    text(ax, x, y, title_str, 'FontWeight', 'bold', 'FontSize', 12, 'Color', 'k', 'FontName', font_name);
+    y = y - 0.015; plot(ax, [x, x + total_w], [y, y], 'k-', 'LineWidth', 0.8); y = y - 0.020; 
     lbls = {'Trials (n)', 'Smoothing (sm)', 'Streak (st)', 'Tolerance (tol)', 'Step Size (B)', 'B Range'};
     fields = {'n', 'sm', 'st', 'tol', 'step', 'range'};
     for r = 1:length(lbls)
         y_text = y + 0.003; 
-        text(x + 0.02, y_text, lbls{r}, 'FontSize', 10, 'Color', 'k', 'FontName', font_name);
+        text(ax, x + 0.02, y_text, lbls{r}, 'FontSize', 10, 'Color', 'k', 'FontName', font_name);
         num_p = numel(p);
         for m = 1:num_p
             str = format_param_value(p{m}, fields{r});
-            text(x + lbl_w + (m-1)*val_w + val_w/2, y_text, str, 'HorizontalAlignment', 'center', 'FontSize', 10, 'Color', 'k', 'FontName', font_name);
+            text(ax, x + lbl_w + (m-1)*val_w + val_w/2, y_text, str, 'HorizontalAlignment', 'center', 'FontSize', 10, 'Color', 'k', 'FontName', font_name);
         end
-        plot([x, x + total_w], [y-0.012, y-0.012], 'Color', [0.85 0.85 0.85], 'LineWidth', 0.5);
+        plot(ax, [x, x + total_w], [y-0.012, y-0.012], 'Color', [0.85 0.85 0.85], 'LineWidth', 0.5);
         y = y - row_h;
     end
     y_next = y - 0.015; 

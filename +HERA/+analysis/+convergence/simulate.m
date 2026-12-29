@@ -123,6 +123,17 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
     total_tests_global = length(scenarios) * n_sims_per_cond * num_selected_global * num_modes;
     global_tests_completed = 0;
 
+    % Dynamically space worker method streams above the full scenario/reference seed range
+    max_sc_id = length(scenarios);
+    if isfield(scenarios, 'id')
+        sc_ids = [scenarios.id];
+        if ~isempty(sc_ids) && isnumeric(sc_ids) && all(isfinite(sc_ids))
+            max_sc_id = max(max_sc_id, max(sc_ids));
+        end
+    end
+    method_seed_stride = max(100000, ...
+        max_sc_id * scenario_seed_offset + n_sims_per_cond + reference_seed_offset + 4 * reference_step_offset + 1000);
+
     % Loop over Scenarios
     for sc_idx = 1:length(scenarios)
         sc = scenarios(sc_idx);
@@ -146,8 +157,18 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
             if isfield(params, 'bca'), max_B = max(max_B, params.bca{m_cfg}.end); end
             if isfield(params, 'rnk'), max_B = max(max_B, params.rnk{m_cfg}.end); end
         end
-        if isfield(refs, 'bca') && isnumeric(refs.bca), max_B = max(max_B, refs.bca); end
-        if isfield(refs, 'thr') && isnumeric(refs.thr), max_B = max(max_B, refs.thr); end
+        if isfield(refs, 'bca')
+            if isstruct(refs.bca) && isfield(refs.bca, 'end'), max_B = max(max_B, refs.bca.end);
+            elseif isnumeric(refs.bca), max_B = max(max_B, refs.bca); end
+        end
+        if isfield(refs, 'thr')
+            if isstruct(refs.thr) && isfield(refs.thr, 'end'), max_B = max(max_B, refs.thr.end);
+            elseif isnumeric(refs.thr), max_B = max(max_B, refs.thr); end
+        end
+        if isfield(refs, 'rnk')
+            if isstruct(refs.rnk) && isfield(refs.rnk, 'end'), max_B = max(max_B, refs.rnk.end);
+            elseif isnumeric(refs.rnk), max_B = max(max_B, refs.rnk); end
+        end
         
         % Memory per simulation task (one mode/method at a time)
         % Peak is dominated by the bootstrap result matrix [Pairs x B] and indices [n x B].
@@ -176,6 +197,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
         % Divide simulations into small batches to keep memory footprint low
         for batch_start = 1:sims_per_batch:n_sims_per_cond
             t_batch = tic;
+            pre_existing_figs = findall(0, 'Type', 'figure');
             batch_end = min(batch_start + sims_per_batch - 1, n_sims_per_cond);
             batch_sims = batch_start:batch_end;
             num_in_batch = length(batch_sims);
@@ -256,7 +278,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             pp = map_params(params.bca{m});
                             f_idx = f_idx + 1;
                             futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
-                                s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
+                                s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, method_seed_stride);
                         end
                     end
                 end
@@ -271,7 +293,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             pp = map_params(params.rnk{m});
                             f_idx = f_idx + 1;
                             futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
-                                s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
+                                s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, method_seed_stride);
                         end
                     end
                 end
@@ -286,7 +308,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             pp = map_params(params.thr{m});
                             f_idx = f_idx + 1;
                             futures_cell{f_idx} = parfeval(@run_single_test, 6, ...
-                                s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang); 
+                                s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, method_seed_stride); 
                         end
                     end
                 end
@@ -297,6 +319,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     futures = parallel.FevalFuture.empty(0, 0);
                 end
                 clear futures_cell;
+                cleanFutures = onCleanup(@() cancel(futures));
                 
                 % Collect Results (Asynchronous / Load Balanced)
                 tests_in_batch = numel(futures);
@@ -312,6 +335,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                     global_tests_completed = global_tests_completed + 1;
                     update_progress(hWait, scenarios, sc, sc_idx, batch_start, batch_end, tests_done_batch, tests_in_batch, global_tests_completed, total_tests_global, num_modes, n_sims_per_cond, num_selected);
                 end
+                clear cleanFutures;
             else
                 % Strategy B: Fine-Grained (Low Saturation / Tail Processing)
                 % Execute simulation loops serially on the client to enable internal parfor 
@@ -329,7 +353,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             s_idx = batch_sims(i);
                             task_sd = strip_sim_payload(sim_data_batch{i}, 2);
                             pp = map_params(params.bca{m});
-                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
+                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 2, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, method_seed_stride);
                             scenario_res = assign_result(scenario_res, sc_idx, 2, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
                             tests_done_batch = tests_done_batch + 1;
                             global_tests_completed = global_tests_completed + 1;
@@ -346,7 +370,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             s_idx = batch_sims(i);
                             task_sd = strip_sim_payload(sim_data_batch{i}, 3);
                             pp = map_params(params.rnk{m});
-                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
+                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 3, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, method_seed_stride);
                             scenario_res = assign_result(scenario_res, sc_idx, 3, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
                             tests_done_batch = tests_done_batch + 1;
                             global_tests_completed = global_tests_completed + 1;
@@ -363,7 +387,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                             s_idx = batch_sims(i);
                             task_sd = strip_sim_payload(sim_data_batch{i}, 1);
                             pp = map_params(params.thr{m});
-                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang);
+                            [~, ~, ~, ret_val, ret_cost, ret_fail] = run_single_test(s_idx, m, 1, task_sd, pp, sc.n, cfg_base, temp_dir, styles, lang, method_seed_stride);
                             scenario_res = assign_result(scenario_res, sc_idx, 1, s_idx, m, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start);
                             tests_done_batch = tests_done_batch + 1;
                             global_tests_completed = global_tests_completed + 1;
@@ -376,13 +400,12 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
             global_pct = global_tests_completed / total_tests_global;
             
             % 3. Cleanup & Report
-            % Close graphics (excluding waitbar)
-            % Reap any internal figures left open on the client during serial Tail Mode batches to bound RAM/handles.
-            all_figs = findall(0, 'Type', 'figure');
+            % Close only figures created during this batch (never pre-existing user figures or waitbar).
+            new_figs = setdiff(findall(0, 'Type', 'figure'), pre_existing_figs);
             if isscalar(hWait) && isgraphics(hWait) && isvalid(hWait)
-                all_figs(all_figs == hWait) = [];
+                new_figs(new_figs == hWait) = [];
             end
-            close(all_figs);
+            close(new_figs);
             clear futures sim_data_batch; % Then release memory
             
             dt = toc(t_batch);
@@ -390,20 +413,22 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
         end
         
         %% End of Scenario
-        scenario_res(sc_idx).eff_median = median(scenario_res(sc_idx).eff_all);
+        scenario_res(sc_idx).eff_median = median(scenario_res(sc_idx).eff_all, 'omitnan');
         t_sc_elapsed = toc(t_scenario);
         fprintf('  Scenario completed in %.1fs (%.1fs/sim)\n', t_sc_elapsed, t_sc_elapsed / n_sims_per_cond);
                
-        % Incremental Plotting
+        % Incremental CSV saving first (isolated so plot failures never block data persistence)
         try
-            HERA.analysis.convergence.plot('scientific_reports', [scenario_res(sc_idx)], modes, styles, refs, limits, params, final_out_dir, 'Incremental', ts_str, colors);
-            
-            % Incremental CSV Saving
-            % Ensure CSV directory matches what is expected in save_csv
             csv_dir = fullfile(final_out_dir, 'CSV');
             HERA.analysis.convergence.save_csv([scenario_res(sc_idx)], modes, csv_dir, ts_str);
         catch ME
-            fprintf('Warning: Incremental reporting/saving failed: %s\n', ME.message);
+            fprintf('Warning: Incremental CSV saving failed: %s\n', ME.message);
+        end
+        % Incremental Plotting
+        try
+            HERA.analysis.convergence.plot('scientific_reports', [scenario_res(sc_idx)], modes, styles, refs, limits, params, final_out_dir, 'Incremental', ts_str, colors);
+        catch ME
+            fprintf('Warning: Incremental plotting failed: %s\n', ME.message);
         end
     end
     
@@ -411,18 +436,19 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
 end
 
 %% Local Worker Function (Executed by parfeval)
-function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_test(s_idx, m_idx, method_id, sd, param, sample_size, cfg, tmp, styles, lang)
+function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_test(s_idx, m_idx, method_id, sd, param, sample_size, cfg, tmp, styles, lang, method_seed_stride)
     % RUN_SINGLE_TEST - Executes one convergence test (method x mode x simulation) on a worker or client.
     %
     % Inputs:
-    %   s_idx, m_idx - (double) Simulation index and mode index.
-    %   method_id    - (double) 1 = Thresholds, 2 = BCa CI, 3 = Ranking stability.
-    %   sd           - (struct) Minimal simulation payload from strip_sim_payload.
-    %   param        - (struct) Convergence mode parameter set (n, sm, st, tol, start, step, end).
-    %   sample_size  - (double) Subject count n for this scenario.
-    %   cfg          - (struct) Base HERA config.
-    %   tmp          - (char) Base temp directory for worker-isolated outputs.
-    %   styles, lang - Theme style and localized string structs.
+    %   s_idx, m_idx       - (double) Simulation index and mode index.
+    %   method_id          - (double) 1 = Thresholds, 2 = BCa CI, 3 = Ranking stability.
+    %   sd                 - (struct) Minimal simulation payload from strip_sim_payload.
+    %   param              - (struct) Convergence mode parameter set (n, sm, st, tol, start, step, end).
+    %   sample_size        - (double) Subject count n for this scenario.
+    %   cfg                - (struct) Base HERA config.
+    %   tmp                - (char) Base temp directory for worker-isolated outputs.
+    %   styles, lang       - Theme style and localized string structs.
+    %   method_seed_stride - (double) Dynamic seed spacing separating Thr/BCa/Rnk streams.
     %
     % Outputs:
     %   s_idx, m_idx, method_id - Echoed routing identifiers for asynchronous fetchNext collection.
@@ -434,10 +460,10 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
     
     % Generate independent streams for the simulations to avoid correlating
     % their internal paths directly with the reference computations.
-    % method_id * 100000 keeps Thr/BCa/Rnk disjoint from sim_seed and ref_seed; m_idx is intentionally
+    % method_id * method_seed_stride keeps Thr/BCa/Rnk disjoint from sim_seed and ref_seed; m_idx is intentionally
     % OMITTED so Relaxed/Default/Strict share the exact same stream (Common Random Numbers variance reduction).
     % 'mlfg6331_64' matches HERA core's parallel-safe substream-capable generator.
-    worker_sim_seed = sd.sim_seed + method_id * 100000;
+    worker_sim_seed = sd.sim_seed + method_id * method_seed_stride;
     stream = RandStream('mlfg6331_64', 'Seed', worker_sim_seed);
     
     % Create isolated temporary directories for file I/O safety across parallel workers (only if reports or CSVs enabled)
@@ -831,7 +857,7 @@ function update_progress(hWait, scenarios, sc, sc_idx, batch_start, batch_end, t
     
     waitbar(global_pct, hWait, ...
         sprintf('Scenario %d/%d (%s)\nBatch %d-%d | Sims %d/%d | Test %d/%d | %.0f%%', ...
-        sc_idx, length(scenarios), sc.name, batch_start, batch_end, ...
+        sc_idx, length(scenarios), strrep(sc.name, '_', '\_'), batch_start, batch_end, ...
         sims_done_in_scenario, n_sims_per_cond, ...
         tests_done_in_scenario, total_tests_in_scenario, ...
         global_pct * 100));

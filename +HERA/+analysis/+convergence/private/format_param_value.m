@@ -23,11 +23,15 @@ function str = format_param_value(val, field_name)
         str = sprintf('[%d-%d]', val.start, val.end);
     else
         v = val.(field_name);
-        % Fractional tolerances (e.g., 0.01, 0.005) need fixed 3-decimal display; integer counts omit decimals.
-        if v > 0 && v < 1
+        if isempty(v)
+            str = '-';
+        elseif isnumeric(v) && isfinite(v) && mod(v, 1) == 0
+            str = sprintf('%d', v);
+        elseif isnumeric(v) && v >= 1e-3 && v < 1
+            % Fractional tolerances (e.g., 0.01, 0.005) need fixed 3-decimal display.
             str = sprintf('%.3f', v);
         else
-            str = sprintf('%d', v);
+            str = sprintf('%g', v);
         end
     end
 end
