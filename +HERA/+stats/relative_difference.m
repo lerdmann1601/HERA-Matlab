@@ -17,12 +17,19 @@ function rel_diff = relative_difference(x, y)
 %   blow-up. Shift signed interval metrics to a positive baseline if relative scale
 %   magnitudes are desired.
 %
+% Workflow:
+%   1. Return NaN immediately for empty inputs and convert 1D row vectors to columns.
+%   2. Compute column-wise means (supporting both vector and [n x B] vectorized matrix mode).
+%   3. Apply zero-denominator tolerance guards and restore NaN entries before dividing.
+%
 % Inputs:
 %   x - Column vector of the first sample.
 %   y - Column vector of the second sample.
+%       (Also supports [n x B] matrices for column-wise vectorized batch computation.)
 %
 % Outputs:
 %   rel_diff - Scalar relative difference value.
+%              (Returns [1 x B] row vector in vectorized [n x B] matrix mode; NaN if empty.)
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -33,6 +40,7 @@ function rel_diff = relative_difference(x, y)
     end
 
     % Force column vectors if input is a simple row vector
+    % mean(x, 1) reduces along dim 1; leaving a [1 x n] row untransposed would yield n separate means.
     if isrow(x) && isvector(x), x = x(:); end
     if isrow(y) && isvector(y), y = y(:); end
 
@@ -47,6 +55,7 @@ function rel_diff = relative_difference(x, y)
     
     % Initialize result
     rel_diff = zeros(size(mx));
+    % Restore NaNs explicitly because abs(NaN) > zero_tol is false and would leave 0 instead of NaN.
     rel_diff(isnan(mx) | isnan(my)) = NaN;
     
     % Mask for valid (non-zero) denominators
@@ -55,10 +64,12 @@ function rel_diff = relative_difference(x, y)
     if any(valid_mask)
          % Calculate relative difference for valid columns.
          % Formula: |mean(x) - mean(y)| / |mean(mean(x) + mean(y))|
+         % (Exact denominator computed below: |(mean(x) + mean(y)) / 2|.)
          mean_pair = abs((mx(valid_mask) + my(valid_mask)) / 2); 
          diff_val = abs(mx(valid_mask) - my(valid_mask));
          
          % Safety check: Ensure non-zero denominator beyond floating-point noise floor.
+         % Re-checks the halved denominator mean_pair (effectively |mx + my| > 2*zero_tol) to prevent blow-up.
          safe_mask = mean_pair > zero_tol;
          
          % Map back to original indices

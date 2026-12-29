@@ -27,6 +27,11 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
 %
 %   Both methods produce bit-identical results.
 %
+% Workflow:
+%   1. Validate input lengths, apply pairwise NaN exclusion, and resolve metric type.
+%   2. Compute leave-one-out replicates via loop (N > vec_limit or N == 2) or vectorized indexing.
+%   3. Optionally compute BCa acceleration factor 'a' from the 3rd central moment (with zero-variance guard).
+%
 % Inputs:
 %   x           - Column vector of the first sample.
 %   y           - Column vector of the second sample.
@@ -34,6 +39,7 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
 %                 Or boolean true for Delta, false for Rel Diff (internal optimization).
 %   vec_limit   - (Optional) Threshold for N to switch algorithms. 
 %                 Pass [] to use internal default (150).
+%   delta_mat_limit - (Optional) Crossover threshold forwarded to HERA.stats.cliffs_delta.
 %
 % Outputs:
 %   vals - Column vector of Jackknife statistics (length depends on valid input pairs).
@@ -120,6 +126,8 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
         % 3. Call the effect size function once with matrix inputs.
         
         % Build leave-one-out index matrix: (N-1) x N
+        % Masking the diagonal of the replicated [N x N] grid drops element j from column j in
+        % MATLAB column-major order, yielding N contiguous (N-1)-row LOO columns in one pass.
         all_indices = repmat((1:N)', 1, N);
         diag_mask = ~eye(N, 'logical');
         loo_indices = reshape(all_indices(diag_mask), N-1, N);
@@ -156,6 +164,7 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
             a = 0;
         else
             mean_jack = mean(vals);
+            % Efron (1987) sign convention: mean_jack - vals (reversing the subtraction flips the sign of 'a').
             diffs = mean_jack - vals;
             sum_sq = sum(diffs.^2);
             % Scale-relative zero-variance guard avoids 1-ULP catastrophic cancellation
@@ -169,6 +178,7 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
                 a_den = 6 * (sum_sq^(3/2));
                 a = a_num / a_den;
                 if ~isfinite(a)
+                    % Degrade safely to a bias-corrected-only (BC) interval on overflow rather than NaN CIs.
                     a = 0;
                 end
             end

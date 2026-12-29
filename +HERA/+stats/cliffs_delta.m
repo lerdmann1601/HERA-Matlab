@@ -31,6 +31,11 @@ function d = cliffs_delta(x, y, mat_limit)
 %   Both methods compute (GT - LT) / N. The rank method uses (2*U - N) / N
 %   which is mathematically equivalent and numerically stable.
 %
+% Workflow:
+%   1. Normalize 1D row inputs and detect scalar vs vectorized [n x B] matrix mode.
+%   2. Select Method A (O(nx*ny) comparison matrix) vs Method B (O(N log N) mid-ranks) via mat_limit.
+%   3. Compute and return scalar or [1 x B] Cliff's Delta in [-1, 1] (NaN if empty).
+%
 % Inputs:
 %   x           - Column vector or matrix of the first sample.
 %   y           - Column vector or matrix of the second sample.
@@ -39,12 +44,14 @@ function d = cliffs_delta(x, y, mat_limit)
 %
 % Outputs:
 %   d           - Scalar value of Cliff's Delta (-1 to +1).
+%                 In vectorized [n x B] mode returns [1 x B] row vector; returns NaN / NaN(1, B) if empty.
 %
 % Author: Lukas von Erdmannsdorff
 
     % Check for Matrix (Vectorized) Mode
     
     % Force column vectors if input is a simple row vector
+    % Prevents a single [1 x n] sample from triggering IS_VECTORIZED (cx > 1) as n 1-element columns.
     if isrow(x) && isvector(x), x = x(:); end
     if isrow(y) && isvector(y), y = y(:); end
 
@@ -154,15 +161,24 @@ end
 
 function d = cliffs_delta_rank_1d(x, y, nx, ny)
 % CLIFFS_DELTA_RANK_1D - Computes Cliff's Delta for a single pair using O(N log N) mid-ranks.
+%
+% Inputs:
+%   x, y   - Column vectors of clean paired/unpaired observations.
+%   nx, ny - (double) Element counts of x and y.
+%
+% Outputs:
+%   d      - (double) Scalar Cliff's Delta in [-1, 1].
     all_data = [x; y];
 
     % 1. Find unique values and their indices
+    % Uses unique + accumarray instead of tiedrank for lower hot-loop overhead and zero toolbox dependency.
     [~, ~, idx_map] = unique(all_data);
 
     % 2. Count frequency of each value
     counts = accumarray(idx_map, 1);
 
     % 3. Compute ranks (Mid-Ranks for ties)
+    % Mean of consecutive integer ranks [c - k + 1, c] for tie group size k equals c - (k - 1)/2.
     cum_counts = cumsum(counts);
     avg_ranks_unique = cum_counts - (counts - 1) / 2;
 
@@ -173,6 +189,7 @@ function d = cliffs_delta_rank_1d(x, y, nx, ny)
     U = sum(ranks(1:nx)) - (nx * (nx + 1) / 2);
 
     % 6. (2*U - N) / N is algebraically equivalent to (GT - LT) / N
+    % Proof: U = GT + 0.5*Ties and nx*ny = GT + LT + Ties, hence 2*U - nx*ny = GT - LT.
     N_prod = nx * ny;
     d = (2 * U - N_prod) / N_prod;
 end

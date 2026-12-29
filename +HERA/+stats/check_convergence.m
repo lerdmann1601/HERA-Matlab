@@ -14,6 +14,11 @@ function [is_converged, stats] = check_convergence(stability_history, config)
 %   The function handles edge cases such as NaN, Infinite, or Zero stability values
 %   to prevent runtime errors and ensure reliable convergence detection.
 %
+% Workflow:
+%   1. Detect robust (smoothed trailing window + streak) vs simple (raw last-step) mode.
+%   2. Enforce warmup/minimum-history guards and compute safe relative improvements.
+%   3. Evaluate tolerance streak (robust) or single-step check (simple) and return stats.
+%
 % Inputs:
 %   stability_history - Vector of stability values calculated up to the current bootstrap step.
 %                       (Format: [1 x N] double)
@@ -57,6 +62,8 @@ function [is_converged, stats] = check_convergence(stability_history, config)
         streak_needed = config.convergence_streak_needed;
         
         % Only proceed if enough data points exist (at least 2 points and Warmup + Window)
+        % warmup + window ensures the entire trailing movmean window sits past the warmup transient;
+        % max(2, ...) guarantees check_indices - 1 >= 1.
         min_check_idx = max(2, warmup + window);
         if n >= min_check_idx
             
@@ -84,6 +91,8 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             % We need at least 'streak_needed' comparisons.
             % e.g. if streak=3, we need pairs: (n, n-1), (n-1, n-2), (n-2, n-3).
             
+            % Clamp the lookback floor at min_check_idx so streaks never count pre-warmup /
+            % partial-window steps and check_indices - 1 always remains >= 1.
             check_indices = n : -1 : max(min_check_idx, n - streak_needed + 1);
             
             if isempty(check_indices)
@@ -111,6 +120,10 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             
             % Edge cases (vectorized equivalent of calculate_relative_improvement)
             % If prev=0 and curr=0 -> 0 change. If prev=0 and curr!=0 -> Infinite change (-1 or +1)
+            % ORDERING INVARIANT: These 5 masks overwrite in exact reverse of calculate_relative_improvement's
+            % if/elseif precedence (e.g., prev==0 & curr==NaN matches line 2 because NaN ~= 0 is true, then
+            % is overwritten to 1.0 by line 5; Inf -> Inf matches line 3, then is overwritten to -1.0 by line 4).
+            % Finite +/-1.0 sentinels force is_stable = false without leaking Inf/NaN into stats.improvement.
             rel_imps(prev_vals == 0 & curr_vals == 0) = 0;
             rel_imps(prev_vals == 0 & curr_vals ~= 0) = -1.0; % High change
             rel_imps(isinf(prev_vals)) = 1.0; % Inf -> finite: 100% improvement (matches simple mode)
@@ -169,6 +182,13 @@ end
 function rel_imp = calculate_relative_improvement(prev, curr)
 % CALCULATE_RELATIVE_IMPROVEMENT - Helper to calculate improvement safely.
 % Handles NaN, Inf, and Zero cases to avoid runtime errors or misleading results.
+%
+% Inputs:
+%   prev - (double) Previous stability value (older step).
+%   curr - (double) Current stability value (newer step).
+%
+% Outputs:
+%   rel_imp - (double) Relative change (prev - curr) / prev, or finite sentinel (+/-1.0 or 0) on edge cases.
 
     if any(isnan(curr), 'all') || any(isnan(prev), 'all')
         % If data is missing, assume unstable/high change (100%) to force continuation

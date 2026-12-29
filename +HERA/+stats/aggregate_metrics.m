@@ -168,6 +168,8 @@ end
         if strcmp(nan_policy, "strict")
             min_valid_metrics = num_metrics;
         else
+            % Require a strict majority of metrics and at least 2 so a cell never collapses
+            % to a single-metric score during multi-metric aggregation under 'omitnan'.
             min_valid_metrics = min(num_metrics, max(2, ceil(num_metrics / 2)));
         end
     else
@@ -273,6 +275,8 @@ function [constant_metrics, all_nan_metrics, active_mask, partial_cell_count, g_
         g_mat = exp(mean(log(U_3d), 3));
         partial_cell_count = 0;
     else
+        % Under 'omitnan', each metric is ranked on its own valid_m support to retain available
+        % observations when other metrics contain NaNs (at the cost of differing per-metric supports).
         for m = 1:num_metrics
             mat_m = X_3d(:, :, m);
             valid_m = ~isnan(mat_m);
@@ -302,6 +306,8 @@ function [constant_metrics, all_nan_metrics, active_mask, partial_cell_count, g_
         end
         partial_cell_count = sum(active_mask & (valid_count < num_metrics), 'all');
         log_mean = mean(log(U_3d), 3, 'omitnan');
+        % Re-mask cells below min_valid_metrics because mean(..., 'omitnan') still yields
+        % finite averages for cells with 1..(min_valid_metrics - 1) valid metrics.
         log_mean(~active_mask) = NaN;
         g_mat = exp(log_mean);
     end
@@ -420,6 +426,11 @@ end
 %% Local Helper: Emit Localized Advisory Warnings
 function emit_advisory_warnings(diagnostics, strict_ignored_min_valid, lang_prep)
 % EMIT_ADVISORY_WARNINGS - Prints non-fatal diagnostic warnings for multi-metric aggregation.
+%
+% Inputs:
+%   diagnostics              - (struct) Aggregation diagnostics struct with warning flags and pairs.
+%   strict_ignored_min_valid - (double or []) User-supplied min_valid_metrics < M ignored under 'strict'.
+%   lang_prep                - (struct) Localized prepare_data warning format strings.
     metric_names = diagnostics.metric_names;
     if ~isempty(strict_ignored_min_valid)
         warning('HERA:Stats:AggregateMetrics:StrictIgnoresMinValid', lang_prep.warn_strict_ignores_min_valid, ...
@@ -451,6 +462,8 @@ function emit_advisory_warnings(diagnostics, strict_ignored_min_valid, lang_prep
     if diagnostics.has_low_sample_pairs
         warning('HERA:Stats:AggregateMetrics:LowPairwiseSubjects', lang_prep.warn_low_pairwise_subjects, ...
             diagnostics.min_pairwise_subjects, diagnostics.min_pairwise_valid_count);
+    % Suppress LowDataCompleteness when LowPairwiseSubjects fires: low pair count is the stricter
+    % missingness alert, avoiding duplicate overlapping warnings for the same sparse pairs.
     elseif diagnostics.has_low_completeness
         warning('HERA:Stats:AggregateMetrics:LowDataCompleteness', lang_prep.warn_low_data_completeness, ...
             diagnostics.min_pairwise_completeness * 100, diagnostics.min_data_completeness * 100);

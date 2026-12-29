@@ -14,6 +14,12 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
 %   multiple curves (columns) simultaneously without 'for' loops, which is 
 %   significantly faster for high-dimensional stability checks.
 %
+% Workflow:
+%   1. Standardize x_values and y_values into [N x M] matrix format (with short-curve guards).
+%   2. Replace non-finite entries with finite surrogates and min-max normalize columns and x.
+%   3. Compute perpendicular distances from each point to the start-to-end chord via 2D cross product.
+%   4. Select per-curve max-distance elbows (applying flat and all-nonfinite overrides) and take max B.
+%
 % Inputs:
 %   x_values      - Vector of x-axis values (B-steps). [N x 1]
 %   y_values      - Stability metrics. Can be Vector [N x 1], Matrix [N x M], or Cell.
@@ -82,11 +88,15 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
                 fin_mask = isfinite(col);
                 if ~any(fin_mask)
                     all_nonfinite(c) = true;
+                    % Finite zero placeholder keeps min-max scaling NaN-free; overridden by all_nonfinite in Section 4.
                     Y(:, c) = 0;
                 else
                     max_fin = max(col(fin_mask));
                     min_fin = min(col(fin_mask));
+                    % Guarantee strictly positive margin even if all finite points are identical.
                     span_fin = max(1, max_fin - min_fin);
+                    % Treat +Inf and NaN as maximally unstable (upper extreme of a decaying stability curve)
+                    % and -Inf as lower extreme so scaling stays finite without inducing false early elbows.
                     col(isinf(col) & col > 0) = max_fin + span_fin;
                     col(isinf(col) & col < 0) = min_fin - span_fin;
                     col(isnan(col)) = max_fin + span_fin;
@@ -112,6 +122,7 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
     % Normalize X vector: [N x 1] -> Replicate to [N x M] via implicit expansion later
     x_min = min(x_values);
     x_range = max(x_values) - x_min;
+    % Prevent 0/0 NaN when all x_values are identical.
     if x_range == 0, x_range = 1; end
     X_norm = (x_values - x_min) / x_range;
     
@@ -122,6 +133,8 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
     
     % Vector connecting Start to End for each curve: [1 x M] (dX is always 1)
     % vec_line = [dX; dY]
+    % Assumes x_values is monotonically sorted so X_norm(1) = 0 and X_norm(end) = 1;
+    % also guarantees line_norm >= 1 (never dividing by zero in distances).
     line_vec_x = 1; 
     line_vec_y = Y_norm(end, :) - Y_norm(1, :); % [1 x M]
     
@@ -150,6 +163,8 @@ function [selected_B, elbow_indices] = find_elbow_point(x_values, y_values)
     % Correction for flat lines: If curve was flat, force index 1
     elbow_indices(is_flat) = 1;
     % Conservative fallback for completely non-finite curves: select maximum B
+    % ORDERING INVARIANT: Must run AFTER is_flat because all-nonfinite columns are zeroed
+    % in Section 2 (setting is_flat == true); reversing these lines would wrongly return index 1.
     elbow_indices(all_nonfinite) = size(Y, 1);
     
     % Determine the conservative global B (Maximum of all elbows)
