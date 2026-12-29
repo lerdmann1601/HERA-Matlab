@@ -11,6 +11,11 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
 %   curve and, if enabled, a smoothed version. It also marks the selected optimal B-value,
 %   either from convergence or the elbow method.
 %
+% Workflow:
+%   1. Detect robust smoothing mode, switch root fonts to Arial (RAII), and initialize figure.
+%   2. Plot raw stability curve and optional causal trailing smoothed curve.
+%   3. Annotate local elbow (if unconverged), selected optimal B marker, and dynamic legend.
+%
 % Inputs:
 %   B_vector         - Vector of tested bootstrap repetition numbers (x-axis).
 %   stability_vector - Vector of calculated stability values (y-axis).
@@ -26,11 +31,13 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
 %
 % Author: Lukas von Erdmannsdorff
 
+    %% 1. Initialization & Figure Setup
     % Check if robust convergence logic is applicable for visualization
     cfg_rank = config.bootstrap_ranks;
     use_robust_convergence = isfield(cfg_rank, 'smoothing_window') && ~isempty(cfg_rank.smoothing_window) ...
                             && isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed);
 
+    % Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
     [orig_axes_font, orig_text_font] = set_arial_font_defaults();
     cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
     
@@ -47,6 +54,7 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     handles_to_legend = [];
     names_to_legend = {};
     
+    %% 2. Plot Raw & Optional Smoothed Stability Curves
     % Plot the raw stability curve.
     p1 = plot(ax, B_vector, stability_vector, '-o', ...
          'LineWidth', 1.5, 'MarkerSize', 6, 'MarkerFaceColor', styles.colors.blue_marker, 'Color', styles.colors.blue_marker);
@@ -59,6 +67,7 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     % If robust convergence was used, also plot the smoothed curve.
     if use_robust_convergence
         smoothing_window = cfg_rank.smoothing_window;
+        % Causal trailing window [w-1, 0] matches check_convergence without look-ahead to larger B.
         smoothed_stability = movmean(stability_vector, [smoothing_window - 1, 0], 'omitnan');
         p2 = plot(ax, B_vector, smoothed_stability, '-', 'LineWidth', 1.5, 'Color', styles.colors.convergence);
         handles_to_legend(end+1) = p2;
@@ -69,11 +78,13 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     fig_title_str = sprintf(lang.plots.titles.rank_stability_convergence_n, cfg_rank.n_trials);
     title(tcl_rank, fig_title_str, 'Color', styles.colors.text, 'FontSize', styles.font.title, 'FontWeight', 'bold');
     
+    % Reserve 20% right-side margin so right-edge "Optimal B" annotations do not clip.
     xlim(ax, [min(B_vector), max(B_vector) * 1.2]);
     xlabel(ax, lang.plots.xlabels.bootstraps, 'Color', styles.colors.text, 'FontSize', styles.font.label);
     ylabel(ax, lang.plots.ylabels.stability_rank, 'Color', styles.colors.text, 'FontSize', styles.font.label); 
     set(ax, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
 
+    %% 3. Annotate Elbow, Optimal B & Legend
     % Plot the LOCAL elbow (if convergence failed and elbow index is valid)
     if ~converged && ~isempty(elbow_idx)
         local_elbow_idx = elbow_idx; 

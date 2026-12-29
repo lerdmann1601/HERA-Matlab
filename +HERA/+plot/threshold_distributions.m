@@ -23,6 +23,11 @@ function [h_fig_hist_thr, h_fig_hist_raw] = threshold_distributions(all_bootstat
 %
 %   Both plots are saved to the 'Threshold_Analysis' subdirectory within graphics_dir.
 %
+% Workflow:
+%   1. Switch root fonts to Arial (RAII), resolve optional fixed-threshold metadata, and scale grid width.
+%   2. Plot and export bootstrap threshold median distributions (skipped when all thresholds are fixed).
+%   3. Plot and export raw effect-size distributions with domain-aligned bins and threshold overlays.
+%
 % Inputs:
 %   all_bootstat_d   - Cell array of bootstrap distributions for Cliff's Delta.
 %   all_bootstat_rel - Cell array of bootstrap distributions for Relative Difference.
@@ -53,6 +58,7 @@ end
 
 ts = config.timestamp;
 
+% Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
 [orig_axes_font, orig_text_font] = set_arial_font_defaults();
 cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
 
@@ -65,6 +71,7 @@ if nargin < 14 || isempty(thr_spec)
 end
 
 % Expand width gently if long metric names appear in a multi-column subplot grid.
+% +16 accounts for the " - Cliff's Delta" / " - Rel Diff" title suffix; 105 is the default-width char budget.
 max_metric_len = max(cellfun(@strlength, metric_names));
 scale_w_grid = max(1.0, (num_metrics * (max_metric_len + 16)) / 105);
 
@@ -95,6 +102,7 @@ else
             thr_pts = d_thresh(metric_idx);
             thr_pts = thr_pts(isfinite(thr_pts));
 
+            % Constant-data fallback width 0.02 (2% of [0, 1]) matches tighter bootstrap median dispersion.
             plot_domain_histogram(ax, data_clean, styles.colors.delta_face, styles, [0, 1], 0.02, thr_pts);
 
             % Overlay bootstrap threshold indicator (flip label side near right axis edge to avoid clipping).
@@ -188,6 +196,7 @@ for metric_idx = 1:num_metrics
 
     if thr_spec.is_fixed_d(metric_idx) && isfinite(d_thresh(metric_idx))
         % Fixed threshold mode: ensure x-axis covers fixed cutoff and overlay threshold line.
+        % Constant-data fallback width 0.05 (5% of [0, 1]) matches wider raw effect-size spread.
         plot_domain_histogram(ax, data_clean, styles.colors.delta_face, styles, [0, 1], 0.05, d_thresh(metric_idx));
         overlay_threshold_line(ax, d_thresh(metric_idx), ...
             sprintf(lang.plots.misc.fixed_thr, d_thresh(metric_idx)), ...
@@ -251,8 +260,19 @@ end
 
 function overlay_threshold_line(ax, x_val, label_str, line_color, styles, font_weight)
 % OVERLAY_THRESHOLD_LINE - Draws a dashed vertical threshold marker with edge-aware vertical label.
+%
+% Inputs:
+%   ax          - (Axes) Target histogram axes handle.
+%   x_val       - (double) Threshold x-coordinate.
+%   label_str   - (char) Localized indicator label.
+%   line_color  - [1 x 3] RGB line and text color.
+%   styles      - (struct) Theme/font style struct.
+%   font_weight - (char) Text weight ('normal' or 'bold').
     hold(ax, 'on');
     xl = xlim(ax);
+    % With Rotation=90 & HorizontalAlignment='right' at y=1, text hangs downward inside [0, 1];
+    % 'top' places it right of x_val, flipping to 'bottom' (left) within 12% of xl(2) to prevent clipping.
+    % max(eps, ...) guards against zero-width x-limits.
     valign = 'top';
     if (xl(2) - x_val) < 0.12 * max(eps, xl(2) - xl(1))
         valign = 'bottom';
@@ -303,16 +323,19 @@ if isempty(unique_data)
     % Case 1: No finite data available -> render empty bounded axes safely.
     xlim(ax, [domain_min, domain_max]);
     xticks(ax, linspace(domain_min, domain_max, 3));
+% 1e-6 tolerance absorbs floating-point noise when data and thresholds coincide.
 elseif (max(all_pts) - min(all_pts)) <= 1e-6
     % Case 2: Constant or near-constant data (and thresholds) -> single flush bin inside domain.
     val_lo = min(all_pts);
     val_hi = max(all_pts);
     bin_center = (val_lo + val_hi) / 2;
+    % Expand beyond nominal domain bounds only when an out-of-domain threshold/point must stay visible.
     eff_min = min(domain_min, val_lo);
     eff_max = max(domain_max, val_hi);
     w = min(const_bin_width, eff_max - eff_min);
     if w <= 0, w = 0.05; end
 
+    % Shift the single bin flush against eff_min or eff_max to avoid impossible (< 0 or > U) overhangs.
     if bin_center - w/2 < eff_min
         edge_lo = eff_min;
         edge_hi = min(eff_max, eff_min + w);
@@ -323,6 +346,7 @@ elseif (max(all_pts) - min(all_pts)) <= 1e-6
         edge_lo = bin_center - w/2;
         edge_hi = bin_center + w/2;
     end
+    % Final clamp guarantees [val_lo, val_hi] lies strictly inside the rendered bin.
     edge_lo = min(edge_lo, val_lo);
     edge_hi = max(edge_hi, val_hi);
     if edge_hi <= edge_lo, edge_hi = edge_lo + w; end
@@ -373,6 +397,7 @@ else
         % Thin ticks cleanly when > 10 bins occur so x-axis labels never collide.
         tick_step = ceil((numel(bin_edges) - 1) / 8);
         ticks = bin_edges(1:tick_step:end);
+        % 1e-12 guard avoids duplicate overlapping end ticks from IEEE-754 rounding drift.
         if abs(ticks(end) - bin_edges(end)) > 1e-12
             ticks(end+1) = bin_edges(end);
         end

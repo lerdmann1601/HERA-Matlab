@@ -12,6 +12,11 @@ function h_fig_summary = final_summary(results, shared_info, styles, lang, outpu
 %      the confidence intervals (error bars), and the final rank.
 %   The resulting figure is saved as a high-resolution PNG.
 %
+% Workflow:
+%   1. Initialize off-screen figure and measure rendered table column widths for dynamic scaling.
+%   2. Render the rank-sorted summary table (Tile 1) aligned row-for-row with rank ticks.
+%   3. Render bootstrap rank CIs and globally normalized frequency bubbles (Tile 2) and export PNG.
+%
 % Inputs:
 %   results     - (struct) Contains final ranks, bootstrap distributions, etc.
 %   shared_info - (struct) General info (names, metrics, timestamp).
@@ -24,6 +29,7 @@ function h_fig_summary = final_summary(results, shared_info, styles, lang, outpu
 %
 % Author: Lukas von Erdmannsdorff
 
+%% 1. Initialization & Figure Setup
 % Unpack necessary variables.
 metric_names = shared_info.metric_names;
 dataset_names = shared_info.dataset_names;
@@ -39,10 +45,12 @@ tcl_summary = tiledlayout(1, 2, 'Padding', 'loose', 'TileSpacing', 'compact');
 title_str_summary = sprintf([lang.plots.titles.final_ranking '\n']);
 title(tcl_summary, title_str_summary, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
 
+%% 2. Tile 1: Dynamically Sized Results Table
 % Tile 1: Create the results table.
 ax_table = nexttile;
 set(ax_table, 'Visible', 'off', 'YDir', 'reverse');
 ylim(ax_table, [0.5, num_datasets + 0.5]); xlim(ax_table, [0, 1]);
+% Sort by final_rank (Rank 1 -> Rank N) to enforce column-order invariance across both panels.
 [~, sort_idx] = sort(results.final_rank);
 sorted_names = dataset_names(sort_idx);
 
@@ -61,6 +69,7 @@ for i = 1:num_datasets
 end
 
 % Calculate the maximum width required for each column based on its content.
+% Spawn temporary invisible text objects to measure exact rendered font extents in normalized tile coordinates.
 max_widths = zeros(1, num_table_cols);
 for j = 1:num_table_cols % Check headers first.
     t = text(ax_table, 0, 0, col_headers{j}, 'Visible', 'off', 'FontWeight', 'bold', 'FontSize', ...
@@ -82,6 +91,9 @@ col_pos_vals = zeros(1, num_table_cols);
 
 % Dynamically expand figure size if table content or dataset count exceed standard bounds.
 % Scaling width by both table content and candidate count ensures rank columns (1..N) in Tile 2 remain readable.
+% max() with the 3-metric reference span ensures the anchor box fits; / 0.94 reserves 6% horizontal margins;
+% dividing max_widths by eff_scale_w accounts for fixed point-size fonts occupying a smaller fraction of the
+% widened figure (using eff_scale_w honors set_figure_size's 48-in cap).
 req_table_width = max(sum(max_widths) + padding * (num_table_cols - 1), ...
                       max_widths(1) + max_widths(2) + 3 * mean(max_widths(3:end)) + 4 * padding);
 scale_w = max([1.0, req_table_width / 0.94, num_datasets / 15]);
@@ -102,6 +114,7 @@ if num_metrics == 3
 else
     % For 1 or 2 metrics, anchor Rank and Dataset on the left as if 3 metric columns were present,
     % and center the metric column(s) between the Dataset column and the right edge of the tile (Rank plot).
+    % (Note: this else branch handles any num_metrics ~= 3, including M >= 4 in M1_POOLED.)
     mean_metric_width = mean(max_widths(3:end));
     ref_total_width = max_widths(1) + max_widths(2) + 3 * mean_metric_width + 4 * padding;
     start_pos = max(0, (1.0 - ref_total_width) / 2);
@@ -125,6 +138,7 @@ else
 end
 
 % Place the headers in the table.
+% y = 0.5 places headers at the top edge of reversed ylim [0.5, N+0.5] so rows 1..N align with ax_rank ticks.
 y_header_pos = 0.5;
 for j = 1:num_table_cols
     text(ax_table, col_pos_vals(j), y_header_pos, col_headers{j}, 'FontWeight', 'bold', 'FontSize', styles.font.tick, ...
@@ -146,6 +160,7 @@ for i = 1:num_datasets
     end
 end
 
+%% 3. Tile 2: Final Rank Distribution Plot & Export
 % Tile 2: Create the final rank plot.
 ax_rank = nexttile;
 hold(ax_rank, 'on');

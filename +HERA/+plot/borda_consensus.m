@@ -15,6 +15,11 @@ function h_fig_borda = borda_consensus(results, shared_info, styles, lang, subfo
 %   HERA color themes, and is saved as a high-resolution PNG.
 %   Returns an empty graphics object if no sensitivity analysis results are present.
 %
+% Workflow:
+%   1. Return empty gobjects(0) if no Borda sensitivity results exist.
+%   2. Sort datasets by consensus rank and render the lollipop score panel (0-100%).
+%   3. Render the linked permutation rank-frequency bubble panel (N..1) and export PNG.
+%
 % Inputs:
 %   results           - (struct) Contains borda_results and all_permutation_ranks.
 %   shared_info       - (struct) General info (names, dataset count, timestamp).
@@ -49,6 +54,7 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
     tcl_borda = tiledlayout(1, 5, 'Padding', 'loose', 'TileSpacing', 'compact');
     
     % Prepare and sort data based on the Borda consensus rank.
+    % Sorting by consensus rank guarantees column-order invariance; max(1, ...) guards against div-by-zero if empty.
     num_perms = max(1, size(results.all_permutation_ranks, 2));
     [~, sort_idx_borda] = sort(results.borda_results.rank);
     sorted_names_borda = dataset_names(sort_idx_borda);
@@ -68,6 +74,7 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
         scatter(ax_lollipop, sorted_scores(i), y_pos, 100, styles.colors.p_significant, 'filled', ...
             'MarkerEdgeColor', styles.colors.marker_edge, 'LineWidth', 1);
         % Add a clean percentage label directly beside the marker.
+        % Offset +2.8 on the 0-100 axis clears the 100-pt^2 scatter marker radius without touching its edge.
         text(ax_lollipop, sorted_scores(i) + 2.8, y_pos, sprintf('%.1f%%', sorted_scores(i)), ...
             'VerticalAlignment', 'middle', 'HorizontalAlignment', 'left', ...
             'FontSize', styles.font.tick, 'Color', styles.colors.text);
@@ -101,6 +108,7 @@ if isfield(results, 'borda_results') && ~isempty(results.borda_results)
         if isempty(dist_data), continue; end
         unique_ranks = dist_data(:, 1);
         counts = dist_data(:, 2);
+        % Scale bubble area linearly with global permutation frequency (counts / num_perms) for cross-row comparability.
         scaled_sizes = min_bubble + (counts / num_perms) * (max_bubble - min_bubble);
 
         % Draw horizontal span line across the observed min-to-max permutation ranks.

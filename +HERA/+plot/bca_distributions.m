@@ -15,6 +15,11 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
 %   Each figure uses a dynamic tiled layout corresponding to the number of metrics and
 %   effect types (Cliff's Delta vs Relative Difference).
 %
+% Workflow:
+%   1. Ensure output subfolder exists and temporarily switch root fonts to Arial (RAII).
+%   2. Render and export z0 (bias) and a (acceleration) unbounded distribution grids.
+%   3. Compute CI widths in [0, 2] and render/export the bounded width distribution grid.
+%
 % Inputs:
 %   z0_d_all, a_d_all   - Matrices of correction factors for Cliff's Delta [Pairs x Metrics].
 %   z0_r_all, a_r_all   - Matrices of correction factors for Relative Diff [Pairs x Metrics].
@@ -41,11 +46,13 @@ function [h_z0, h_a, h_widths] = bca_distributions(z0_d_all, a_d_all, z0_r_all, 
         mkdir(subfolder_bca_CI);
     end
 
+    % Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
     [orig_axes_font, orig_text_font] = set_arial_font_defaults();
     cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
     effect_type_names = {'Cliff''s Delta', 'Rel Diff'};
 
     % Expand width gently if long metric names appear in a multi-column subplot grid.
+    % +16 accounts for the " - Cliff's Delta" / " - Rel Diff" title suffix; 105 is the default-width char budget.
     max_metric_len = max(cellfun(@strlength, metric_names));
     scale_w_grid = max(1.0, (num_metrics * (max_metric_len + 16)) / 105);
 
@@ -139,6 +146,13 @@ end
 %% Helper Function: Robust Histogram + Density Plotting
 function plot_distribution(ax, data, face_color, styles, bounds)
 % PLOT_DISTRIBUTION - Automatically handles data scaling and binning.
+%
+% Inputs:
+%   ax         - (Axes) Target subplot axes handle.
+%   data       - Numeric vector of finite/non-finite factor or CI-width values.
+%   face_color - [1 x 3] RGB bar fill color.
+%   styles     - (struct) Theme/font style struct from HERA.design.
+%   bounds     - (Optional) [min, max] theoretical clip bounds ([] for unbounded z0/a).
     if nargin < 5
         bounds = [];
     end
@@ -159,6 +173,8 @@ function plot_distribution(ax, data, face_color, styles, bounds)
         return;
     elseif isscalar(unique_data)
         % Case 1: Constant or effectively single-value data.
+        % Synthetic width 0.02 renders a visible bar instead of a zero-width degenerate bin;
+        % unbounded z0/a receives a wider 5x view margin than bounded CI widths (2x).
         bin_center = unique_data;
         bin_width = 0.02;
         histogram(ax, data_clean, 'BinEdges', [bin_center - bin_width/2, bin_center + bin_width/2], ...
@@ -186,6 +202,7 @@ function plot_distribution(ax, data, face_color, styles, bounds)
         max_val = max(data_clean);
         data_range = max_val - min_val;
 
+        % 1e-6 prevents compute_nice_step from emitting ultra-fine ticks on floating-point rounding dust.
         if data_range > 1e-6
             nice_step = compute_nice_step(data_range, 5);
             nice_min = floor(min_val / nice_step) * nice_step;
@@ -193,13 +210,17 @@ function plot_distribution(ax, data, face_color, styles, bounds)
             ticks = nice_min:nice_step:nice_max;
         else
             ticks = unique_data;
+            % Proportional fallback step with +0.01 floor guarantees a positive step even when ticks(1) == 0.
             nice_step = 0.1 * abs(ticks(1)) + 0.01;
         end
+        % Guarantee at least 2 strictly increasing ticks so bin_edges and xlim never degenerate.
         if isempty(ticks), ticks = linspace(min_val, max_val, 3); nice_step = ticks(2) - ticks(1); end
         if numel(ticks) < 2, ticks = linspace(ticks(1) - nice_step, ticks(1) + nice_step, 3); end
 
         % --- Step 2: Binning and Scaling (Standard Data) ---
         % Center bins precisely on the calculated ticks via +/- nice_step/2 offsets.
+        % Tick-centered bars align z0/a diagnostics directly over tick marks; expanding bounds by
+        % +/- nice_step/2 preserves the full outer half-bin around boundary ticks (e.g., 0 or 2).
         bin_edges = (ticks(1) - nice_step/2):nice_step:(ticks(end) + nice_step/2);
         % Clip x-axis to bounds if provided while respecting the bin structure.
         if ~isempty(bounds)

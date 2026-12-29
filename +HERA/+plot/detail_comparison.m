@@ -22,6 +22,11 @@ function handles_list = detail_comparison(metric_idx, results, thresholds, share
 %   generating multiple PNG files if necessary (default: 25 comparisons per page).
 %   It returns a list of figure handles for subsequent PDF report generation.
 %
+% Workflow:
+%   1. Extract pairwise p-values, Holm alphas, significance flags, and effect sizes into plot_data.
+%   2. Sort pairs by outcome, completeness, |Cliff's Delta|, RelDiff, raw p-value, and index.
+%   3. Paginate (25 pairs/page), render 1x3 comparison panels with dynamic sizing, and export 300 DPI PNGs.
+%
 % Inputs:
 %   metric_idx            - (int) Index of the metric to analyze (1 to N).
 %   results               - (struct) Contains all calculation results (p-values, CIs, etc.).
@@ -36,6 +41,7 @@ function handles_list = detail_comparison(metric_idx, results, thresholds, share
 %
 % Author: Lukas von Erdmannsdorff
 
+%% 1. Initialization & Data Extraction
 % Unpack necessary variables from the shared structures for easier access.
 metric_names = shared_info.metric_names;
 dataset_names = shared_info.dataset_names;
@@ -97,6 +103,7 @@ plot_data.has_complete_stats = isfinite(plot_data.p_values) & ...
                                isfinite(plot_data.abs_delta) & ...
                                isfinite(plot_data.reldiff);
 
+%% 2. Sort Pairs & Compute Uniform Page Geometry
 % Apply a minimal floating-point tie guard (1e-12, consistent with HERA's zero tolerance)
 % ONLY to the sorting keys so IEEE-754 rounding noise (~1e-16, e.g., between rank-based and
 % matrix Cliff's Delta paths or opposite signs) does not prevent relative difference tie-breaking.
@@ -130,6 +137,8 @@ plot_data_sorted = sortrows(plot_data, ...
 
 % Compute uniform physical figure width once across all pairs so every page of a
 % multi-page detail comparison (and every metric in Ranking_Report.pdf) has identical width.
+% Dividing by 96 converts legacy 96-DPI Full-HD (1920x1080, 32 px/row) specs into physical inches;
+% / 35 is the max label character budget before horizontal expansion across the 3-column layout.
 base_height_in     = 280 / 96;
 height_per_item_in = 32 / 96;
 base_width_in      = 1920 / 96;
@@ -137,6 +146,7 @@ min_height_in      = 500 / 96;
 max_height_in      = 1080 / 96;
 scale_w = max(1.0, max(cellfun(@strlength, plot_data.labels)) / 35);
 
+%% 3. Paginated 1x3 Panel Rendering & Export
 % Loop through each page and generate a separate figure.
 for page = 1:num_pages
     % Extract the data for the current page based on pagination settings.
@@ -191,6 +201,7 @@ for page = 1:num_pages
     % Plot the horizontal bars for the effect size.
     barh(ax2, 1:num_current_items, page_data.delta, 'FaceColor', 'flat', 'CData', colors_combined, 'BarWidth', 0.7);
     % Overlay the 95% BCa confidence intervals as error bars.
+    % Uses asymmetric lower/upper half-lengths (val - lo, hi - val) at shared_info.config.ci_level because BCa CIs are skewed.
     errorbar(ax2, page_data.delta, 1:num_current_items, ...
         page_data.delta - sorted_ci_d(:,1), sorted_ci_d(:,2) - page_data.delta, styles.errorbar.detail_ci{:});
     % Draw vertical lines for the positive and negative significance thresholds.
@@ -204,6 +215,7 @@ for page = 1:num_pages
     % Plot the horizontal bars for the relative difference.
     barh(ax3, 1:num_current_items, page_data.reldiff, 'FaceColor', 'flat', 'CData', colors_combined, 'BarWidth', 0.7);
     % Overlay the 95% BCa confidence intervals as error bars.
+    % Asymmetric lower/upper half-lengths accommodate skewed BCa intervals at shared_info.config.ci_level.
     errorbar(ax3, page_data.reldiff, 1:num_current_items, ...
         page_data.reldiff - sorted_ci_r(:,1), sorted_ci_r(:,2) - page_data.reldiff, styles.errorbar.detail_ci{:});
     % Draw the vertical line for the significance threshold.
@@ -211,6 +223,7 @@ for page = 1:num_pages
     hold(ax3, 'off');
 
     % Configure Subplot 1 (p-values): reverse Y-axis (Rank 1 at top), log X-axis with fixed ticks
+    % Start xlim at 1e-5 (one decade below p_min_display_floor = 1e-4) so floored bars remain visibly non-zero on log scale.
     p_ticks_fixed = [1e-4, 1e-3, 1e-2, 1e-1, 1];
     configure_detail_axes(ax1, num_current_items, page_data.labels, ...
         [1e-5, 1.1], p_ticks_fixed, cellstr(num2str(p_ticks_fixed(:))), ...
@@ -240,11 +253,13 @@ for page = 1:num_pages
     % Force MATLAB to commit the final physical layout before saving.
     % Prevents cold-start / HiDPI layout collapse in asynchronous JS figure rendering.
     HERA.plot.set_figure_size(h_fig, scale_w, 1.0, [base_width_in, new_height_in]);
+    % Brief pause stabilizes consecutive multi-page asynchronous JS figure exports before drawnow.
     if num_pages > 1
         pause(0.2);
     end
     drawnow; % Double refresh to ensure tiledlayout expands correctly
 
+    % Re-assert off-screen visibility before exportgraphics in case layout flushing modified window state.
     set(h_fig, 'Visible', 'off');
     
     % Save the final graphic (sanitize path-unsafe characters in metric names).

@@ -13,6 +13,12 @@ function h_fig = pooled_ranking_bar(results, shared_info, styles, lang, subfolde
 %   The figure scales dynamically with dataset count and name length, supports all
 %   HERA color themes, and is saved as a 300 DPI PNG for inclusion in Ranking_Report.pdf.
 %
+% Workflow:
+%   1. Resolve final rank ordering and pooled Copeland wins, losses, and net scores.
+%   2. Map semantic colors and render horizontal net-win bars with inline W/L annotations.
+%   3. Expand xlim dynamically from measured text.Extent and anchor integer ticks at 0.
+%   4. Attach legend/titles and export the 300 DPI PNG.
+%
 % Inputs:
 %   results        - (struct) Contains final_order, final_rank, all_sig_matrices, and swap_details.
 %   shared_info    - (struct) General info (metric_names, dataset_names, num_datasets, config).
@@ -33,6 +39,7 @@ arguments
     subfolder_path (1,1) string
 end
 
+%% 1. Resolve Rank Order & Pooled Scores
 % Unpack shared metadata.
 metric_names = shared_info.metric_names;
 dataset_names = shared_info.dataset_names;
@@ -66,6 +73,7 @@ else
     losses_per_m = zeros(num_datasets, num_metrics);
     for m_idx = 1:num_metrics
         sig_mat = results.all_sig_matrices{m_idx};
+        % sig_mat orientation invariant: row sums count wins, column sums count losses.
         wins_per_m(:, m_idx)   = sum(sig_mat, 2);
         losses_per_m(:, m_idx) = sum(sig_mat, 1)';
     end
@@ -91,6 +99,7 @@ if any(neg_mask)
     bar_colors(neg_mask, :) = repmat(styles.colors.loss, sum(neg_mask), 1);
 end
 
+%% 2. Render Horizontal Net-Win Bars & Annotations
 % Create figure with DPI-independent physical dimensions, expanding for long names or large N.
 h_fig = figure('Name', lang.plots.figure_names.pooled_ranking, 'Color', styles.colors.background, 'Visible', 'off');
 scale_w = max(1.0, max(cellfun(@strlength, sorted_names)) / 28);
@@ -118,12 +127,15 @@ h_leg_neg = patch(ax, NaN, NaN, styles.colors.loss, 'EdgeColor', styles.colors.b
     'DisplayName', lang.plots.legend.net_negative);
 
 % Determine initial horizontal span and clean integer ticks (guarded against all-zero degenerate case).
+% Include 0 so the reference line stays in range; floor raw_span at 2 so pad_offset stays strictly positive.
 min_val = min([0; sorted_net(:)]);
 max_val = max([0; sorted_net(:)]);
 raw_span = max(2, max_val - min_val);
 pad_offset = 0.02 * raw_span;
 
 % Place crisp inline annotations (Net Score + W/L breakdown) beside every bar.
+% Positive bars extend left-aligned right of v, negative right-aligned left of v, and zero bars sit
+% right of x = 0 so labels never collide with the vertical zero reference line.
 h_labels = gobjects(num_datasets, 1);
 for r = 1:num_datasets
     v = sorted_net(r);
@@ -153,7 +165,9 @@ set(ax, 'YDir', 'reverse', 'FontSize', styles.font.tick, ...
     'TickLabelInterpreter', 'none', 'XGrid', 'on', 'YGrid', 'on', 'Box', 'on');
 ylim(ax, [0.5, num_datasets + 0.5]);
 
+%% 3. Dynamic Extent-Based Scaling & Zero-Anchored Integer Ticks
 % Compute generous initial xlim, then refine dynamically from measured label extents so text never clips.
+% A preliminary xlim + drawnow is required because text.Extent is returned in current data units.
 xlim(ax, [min_val - 0.35 * raw_span, max_val + 0.35 * raw_span]);
 drawnow;
 label_left_min  = min_val;
@@ -172,6 +186,8 @@ end
 xlim(ax, [x_lo, x_hi]);
 
 % Build clean integer ticks anchored at 0.
+% Copeland net scores are exact integers; stepping symmetrically outward from 0 guarantees 0 is labeled
+% while capping tick count near ~10 (tick_hi < tick_lo guards degenerate narrow spans).
 tick_lo = ceil(x_lo);
 tick_hi = floor(x_hi);
 if tick_hi < tick_lo
@@ -189,6 +205,7 @@ xlabel(ax, sprintf(lang.plots.xlabels.pooled_net_score, num_metrics), ...
 ylabel(ax, lang.plots.ylabels.rank_pooled, ...
     'FontSize', styles.font.label, 'Color', styles.colors.text);
 
+%% 4. Legend, Title & PNG Export
 % Place compact horizontal legend below the axes so it never overlaps bars or annotations.
 lgd = legend(ax, [h_leg_pos, h_leg_neu, h_leg_neg], 'Location', 'southoutside', 'Orientation', 'horizontal');
 set(lgd, 'Color', styles.colors.background, 'TextColor', styles.colors.text, 'EdgeColor', styles.colors.text, ...

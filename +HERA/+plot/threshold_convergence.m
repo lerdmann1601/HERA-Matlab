@@ -13,6 +13,10 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
 %   
 %   Both plots are saved to the 'Threshold_Analysis' subdirectory within graphics_dir.
 %
+% Workflow:
+%   1. Resolve optional elbow_indices and converged flags from stability_data.
+%   2. Configure threshold-specific specs (including fixed-threshold placeholder handling) and delegate to plot_convergence_pair.
+%
 % Inputs:
 %   B_vector       - Vector of tested bootstrap repetition counts (B).
 %   stability_data - Struct containing stability analysis results:
@@ -41,6 +45,7 @@ function [h_fig_global, h_fig_detailed] = threshold_convergence(B_vector, stabil
         converged = stability_data.converged;
     end
 
+    % handle_fixed_placeholder is enabled so mixed fixed/bootstrapped threshold modes render a notice on all-NaN fixed tiles.
     spec = struct( ...
         'subfolder_name', 'Threshold_Analysis', ...
         'global_fig_name', lang.plots.titles.threshold_convergence_global, ...

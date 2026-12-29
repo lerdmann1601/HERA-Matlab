@@ -18,10 +18,13 @@ function nice_step = compute_nice_step(data_range, target_count)
 %
 % Author: Lukas von Erdmannsdorff
 
+    % Guard against non-finite or non-positive inputs so log10 never yields complex/NaN values.
     if ~isfinite(data_range) || data_range <= 0 || ~isfinite(target_count) || target_count <= 0
         nice_step = 1;
         return;
     end
+    % Normalize raw step into mantissa norm_step in [1, 10) and snap at approximate midpoints
+    % {1.5, 3.5, 7} between {1, 2, 5, 10} for clean decimal ticks/bins aligned to [0, 1] and [0, 2].
     raw_step = data_range / target_count;
     power = 10^floor(log10(raw_step));
     norm_step = raw_step / power;

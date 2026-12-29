@@ -13,6 +13,10 @@ function [h_fig_global, h_fig_detailed] = bca_convergence(B_vector, overall_stab
 %      individual metric and effect type (Delta vs RelDiff). If convergence failed and
 %      the elbow method was used, it visualizes the local elbow points.
 %
+% Workflow:
+%   1. Default optional elbow_indices and configure BCa-specific plot labels/paths.
+%   2. Delegate rendering and export to private/plot_convergence_pair.
+%
 % Inputs:
 %   B_vector          - Vector of the bootstrap step counts that were tested (X-axis).
 %   overall_stability - The scalar stability metric (averaged) for each step in B_vector.

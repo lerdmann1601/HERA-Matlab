@@ -14,6 +14,11 @@ function h_fig_winloss = win_loss_matrix(results, shared_info, styles, lang, sub
 %   reflects the statistical power of the comparison.
 %   The resulting figure is saved as a high-resolution PNG.
 %
+% Workflow:
+%   1. Resolve final-rank ordering, power quartile edges, and isotropic square figure size.
+%   2. Mirror power matrices symmetrically, reorder by rank, and render color-coded tiled matrices.
+%   3. Construct the custom 4x3 power-intensity legend (when power exists) and export 300 DPI PNG.
+%
 % Inputs:
 %   results           - (struct) Contains all calculation results (sig matrices, final_rank, power, etc.).
 %   shared_info       - (struct) General info (names, dataset count, timestamp).
@@ -26,6 +31,7 @@ function h_fig_winloss = win_loss_matrix(results, shared_info, styles, lang, sub
 %
 % Author: Lukas von Erdmannsdorff
 
+%% 1. Initialization & Rank Ordering
 % Unpack necessary variables.
 metric_names = shared_info.metric_names;
 dataset_names = shared_info.dataset_names;
@@ -51,12 +57,15 @@ intensities = styles.win_loss.intensities;
 gray_values = styles.win_loss.gray_values;
 diag_color  = styles.win_loss.diag_color;
 % Define edges for assigning power levels (1 to 4).
+% Wrapping quartiles with +/-inf captures exact 0 and 1 boundary values cleanly inside bins 1..4.
 edges = [-inf, 0.25, 0.5, 0.75, inf];
 
+%% 2. Figure Sizing & Tiled Layout
 % Set up the figure, tiled layout, and main title.
 h_fig_winloss = figure('Name', lang.plots.figure_names.win_loss_matrix, 'Color', styles.colors.background, 'Visible', 'off');
 
 % Set DPI-independent physical figure size, expanding if dataset names or count exceed standard bounds.
+% Apply identical scale_dim to width and height to preserve axis('square') matrix proportions.
 scale_dim = max([1.0, num_datasets / 12, max(cellfun(@strlength, ordered_names)) / 20]);
 HERA.plot.set_figure_size(h_fig_winloss, scale_dim, scale_dim);
 % Tiled layout is dynamic based on num_metrics
@@ -76,6 +85,7 @@ for metric_idx = 1:num_metrics
         for p_idx = 1:size(pair_idx_all, 1)
             i_p = pair_idx_all(p_idx, 1);
             j_p = pair_idx_all(p_idx, 2);
+            % Mirror symmetrically because statistical power is an undirected pairwise property.
             power_matrix_full(i_p, j_p) = power_vals_vec(p_idx);
             power_matrix_full(j_p, i_p) = power_vals_vec(p_idx);
         end
@@ -94,6 +104,8 @@ for metric_idx = 1:num_metrics
             else
                 % Determine the power level and corresponding color.
                 power = power_matrix_full(i, j);
+                % Subtract 1 because edges(1) = -inf puts matches at indices 2..5 (-> levels 1..4);
+                % isempty/0 fallback guards NaN power values and non-power runs (power == 0) safely.
                 level = find(power < edges, 1, 'first') - 1;
                 if isempty(level) || level == 0, level = 1; end
                 if sig_matrix(i, j) % Win
@@ -112,6 +124,8 @@ for metric_idx = 1:num_metrics
     axis(ax, 'square');
   
     % Style the axes of the matrix and set tick labels in final-rank order.
+    % XAxisLocation='top' keeps rotated column headers away from the bottom legend;
+    % Layer='top' draws grid lines above opaque imagesc cells so cell boundaries stay visible.
     set(ax, 'XTick', 1:num_datasets, 'XTickLabel', ordered_names, 'XTickLabelRotation', 90, ...
         'YTick', 1:num_datasets, 'YTickLabel', ordered_names, ...
         'TickLabelInterpreter', 'none', ...
@@ -125,7 +139,10 @@ for metric_idx = 1:num_metrics
     title(ax, metric_names{metric_idx}, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
 end
 
+%% 3. Custom Power Legend & PNG Export
 % Create a legend for the power levels if power analysis was run.
+% Native legend() cannot render a 4x3 power-by-outcome color grid spanning multiple tiled matrices;
+% reserving the bottom 30% guarantees zero overlap with tcl_wl.
 if has_power_results
     % Adjust the layout to make space for the legend.
     tcl_wl.OuterPosition = [0.03, 0.30, 0.94, 0.65];

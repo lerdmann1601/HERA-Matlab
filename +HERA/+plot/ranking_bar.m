@@ -11,6 +11,11 @@ function h_fig_rank = ranking_bar(metric_idx, order, figure_name_str, y_label_st
 %   standard deviations. The resulting figure is saved as a high-resolution PNG
 %   and the handle is returned for later PDF compilation.
 %
+% Workflow:
+%   1. Extract ordered means/SDs and initialize DPI-independent off-screen figure.
+%   2. Render horizontal mean bars with SD error bars and localized axis/title text.
+%   3. Export the 300 DPI PNG graphic.
+%
 % Inputs:
 %   metric_idx        - (int) Index of the metric to plot (1 to N).
 %   order             - (array) Permutation vector defining the ranking order of datasets.
@@ -64,6 +69,7 @@ xlabel(ax, sprintf(lang.plots.xlabels.mean_sd, metric_names{metric_idx}), 'FontS
     'Color', styles.colors.text, 'Interpreter', 'none');
 ylabel(ax, y_label_str, 'FontSize', styles.font.label, 'Color', styles.colors.text);
 
+% Support both parameterized title templates ('%s') and static localized strings while keeping newline clearance.
 if contains(title_base_str, '%s')
     title_str = sprintf([title_base_str '\n'], metric_names{metric_idx});
 else

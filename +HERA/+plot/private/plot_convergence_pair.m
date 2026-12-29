@@ -54,6 +54,7 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
     use_robust = isfield(stage_cfg, 'smoothing_window') && ~isempty(stage_cfg.smoothing_window) ...
                  && isfield(stage_cfg, 'convergence_streak_needed') && ~isempty(stage_cfg.convergence_streak_needed);
 
+    % Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
     [orig_axes_font, orig_text_font] = set_arial_font_defaults();
     cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
 
@@ -76,6 +77,7 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
     fig_title_global = sprintf(spec.global_title_fmt, stage_cfg.n_trials);
     title(tcl_global, fig_title_global, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
 
+    % 10% initial right buffer provides room for "Optimal B" text before mark_selected_b expands further if needed.
     xlim(ax_global, [min(B_vector), max(B_vector) * 1.1]);
     xlabel(ax_global, lang.plots.xlabels.bootstraps, 'FontSize', styles.font.label, 'Color', styles.colors.text);
     ylabel(ax_global, lang.plots.ylabels.stability, 'FontSize', styles.font.label, 'Color', styles.colors.text);
@@ -106,6 +108,7 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
 
     num_metrics = numel(metric_names);
     % Expand width gently if long metric names appear in a multi-column subplot grid.
+    % +16 accounts for the " - Cliff's Delta" / " - Rel Diff" title suffix; 105 is the default-width char budget.
     max_metric_len = max(cellfun(@strlength, metric_names));
     scale_w_grid = max(1.0, (num_metrics * (max_metric_len + 16)) / 105);
     HERA.plot.set_figure_size(h_fig_detailed, scale_w_grid, 1.0);
@@ -162,6 +165,7 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
             hold(ax, 'on');
             set(ax, 'Color', styles.colors.background, 'GridColor', styles.colors.grid_color);
             title(ax, subplot_title, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
+            % 10% initial right buffer provides room for "Optimal B" text before mark_selected_b expands further if needed.
             xlim(ax, [min(B_local), max(B_local) * 1.1]);
             xlabel(ax, lang.plots.xlabels.bootstraps, 'FontSize', styles.font.label, 'Color', styles.colors.text);
             ylabel(ax, lang.plots.ylabels.stability, 'FontSize', styles.font.label, 'Color', styles.colors.text);

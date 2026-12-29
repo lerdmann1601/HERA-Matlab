@@ -11,6 +11,11 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
 %   The subplot grid and physical figure dimensions scale deterministically with candidate
 %   count and name length to remain readable across all displays and HiDPI settings.
 %
+% Workflow:
+%   1. Switch root fonts to Arial (RAII) and compute near-square grid dimensions and figure scale.
+%   2. Sort datasets by final_rank and plot empty, single-rank, or integer-centered histograms per tile.
+%   3. Apply consistent limits/styling and flush layout via drawnow.
+%
 % Inputs:
 %   final_bootstrap_ranks - Matrix [num_datasets x selected_B] of bootstrap ranks.
 %   dataset_names         - Cell array of dataset names.
@@ -24,6 +29,8 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
 %
 % Author: Lukas von Erdmannsdorff
 
+    %% 1. Initialization & Grid Sizing
+    % Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
     [orig_axes_font, orig_text_font] = set_arial_font_defaults();
     cleanup_defaults = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
     
@@ -32,6 +39,7 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
     h_fig_hist_rank = figure('Name', lang.plots.titles.rank_dist_name, 'Color', styles.colors.background, 'Visible', 'off');
     
     % Compute deterministic grid dimensions and DPI-independent physical figure size.
+    % ceil(sqrt(N)) produces a near-square grid; /3 uses a 3x3 baseline and /60 bounds total title char width.
     n_cols = ceil(sqrt(num_datasets_plot));
     n_rows = ceil(num_datasets_plot / n_cols);
     max_name_len = max(cellfun(@strlength, dataset_names));
@@ -44,6 +52,7 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
     sgtitle_str = sprintf(lang.plots.titles.rank_dist, selected_B);
     title(tcl_hist, sgtitle_str, 'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text);
     
+    %% 2. Render Per-Dataset Rank Histograms
     % Get the sorting order based on the final rank to display histograms in logical order.
     [~, sort_idx] = sort(final_rank);
     
@@ -75,11 +84,13 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
             h.BinWidth = 1;
             min_r = min(unique_ranks);
             max_r = max(unique_ranks);
+            % Half-integer BinLimits center each integer rank k inside [k - 0.5, k + 0.5) over integer x-ticks.
             h.BinLimits = [min_r - 0.5, max_r + 0.5];
             % Thin integer ticks cleanly only when a single subplot spans > 12 unique ranks.
             if numel(unique_ranks) > 12
                 tick_step = max(1, ceil((max_r - min_r) / 8));
                 base_ticks = min_r:tick_step:max_r;
+                % Explicitly append max_r so the worst observed rank bound is always labeled.
                 if base_ticks(end) ~= max_r
                     x_ticks_plot = [base_ticks, max_r];
                 else
@@ -101,12 +112,14 @@ function h_fig_hist_rank = rank_histograms(final_bootstrap_ranks, dataset_names,
         ylabel(ax, lang.plots.ylabels.rel_frequency, 'FontSize', styles.font.label, 'Color', styles.colors.text);
         
         if ~isempty(unique_ranks)
+            % +/-1 provides a 0.5 half-bar width plus 0.5 outer whitespace margin (and frames single-rank bars).
             xlim(ax, [min(unique_ranks) - 1, max(unique_ranks) + 1]);
         end
         % Enforce the y-axis to always span from 0 to 1.
         ylim(ax, [0, 1]);
     end
 
+    %% 3. Flush Layout
     % Flush completed multi-tile layout synchronously before caller exports the figure.
     drawnow;
 end
