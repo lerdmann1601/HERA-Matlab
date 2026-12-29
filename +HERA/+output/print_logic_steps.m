@@ -130,7 +130,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
     fprintf(['\n' lang.output.metric1.logic1 '\n']);
     fprintf([lang.output.metric1.criteria '\n'], ...
         d_thresh(1), rel_thresh(1));
-    fprintf([ lang.output.metric1.logic2 '\n'], metric_names{1});
+    fprintf([ lang.output.metric1.logic2 '\n']);
     fprintf(['\n' lang.output.metric1.swaps_header '\n\n'], metric_names{1});
 
     % This block prepares the data for the log file by collecting the reasons for wins in Metric 1.
@@ -264,7 +264,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         fprintf(['\n' lang.output.metric3.logic1_3A '\n'], metric_names{1}, metric_names{2});
         fprintf([lang.output.metric3.criteria '\n'], ...
             d_thresh(2), rel_thresh(2)); % Use Metric 2 thresholds
-        fprintf(['\n' lang.output.metric3.swaps_header_3b_2m '\n\n'], metric_names{2});
+        fprintf(['\n' lang.output.metric3.swaps_header_3a_2m '\n\n'], metric_names{2});
         
         % Note: In M1_M3A mode, only pairwise_swaps_metric3 (from M2 data) and metric3_swaps_a exist.
         pairwise_swaps_metric3_logicA = swap_details.pairwise_swaps_metric2; % Data comes from M2
@@ -303,7 +303,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         fprintf(['\n' lang.output.metric3.logic2_3b_m1 '\n'], metric_names{1}, metric_names{2});
         fprintf([lang.output.metric3.criteria '\n'], ...
             d_thresh(2), rel_thresh(2)); % Use Metric 2 thresholds
-        fprintf(['\n' lang.output.metric3.swaps_header_3b_2m '\n\n'], metric_names{2});
+        fprintf(['\n' lang.output.metric3.swaps_header_3a_2m '\n\n'], metric_names{2});
 
         pairwise_swaps_metric3_logicB = swap_details.pairwise_swaps_metric2; % Data comes from M2
         swaps_to_print = zeros(0, 5);
@@ -412,6 +412,24 @@ function print_swap_table(swaps, metric_idx, has_prefix, header_parts, dataset_n
         % Symmetric lookup because swap rows are [winner, loser]-oriented, possibly reversed relative to pair_idx_all.
         pair_row_idx = find((pair_idx_all(:, 1) == i1 & pair_idx_all(:, 2) == i2) | ...
             (pair_idx_all(:, 1) == i2 & pair_idx_all(:, 2) == i1), 1);
+        if isempty(pair_row_idx)
+            d_disp = swaps(k, 4);
+            ci_d_str = '[NaN, NaN]';
+            ci_r_str = '[NaN, NaN]';
+        else
+            % Orient both Cliff's Delta and its BCa CI into the displayed (i1 > i2) pair frame.
+            if pair_idx_all(pair_row_idx, 1) == i2 && pair_idx_all(pair_row_idx, 2) == i1
+                d_disp = -swaps(k, 4);
+                ci_d_lo = -ci_d_all(pair_row_idx, 2, metric_idx);
+                ci_d_hi = -ci_d_all(pair_row_idx, 1, metric_idx);
+            else
+                d_disp = swaps(k, 4);
+                ci_d_lo = ci_d_all(pair_row_idx, 1, metric_idx);
+                ci_d_hi = ci_d_all(pair_row_idx, 2, metric_idx);
+            end
+            ci_d_str = sprintf('[%+.3f, %+.3f]', ci_d_lo, ci_d_hi);
+            ci_r_str = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, metric_idx), ci_r_all(pair_row_idx, 2, metric_idx));
+        end
         if has_prefix
             table_data{k, 1} = prefixes{k};
         end
@@ -419,10 +437,10 @@ function print_swap_table(swaps, metric_idx, has_prefix, header_parts, dataset_n
         table_data{k, 2 + offset} = lang.output.tables.vs;
         table_data{k, 3 + offset} = dataset_names{i2};
         table_data{k, 4 + offset} = sprintf('%.4f', swaps(k, 3));
-        table_data{k, 5 + offset} = sprintf('%+.3f', swaps(k, 4));
-        table_data{k, 6 + offset} = sprintf('[%+.3f, %+.3f]', ci_d_all(pair_row_idx, 1, metric_idx), ci_d_all(pair_row_idx, 2, metric_idx));
+        table_data{k, 5 + offset} = sprintf('%+.3f', d_disp);
+        table_data{k, 6 + offset} = ci_d_str;
         table_data{k, 7 + offset} = sprintf('%.3f', swaps(k, 5));
-        table_data{k, 8 + offset} = sprintf('[%.3f, %.3f]', ci_r_all(pair_row_idx, 1, metric_idx), ci_r_all(pair_row_idx, 2, metric_idx));
+        table_data{k, 8 + offset} = ci_r_str;
     end
     data_alignments = repmat({'c'}, 1, n_cols);
     data_alignments{1 + offset} = 'r';

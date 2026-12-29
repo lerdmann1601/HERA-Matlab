@@ -73,8 +73,8 @@ function save_sensitivity(results, shared_info, metric_names)
         end
         header_parts_list = [header_parts_list, perm_header_parts];
     
-        % Prepare header for the CSV file
-        header_list_csv = cellfun(@(s) sprintf('"%s"', s), header_parts_list, 'UniformOutput', false);
+        % Prepare header for the CSV file (RFC-4180 quote escaping)
+        header_list_csv = cellfun(@(s) ['"' strrep(char(s), '"', '""') '"'], header_parts_list, 'UniformOutput', false);
     
         % Define alignment for each column for console output
         alignments = {'c', 'c', 'l'}; % Borda Rank (c), Borda Score (c), Dataset (l)

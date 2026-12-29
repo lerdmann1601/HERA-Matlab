@@ -419,6 +419,7 @@
     },
     "csv": {
         "headers": {
+            "metric": "Metric",
             "effect_size": "Effect Size",
             "correction_factor": "Correction Factor",
             "median": "Median",
@@ -540,6 +541,7 @@
             "swaps_header": "Significant and relevant %s comparisons (-> Swap by logic 1 and 2 marked. See log file for more details):",
             "swaps_header_3b": "Significant and relevant %s comparisons (-> Swaps by Logic 3B marked as (2). See log file for more details):",
             "swaps_header_3b_2m": "Significant and relevant %s comparisons executed by Logic 3B (-> See log file for more details):",
+            "swaps_header_3a_2m": "Significant and relevant %s comparisons executed by Logic 3(1) (-> See log file for more details):",
             "final_ranking": "Final ranking after %s comparison:"
         },
         "tables": {
@@ -548,7 +550,9 @@
             "delta_short": "d (Delta)",
             "reldiff_short": "r (RelDiff)",
             "rank_ci": "Rank CI (%g%%)",
-            "format": " %2d. %-22s Mean %s: %4.3f"
+            "format": " %2d. %-22s Mean %s: %4.3f",
+            "cliffs_delta_full": "Cliff's Delta",
+            "rel_diff_full": "Relative Difference"
         },
         "final_summary": {
             "header": "==== Ranking Result based on %s Comparisons ===="
@@ -604,6 +608,9 @@
             "reason_m2_cycle": "Cycle detected -> Rolled back to previous stage",
             "reason_m2_no_win": "Criteria for %s win not met",
             "reason_m3a": "(1) %s neutral",
+            "reason_m3a_correct": "(1) Ranking already correct",
+            "reason_m3a_no_direct": "(1) No direct comparison possible",
+            "reason_m3a_no_win": "(1) Criteria for %s win not met",
             "reason_m3b": "(2) %s/%s neutral",
             "reason_m3b_single": "(2) %s neutral",
             "reason_m3b_correct": "(2) Ranking already correct",

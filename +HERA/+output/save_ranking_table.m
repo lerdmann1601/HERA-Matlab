@@ -62,18 +62,23 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
             current_final_rank = final_rank(i);
             dataset_name = dataset_names{i};
             rank_data = final_bootstrap_ranks(i, :);
-            
-            % Calculate the counts and percentages of unique ranks
-            [unique_ranks, ~, group_idx] = unique(rank_data);
-            counts = accumarray(group_idx, 1);
-            percentages = (counts / selected_B_final) * 100;
-            
-            % Create the compact distribution string (e.g., "1: 70.0%, 2: 30.0%")
-            dist_parts = cell(1, numel(unique_ranks));
-            for j = 1:numel(unique_ranks)
-                dist_parts{j} = sprintf('%d: %.1f%%', unique_ranks(j), percentages(j));
+            rank_data = rank_data(isfinite(rank_data));
+
+            % Calculate the counts and percentages of unique finite ranks
+            if isempty(rank_data)
+                distribution_string = '';
+            else
+                [unique_ranks, ~, group_idx] = unique(rank_data);
+                counts = accumarray(group_idx, 1);
+                percentages = (counts / numel(rank_data)) * 100;
+
+                % Create the compact distribution string (e.g., "1: 70.0%, 2: 30.0%")
+                dist_parts = cell(1, numel(unique_ranks));
+                for j = 1:numel(unique_ranks)
+                    dist_parts{j} = sprintf('%d: %.1f%%', unique_ranks(j), percentages(j));
+                end
+                distribution_string = strjoin(dist_parts, ', ');
             end
-            distribution_string = strjoin(dist_parts, ', ');
             
             % Store data for the table row
             table_data(i_sorted, :) = {sprintf('%d', current_final_rank), dataset_name, distribution_string};
@@ -153,7 +158,10 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
         for i_sorted = 1:num_datasets_b
             i = sort_idx(i_sorted);
             rank_data = final_bootstrap_ranks(i, :);
-            total_rows = total_rows + numel(unique(rank_data));
+            rank_data = rank_data(isfinite(rank_data));
+            if ~isempty(rank_data)
+                total_rows = total_rows + numel(unique(rank_data));
+            end
         end
         
         % Pre-allocate arrays for table columns
@@ -172,15 +180,19 @@ function save_ranking_table(final_bootstrap_ranks, final_rank, dataset_names, se
             current_final_rank = final_rank(i);
             dataset_name = dataset_names{i};
             
-            % Get all bootstrap ranks for the current dataset.
+            % Get all finite bootstrap ranks for the current dataset.
             rank_data = final_bootstrap_ranks(i, :);
-            
+            rank_data = rank_data(isfinite(rank_data));
+            if isempty(rank_data)
+                continue;
+            end
+
             % Calculate the counts of unique ranks.
             [unique_ranks, ~, group_idx] = unique(rank_data);
             counts = accumarray(group_idx, 1);
-            
-            % Convert counts to percentages.
-            percentages = (counts / selected_B_final) * 100;
+
+            % Convert counts to percentages over finite draws.
+            percentages = (counts / numel(rank_data)) * 100;
             
             % Store one row in the arrays for each observed rank.
             for j = 1:numel(unique_ranks)

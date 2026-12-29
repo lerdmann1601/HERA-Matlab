@@ -78,12 +78,40 @@ classdef OutputReporting
             out2 = HERA.test.TestHelper.captureOutput(@() HERA.output.print_logic_steps(res2, thr2, cfg2, shared2));
             testCase.verifyTrue(all(contains(out2, {'M1', 'M3'})), ...
                 'M1_M3A console output must report both M1 and M3 stages');
+            testCase.verifySubstring(out2, sprintf(lang.output.metric3.swaps_header_3a_2m, 'M3'), ...
+                'M1_M3A console output must print Logic 3(1) header, not Logic 3B');
+            testCase.verifyEqual(HERA.output.format_text("MethodA", 12, 'l'), 'MethodA     ');
+            testCase.verifyEqual(HERA.output.format_text("LongMethod", 4, 'c'), 'LongMethod');
             HERA.test.TestHelper.runQuiet(@() HERA.output.save_log(res2, thr2, cfg2, shared2));
 
             log2_path = fullfile(tmp_dir, 'log_ModeM1M3A.csv');
             testCase.verifyTrue(isfile(log2_path), 'M1_M3A log CSV must be created');
             T2 = readtable(log2_path, 'VariableNamingRule', 'preserve');
             testCase.verifyEqual(width(T2), 14, 'Log CSV without power must contain 14 columns');
+
+            % Verify print_logic_steps orients d and d CI positively when j > i wins (D4 > D1 in M2),
+            % and save_log emits '[NaN, NaN]' (never aliasing row 1) on missing pair lookup and escapes '"' headers.
+            res_rev = res3;
+            res_rev.ci_d_all = repmat([-0.8, -0.2], [m, 1, 3]);
+            out_rev = HERA.test.TestHelper.captureOutput(@() HERA.output.print_logic_steps(res_rev, thr, cfg3, shared3));
+            testCase.verifySubstring(out_rev, '[+0.200, +0.800]', ...
+                'Reversed swap pair (D4 > D1) must flip negative CI bounds into winner-vs-loser frame');
+            testCase.verifyTrue(~isempty(regexp(out_rev, 'D4\s*\|\s*>\s*\|\s*D1\s*\|[^|\n]*\|\s*\+\d\.\d{3}', 'once')), ...
+                'Reversed swap pair (D4 > D1) must display positive Cliff''s Delta');
+            cfg_miss = cfg2; cfg_miss.timestamp = 'ModeMissPair';
+            shared_miss = shared2;
+            shared_miss.config = cfg_miss;
+            shared_miss.pair_idx_all = pairs(2:end, :); % Drop pair (1, 2)
+            shared_miss.lang.output.log.headers_no_power{1} = 'Dataset "1"';
+            res_miss = res2;
+            res_miss.ci_d_all = repmat([0.111, 0.222], [size(shared_miss.pair_idx_all, 1), 1, 2]);
+            res_miss.ci_r_all = repmat([0.333, 0.444], [size(shared_miss.pair_idx_all, 1), 1, 2]);
+            testCase.verifyWarning(@() HERA.test.TestHelper.runQuiet( ...
+                @() HERA.output.save_log(res_miss, thr2, cfg_miss, shared_miss)), 'HERA:Output:PairIndexNotFound');
+            log_miss_path = fullfile(tmp_dir, 'log_ModeMissPair.csv');
+            lines_miss = readlines(log_miss_path);
+            testCase.verifySubstring(lines_miss(1), '"Dataset ""1"""', 'CSV headers must RFC-4180 escape double quotes');
+            testCase.verifyTrue(any(contains(lines_miss, '[NaN, NaN]')), 'Missing pair lookup must emit [NaN, NaN]');
         end
 
         function test_output_logs_and_logic_steps_cycle_m1_and_pooled(testCase, lang)

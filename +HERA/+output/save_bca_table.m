@@ -84,7 +84,7 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
 
     try
         % Header for the CSV file
-        header = {'Metric', lang.csv.headers.effect_size, lang.csv.headers.correction_factor, ...
+        header = {lang.csv.headers.metric, lang.csv.headers.effect_size, lang.csv.headers.correction_factor, ...
                   lang.csv.headers.median, lang.csv.headers.mean, ...
                   lang.csv.headers.min, lang.csv.headers.max};
         % Write the quoted UTF-8 header using comma delimiter (matching the numeric rows below)
@@ -106,13 +106,13 @@ function save_bca_table(z0_d_all, a_d_all, z0_r_all, a_r_all, metric_names, lang
             z0_r = z0_r_all(:, metric_idx);
             a_r  = a_r_all(:, metric_idx);
             
-            export_cells(row_idx, :) = [{metric_name, 'Cliff''s Delta', lang.bca.correction_factors.bias}, format_factor_stats(z0_d)];
+            export_cells(row_idx, :) = [{metric_name, lang.output.tables.cliffs_delta_full, lang.bca.correction_factors.bias}, format_factor_stats(z0_d)];
             row_idx = row_idx + 1;
-            export_cells(row_idx, :) = [{metric_name, 'Cliff''s Delta', lang.bca.correction_factors.skew}, format_factor_stats(a_d)];
+            export_cells(row_idx, :) = [{metric_name, lang.output.tables.cliffs_delta_full, lang.bca.correction_factors.skew}, format_factor_stats(a_d)];
             row_idx = row_idx + 1;
-            export_cells(row_idx, :) = [{metric_name, 'Relative Difference', lang.bca.correction_factors.bias}, format_factor_stats(z0_r)];
+            export_cells(row_idx, :) = [{metric_name, lang.output.tables.rel_diff_full, lang.bca.correction_factors.bias}, format_factor_stats(z0_r)];
             row_idx = row_idx + 1;
-            export_cells(row_idx, :) = [{metric_name, 'Relative Difference', lang.bca.correction_factors.skew}, format_factor_stats(a_r)];
+            export_cells(row_idx, :) = [{metric_name, lang.output.tables.rel_diff_full, lang.bca.correction_factors.skew}, format_factor_stats(a_r)];
             row_idx = row_idx + 1;
         end
         

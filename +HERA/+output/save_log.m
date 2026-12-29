@@ -76,11 +76,11 @@ function save_log(results, thresholds, config, shared_info)
         % column stores an internal sort_key for global stage ordering, stripped before console/CSV output.
         if power_analysis_done
             header_parts_log = lang.output.log.headers_with_power;
-            csv_header = strjoin(cellfun(@(c) ['"' c '"'], header_parts_log, 'UniformOutput', false), ',');
+            csv_header = strjoin(cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header_parts_log, 'UniformOutput', false), ',');
             num_log_cols = 16; 
         else
             header_parts_log = lang.output.log.headers_no_power;
-            csv_header = strjoin(cellfun(@(c) ['"' c '"'], header_parts_log, 'UniformOutput', false), ',');
+            csv_header = strjoin(cellfun(@(c) ['"' strrep(char(c), '"', '""') '"'], header_parts_log, 'UniformOutput', false), ',');
             num_log_cols = 15; 
         end
 
@@ -260,13 +260,12 @@ function save_log(results, thresholds, config, shared_info)
     end
 end
 
-function row = build_log_row(res, m_idx, k, is_sig, swap_flag, reason, sort_key, ctx)
+function row = build_log_row(res, m_idx, is_sig, swap_flag, reason, sort_key, ctx)
 % BUILD_LOG_ROW - Formats one pairwise log entry using O(1) pair lookup and shared CI/power formatting.
 %
 % Inputs:
 %   res       - {1 x 7} result row: {name_i, name_j, p_obs, d_obs, rel_obs, i_idx, j_idx}.
 %   m_idx     - (double) Metric index (1..M).
-%   k         - (double) Pair row index within swap_details.results_metric{m_idx}.
 %   is_sig    - (logical) True when the pair is statistically significant and practically relevant.
 %   swap_flag - (char) Swap indicator ('0', '1', or ' ').
 %   reason    - (char) Localized decision rationale string.
@@ -287,16 +286,20 @@ function row = build_log_row(res, m_idx, k, is_sig, swap_flag, reason, sort_key,
     pair_row_idx = double(ctx.pair_lookup(i_idx, j_idx));
     if pair_row_idx == 0
         warning('HERA:Output:PairIndexNotFound', ctx.lang.warnings.pair_index_not_found, name_i, name_j);
-        % Fall back to row 1 after warning to prevent an index-0 crash during log export.
-        pair_row_idx = 1;
+        % Emit NaN placeholders instead of aliasing to row 1 when a pair lookup misses.
+        ci_d_str = '[NaN, NaN]';
+        ci_r_str = '[NaN, NaN]';
+        power_str = 'NaN';
+    else
+        ci_d_str = sprintf('[%+.3f, %+.3f]', ctx.ci_d_all(pair_row_idx, 1, m_idx), ctx.ci_d_all(pair_row_idx, 2, m_idx));
+        ci_r_str = sprintf('[%.3f, %.3f]', ctx.ci_r_all(pair_row_idx, 1, m_idx), ctx.ci_r_all(pair_row_idx, 2, m_idx));
+        if ctx.power_done
+            power_str = sprintf('%.1f', ctx.power_matrices{m_idx}(pair_row_idx) * 100);
+        end
     end
-
-    ci_d_str = sprintf('[%+.3f, %+.3f]', ctx.ci_d_all(pair_row_idx, 1, m_idx), ctx.ci_d_all(pair_row_idx, 2, m_idx));
-    ci_r_str = sprintf('[%.3f, %.3f]', ctx.ci_r_all(pair_row_idx, 1, m_idx), ctx.ci_r_all(pair_row_idx, 2, m_idx));
     sig_str = sprintf('%d', is_sig);
 
     if ctx.power_done
-        power_str = sprintf('%.1f', ctx.power_matrices{m_idx}(k) * 100);
         row = {name_i, name_j, ctx.metric_names{m_idx}, p_obs, alpha_k, d_obs, ci_d_str, ...
             ctx.d_thresh(m_idx), rel_obs, ci_r_str, ctx.rel_thresh(m_idx), sig_str, power_str, swap_flag, reason, sort_key};
     else
@@ -384,7 +387,7 @@ function [log_data, log_idx] = append_pooled_rows(log_data, log_idx, swap_detail
                 sort_key = 3;
             end
             log_idx = log_idx + 1;
-            log_data(log_idx, :) = build_log_row(res, m_idx, k, is_sig, ' ', reason, sort_key, ctx);
+            log_data(log_idx, :) = build_log_row(res, m_idx, is_sig, ' ', reason, sort_key, ctx);
         end
     end
 end
@@ -434,7 +437,7 @@ function [log_data, log_idx] = append_m1_rows(log_data, log_idx, swap_details, m
             sort_key = 3;
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 1, k, is_sig, ' ', reason, sort_key, ctx); % Swap column unused for M1
+        log_data(log_idx, :) = build_log_row(res, 1, is_sig, ' ', reason, sort_key, ctx); % Swap column unused for M1
     end
 end
 
@@ -473,7 +476,7 @@ function [log_data, log_idx] = append_m2_global_rows(log_data, log_idx, swap_det
             reason = sprintf(ctx.lang.output.log.reason_m2_no_win, ctx.metric_names{2}); sort_key = 3;
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 2, k, is_sig, swap_flag, reason, sort_key, ctx);
+        log_data(log_idx, :) = build_log_row(res, 2, is_sig, swap_flag, reason, sort_key, ctx);
     end
 end
 
@@ -518,7 +521,7 @@ function [log_data, log_idx] = append_m2_stage3b_rows(log_data, log_idx, swap_de
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_comp, ctx.metric_names{1});
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 2, k, is_sig, swap_flag, reason, sort_key, ctx);
+        log_data(log_idx, :) = build_log_row(res, 2, is_sig, swap_flag, reason, sort_key, ctx);
     end
 end
 
@@ -547,21 +550,21 @@ function [log_data, log_idx] = append_m1_m3a_rows(log_data, log_idx, swap_detail
         elseif metric1_neutral && is_sig
             [winner, loser] = resolve_winner_loser(ctx.all_sig_matrices{2}, i_idx, j_idx);
             if ctx.point_estimate_ranks(winner) < ctx.point_estimate_ranks(loser)
-                sort_key = 2; reason = ctx.lang.output.log.reason_m3_correct;
+                sort_key = 2; reason = ctx.lang.output.log.reason_m3a_correct;
             else
                 % Non-adjacent pair could not be swapped in Stage 3A's single-pass adjacent rule.
-                sort_key = 4; reason = ctx.lang.output.log.reason_m3_no_direct;
+                sort_key = 4; reason = ctx.lang.output.log.reason_m3a_no_direct;
             end
         elseif metric1_neutral
             sort_key = 4;
-            reason = sprintf(ctx.lang.output.log.reason_m3_no_win, ctx.metric_names{2});
+            reason = sprintf(ctx.lang.output.log.reason_m3a_no_win, ctx.metric_names{2});
         else
             % M1 already decided the rank. Log for completeness to avoid missing pairs in the output.
             sort_key = 3;
             reason = sprintf(ctx.lang.output.log.reason_m3_no_comp1_m1m3a, ctx.metric_names{1});
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 2, k, is_sig, swap_flag, reason, sort_key, ctx);
+        log_data(log_idx, :) = build_log_row(res, 2, is_sig, swap_flag, reason, sort_key, ctx);
     end
 end
 
@@ -606,7 +609,7 @@ function [log_data, log_idx] = append_m1_m3b_rows(log_data, log_idx, swap_detail
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_comp, ctx.metric_names{1});
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 2, k, is_sig, swap_flag, reason, sort_key, ctx);
+        log_data(log_idx, :) = build_log_row(res, 2, is_sig, swap_flag, reason, sort_key, ctx);
     end
 end
 
@@ -679,7 +682,7 @@ function [log_data, log_idx] = append_m1_m2_m3_rows(log_data, log_idx, swap_deta
             end
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 3, k, is_sig, swap_flag, reason, sort_key, ctx);
+        log_data(log_idx, :) = build_log_row(res, 3, is_sig, swap_flag, reason, sort_key, ctx);
     end
 end
 
@@ -730,7 +733,7 @@ function [log_data, log_idx] = append_m3_stage3b_rows(log_data, log_idx, swap_de
             reason = sprintf(ctx.lang.output.log.reason_m3b_no_comp, ctx.metric_names{2});
         end
         log_idx = log_idx + 1;
-        log_data(log_idx, :) = build_log_row(res, 3, k, is_sig, swap_flag, reason, sort_key, ctx);
+        log_data(log_idx, :) = build_log_row(res, 3, is_sig, swap_flag, reason, sort_key, ctx);
     end
 end
 
