@@ -56,6 +56,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
 % Author: Lukas von Erdmannsdorff
 
     %% Main Execution Loop
+    % Probe active method fields in order because selected_methods may omit any subset of {thr, bca, rnk}.
     if isfield(params, 'thr')
         num_modes = length(params.thr);
     elseif isfield(params, 'bca')
@@ -80,6 +81,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
         num_workers = feature('numcores');
         cfg_base.num_workers = num_workers; % Store back to prevent redundant calls in workers
     end
+    % Partition total RAM budget across concurrent workers since each may hold a peak bootstrap matrix.
     effective_memory_mb = TARGET_MEMORY / max(1, num_workers);
     
     base_seed = 123;
@@ -163,6 +165,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
             sims_per_batch = n_sims_per_cond;
         else
             % Very low RAM / Huge B: Scale down batch size to fit.
+            % Floor at 2 avoids single-sim batch overhead; trailing min(..., n_sims_per_cond) still permits 1.
             sims_per_batch = max(2, floor(TARGET_MEMORY / (bytes_per_task / 1024^2)));
         end
         sims_per_batch = min(sims_per_batch, n_sims_per_cond);
@@ -245,6 +248,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                 
                 % 1. BCa (Method ID = 2) - Most expensive
                 if isfield(params, 'bca')
+                    % Reverse mode order submits Strict (largest n_trials/sm/st) first, extending LPT scheduling to mode level.
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
@@ -259,6 +263,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                 
                 % 2. Ranking (Method ID = 3) - Medium expense
                 if isfield(params, 'rnk')
+                    % Reverse mode order submits Strict first for LPT worker load balancing.
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
@@ -273,6 +278,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                 
                 % 3. Thresholds (Method ID = 1) - Least expensive
                 if isfield(params, 'thr')
+                    % Reverse mode order submits Strict first for LPT worker load balancing.
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
@@ -317,6 +323,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                 % Method-Major scheduling consistency (BCa -> Ranking -> Thresholds)
                 % 1. BCa (Method ID = 2) - Most expensive
                 if isfield(params, 'bca')
+                    % Reverse mode order submits Strict (largest n_trials/sm/st) first, extending LPT scheduling to mode level.
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
@@ -333,6 +340,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                 
                 % 2. Ranking (Method ID = 3) - Medium expense
                 if isfield(params, 'rnk')
+                    % Reverse mode order submits Strict first for LPT worker load balancing.
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
@@ -349,6 +357,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
                 
                 % 3. Thresholds (Method ID = 1) - Least expensive
                 if isfield(params, 'thr')
+                    % Reverse mode order submits Strict first for LPT worker load balancing.
                     for m = num_modes:-1:1
                         for i = 1:num_in_batch
                             s_idx = batch_sims(i);
@@ -368,6 +377,7 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
             
             % 3. Cleanup & Report
             % Close graphics (excluding waitbar)
+            % Reap any internal figures left open on the client during serial Tail Mode batches to bound RAM/handles.
             all_figs = findall(0, 'Type', 'figure');
             if isscalar(hWait) && isgraphics(hWait) && isvalid(hWait)
                 all_figs(all_figs == hWait) = [];
@@ -402,11 +412,31 @@ end
 
 %% Local Worker Function (Executed by parfeval)
 function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_test(s_idx, m_idx, method_id, sd, param, sample_size, cfg, tmp, styles, lang)
+    % RUN_SINGLE_TEST - Executes one convergence test (method x mode x simulation) on a worker or client.
+    %
+    % Inputs:
+    %   s_idx, m_idx - (double) Simulation index and mode index.
+    %   method_id    - (double) 1 = Thresholds, 2 = BCa CI, 3 = Ranking stability.
+    %   sd           - (struct) Minimal simulation payload from strip_sim_payload.
+    %   param        - (struct) Convergence mode parameter set (n, sm, st, tol, start, step, end).
+    %   sample_size  - (double) Subject count n for this scenario.
+    %   cfg          - (struct) Base HERA config.
+    %   tmp          - (char) Base temp directory for worker-isolated outputs.
+    %   styles, lang - Theme style and localized string structs.
+    %
+    % Outputs:
+    %   s_idx, m_idx, method_id - Echoed routing identifiers for asynchronous fetchNext collection.
+    %   res_val                 - (double) Error vs high-B reference (abs for Thr; % for BCa/Ranking).
+    %   res_cost                - (double) Selected bootstrap count B (NaN on error).
+    %   res_fail                - (logical) True if convergence failed or worker errored.
     % Runs a single convergence test and returns ID + Results
     % method_id: 1=Thr, 2=BCa, 3=Rnk
     
     % Generate independent streams for the simulations to avoid correlating
     % their internal paths directly with the reference computations.
+    % method_id * 100000 keeps Thr/BCa/Rnk disjoint from sim_seed and ref_seed; m_idx is intentionally
+    % OMITTED so Relaxed/Default/Strict share the exact same stream (Common Random Numbers variance reduction).
+    % 'mlfg6331_64' matches HERA core's parallel-safe substream-capable generator.
     worker_sim_seed = sd.sim_seed + method_id * 100000;
     stream = RandStream('mlfg6331_64', 'Seed', worker_sim_seed);
     
@@ -443,6 +473,8 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
             to_close = [h1(:); h2(:); h3(:); h4(:); h5(:)];
             close(to_close(isgraphics(to_close)));
 
+            % Track Pair 1's Cliff's Delta BCa CI width as the representative pair (% deviation);
+            % fall back to scaled absolute difference when ref_bca_width <= 1e-6 to avoid div-by-zero spikes.
             width = ci_d(1, 2) - ci_d(1, 1);
             if abs(sd.ref_bca_width) > 1e-6
                 res_val = (width - sd.ref_bca_width) / abs(sd.ref_bca_width) * 100;
@@ -469,6 +501,8 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
             if isfield(sd, 'ref_rnk_ci_width') && sd.ref_rnk_ci_width > 1e-6
                 res_val = (mean_ci_width - sd.ref_rnk_ci_width) / sd.ref_rnk_ci_width * 100;
             else
+                % Candidate 2 fallback when reference CI width is ~0: interior candidate captures rank swaps
+                % better than boundary Candidate 1 (which stays pinned near rank 1 in ordered scenarios).
                 mean_r = mean(boot_r(2, :));
                 res_val = (mean_r - sd.ref_rnk_mean) / max(abs(sd.ref_rnk_mean), 1e-6) * 100;
             end
@@ -484,22 +518,50 @@ end
 
 %% Helper Functions
 function so = map_params(pi)
+% MAP_PARAMS - Maps compact study parameter struct keys to HERA bootstrap config field names.
+%
+% Inputs:
+%   pi - (struct) Study parameter struct (n, sm, st, tol, start, step, end).
+%
+% Outputs:
+%   so - (struct) HERA bootstrap stage config struct.
     % Maps study params to HERA config
     so.n_trials = pi.n; so.smoothing_window = pi.sm;
     so.convergence_streak_needed = pi.st; so.convergence_tolerance = pi.tol;
     so.B_start = pi.start; so.B_step = pi.step; so.B_end = pi.end;
+    % Start convergence checks immediately at B_start to isolate (sm, st) without implicit warmup delay.
     so.min_steps_for_convergence_check = 1;
 end
 
 function s = init_storage(n, num_modes)
+% INIT_STORAGE - Preallocates per-scenario [n x num_modes] error/cost (NaN) and failure (false) matrices.
+% NaN distinguishes uncomputed/deselected methods and worker errors from legitimate 0 error or cost.
+%
+% Inputs:
+%   n         - (double) Number of simulations per condition.
+%   num_modes - (double, optional) Number of convergence modes (default: 3).
+%
+% Outputs:
+%   s         - (struct) Storage struct with fields .err, .cost, and .fail.
     if nargin < 2, num_modes = 3; end
     s.err = NaN(n, num_modes); s.cost = NaN(n, num_modes); s.fail = false(n, num_modes); 
 end
 
 function d_all = generate_data_vectorized(sc, stream, N)
+% GENERATE_DATA_VECTORIZED - Synthesizes one [n x N] Monte Carlo data matrix from a scenario spec.
+%
+% Inputs:
+%   sc     - (struct) Scenario definition (n, Dist, Base, Step, End, Base2, SD, optional rho/nan_rate).
+%   stream - (RandStream) Handle stream mutated in place for reproducible sampling.
+%   N      - (double) Number of candidates/datasets (columns).
+%
+% Outputs:
+%   d_all  - [sc.n x N] synthetic observation matrix (with optional MCAR NaNs).
     % Generates synthetic data based on the scenario configuration.
     % Supports optional paired subject-effect correlation (sc.rho in [0, 1))
     % and MCAR missingness (sc.nan_rate in [0, 1)).
+    % Clamp rho <= 0.99 to avoid singular zero-noise columns (sqrt(1-rho)==0) and
+    % nan_rate <= 0.80 so enough paired observations survive for bootstrap/Wilcoxon tests.
     rho = 0.0;
     if isfield(sc, 'rho') && ~isempty(sc.rho) && isnumeric(sc.rho) && isfinite(sc.rho)
         rho = min(max(double(sc.rho), 0.0), 0.99);
@@ -530,9 +592,11 @@ function d_all = generate_data_vectorized(sc, stream, N)
             means = sc.Base + (0:N-1) * sc.Step;
             d_all = means + sc.SD * draw_std_normal(stream, sc.n, N, rho);
         case 'Skewed'
+            % Log-normal exp(...) produces strictly positive, right-skewed distributions.
             means = sc.Base + (0:N-1) * sc.Step;
             d_all = exp(means + sc.SD * draw_std_normal(stream, sc.n, N, rho));
         case 'Likert'
+            % Clamped rounded scores on [1, 7] introduce discrete quantization and heavy ties.
             centers = linspace(sc.Base, sc.End, N);
             raw = centers + sc.SD * draw_std_normal(stream, sc.n, N, rho);
             d_all = min(7, max(1, round(raw)));
@@ -546,6 +610,7 @@ function d_all = generate_data_vectorized(sc, stream, N)
                     d_all(:, k) = mode_means + sc.SD * z_noise(:, k) + (k - 1) * sc.Step;
                 end
             else
+                % Preserve legacy per-mode randn draw order when rho == 0 for bit-identical RNG compatibility.
                 for k = 1:N
                     is_mode2 = rand(stream, sc.n, 1) > 0.5;
                     vals = zeros(sc.n, 1);
@@ -571,6 +636,23 @@ end
 %% Simulation Case Preparation
 function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, scenario_seed_offset, reference_seed_offset, reference_step_offset, N, refs, cfg_base, temp_dir, styles, lang)
     % PREPARE_SIMULATION - Generates data and reference values for one simulation case.
+    %
+    % Inputs:
+    %   i                     - (double) Local index within batch_sims.
+    %   batch_sims            - (double vector) Global simulation indices in the current batch.
+    %   sc, sc_idx            - (struct, double) Scenario specification and loop index.
+    %   base_seed             - (double) Base Monte Carlo seed.
+    %   scenario_seed_offset  - (double) Offset separating scenarios.
+    %   reference_seed_offset - (double) Offset separating reference runs from data generation.
+    %   reference_step_offset - (double) Offset separating Thr (1x), BCa (2x), and Rnk (3x) refs.
+    %   N                     - (double) Number of candidates/datasets.
+    %   refs                  - (struct) High-B reference specifications for thr/bca/rnk.
+    %   cfg_base              - (struct) Base HERA config struct.
+    %   temp_dir              - (char) Parent temporary folder for worker isolation.
+    %   styles, lang          - Theme style and localized string structs.
+    %
+    % Outputs:
+    %   sim_entry             - (struct) Simulation data, effect sizes, reference metrics, and seeds.
     % This function is designed to be called either from a parfor (Strategy A) 
     % or a serial for-loop (Strategy B) in simulate.m.
     
@@ -597,6 +679,8 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
     % Reference Calculations
     
     % Ref: Thresholds (also computes exact d_vals_all and rel_vals_all without +test coupling)
+    % Fixed 1x/2x/3x reference_step_offset multipliers keep each reference stream independent of selected_methods;
+    % Thresholds runs unconditionally because BCa, Ranking, and eff_median all depend on its outputs.
     ref_seed_thr = ref_seed + 1 * reference_step_offset;
     refStream = RandStream('mlfg6331_64', 'Seed', ref_seed_thr);
     if isstruct(refs.thr)
@@ -652,6 +736,7 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
         to_close = [h1(:); h2(:)];
         close(to_close(isgraphics(to_close)));
     else
+        % 2-row placeholder prevents indexing errors on boot_r_ref(2,:) and quantile(..., 2) when 'rnk' is disabled.
         boot_r_ref = [0 0; 0 0];
     end
     
@@ -672,6 +757,22 @@ end
 
 %% Internal Helpers for Hybrid Execution
 function scenario_res = assign_result(scenario_res, sc_idx, ret_method_id, ret_s_idx, ret_m_idx, ret_val, ret_cost, ret_fail, sim_data_batch, batch_start)
+    % ASSIGN_RESULT - Stores one completed worker test result into scenario_res.
+    %
+    % Inputs:
+    %   scenario_res   - (struct array) Accumulated per-scenario result structs.
+    %   sc_idx         - (double) Active scenario index.
+    %   ret_method_id  - (double) 1 = Thr, 2 = BCa, 3 = Rnk.
+    %   ret_s_idx      - (double) Global simulation index.
+    %   ret_m_idx      - (double) Mode index.
+    %   ret_val        - (double) Error/deviation metric.
+    %   ret_cost       - (double) Selected bootstrap count B.
+    %   ret_fail       - (logical) Failure flag.
+    %   sim_data_batch - (cell) Batch simulation payloads (supplies eff_median once).
+    %   batch_start    - (double) Starting global simulation index of the batch.
+    %
+    % Outputs:
+    %   scenario_res   - (struct array) Updated result struct array.
     % Assigns worker results to the result structure (Centralized to ensure consistency)
     switch ret_method_id
         case 1 % Thr
@@ -697,6 +798,19 @@ function scenario_res = assign_result(scenario_res, sc_idx, ret_method_id, ret_s
 end
 
 function update_progress(hWait, scenarios, sc, sc_idx, batch_start, batch_end, tests_done_batch, tests_in_batch, global_tests_completed, total_tests_global, num_modes, n_sims_per_cond, num_selected)
+    % UPDATE_PROGRESS - Refreshes the GUI waitbar with current scenario, batch, and global progress.
+    %
+    % Inputs:
+    %   hWait                  - Waitbar handle (no-op when empty/invalid/headless).
+    %   scenarios, sc, sc_idx  - Scenario array, active scenario struct, and index.
+    %   batch_start, batch_end - Current batch simulation index bounds.
+    %   tests_done_batch       - Completed tasks in the current batch.
+    %   tests_in_batch         - Total tasks in the current batch.
+    %   global_tests_completed - Completed tasks across the entire study.
+    %   total_tests_global     - Total tasks across the entire study.
+    %   num_modes              - Active convergence mode count.
+    %   n_sims_per_cond        - Simulations per scenario.
+    %   num_selected           - Active method count (default: 3).
     % Updates the global waitbar and console info
     if isempty(hWait) || ~isgraphics(hWait) || ~isvalid(hWait), return; end
     
@@ -705,6 +819,7 @@ function update_progress(hWait, scenarios, sc, sc_idx, batch_start, batch_end, t
     end
     
     global_pct = global_tests_completed / total_tests_global;
+    % Cap at 99% while remaining batch tasks are still executing so the bar never shows done prematurely.
     if global_pct >= 1 && tests_done_batch < tests_in_batch
         global_pct = 0.99;
     end
@@ -778,9 +893,11 @@ function r_mat = draw_std_normal(stream, n_subj, n_cand, rho)
 % Outputs:
 %   r_mat  - [n_subj x n_cand] standard normal sample matrix.
     if rho > 0
+        % sqrt(rho)*z_subj + sqrt(1-rho)*Z yields unit marginal variance (rho + (1-rho) = 1) with exact ICC rho.
         z_subj = randn(stream, n_subj, 1);
         r_mat = sqrt(rho) * z_subj + sqrt(1 - rho) * randn(stream, n_subj, n_cand);
     else
+        % Skip drawing z_subj when rho == 0 to preserve bit-identical RNG streams with legacy uncorrelated runs.
         r_mat = randn(stream, n_subj, n_cand);
     end
 end

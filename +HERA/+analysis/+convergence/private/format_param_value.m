@@ -12,6 +12,7 @@ function str = format_param_value(val, field_name)
 % Inputs:
 %   val        - (struct) Parameter configuration struct containing field_name (or start/end).
 %   field_name - (char) Parameter field name to format (e.g., 'range', 'tol', 'win').
+%                (Note: smoothing-window field in config/plot/save_csv is 'sm'.)
 %
 % Outputs:
 %   str        - (char) Formatted display string.
@@ -22,6 +23,7 @@ function str = format_param_value(val, field_name)
         str = sprintf('[%d-%d]', val.start, val.end);
     else
         v = val.(field_name);
+        % Fractional tolerances (e.g., 0.01, 0.005) need fixed 3-decimal display; integer counts omit decimals.
         if v > 0 && v < 1
             str = sprintf('%.3f', v);
         else

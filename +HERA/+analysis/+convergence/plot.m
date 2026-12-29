@@ -3,7 +3,9 @@ function plot(command, varargin)
 %
 % Syntax:
 %   HERA.analysis.convergence.plot('parameter_overview', params, scenarios, modes, refs, out_dir, ts, pdf)
+%   HERA.analysis.convergence.plot('parameter_overview', params, scenarios, modes, refs, out_dir, ts, pdf, pdf_dir)
 %   HERA.analysis.convergence.plot('scientific_reports', res_struct, modes, styles, refs, limits, params, out_dir, base_name)
+%   HERA.analysis.convergence.plot('scientific_reports', res_struct, modes, styles, refs, limits, params, out_dir, base_name, ts_str_in, colors_in)
 %
 % Description:
 %   This function serves as a dispatcher for the various plotting requirements of the robustness study.
@@ -11,9 +13,20 @@ function plot(command, varargin)
 %   scientific report plots (2x2 grid: Errors, Deviation, Cost, Failures).
 %   Automatically adjusts layouts for the configured number of candidates (N) and scenarios.
 %
+% Workflow:
+%   1. Dispatch on command string ('parameter_overview' or 'scientific_reports').
+%   2. Render standardized 12 x 9.5 in invisible figures and export 300 DPI PNGs plus vector PDFs.
+%
 % Commands:
 %   'parameter_overview' - Generates a visual summary of the scenarios and parameter sets.
 %   'scientific_reports' - Generates the main analysis plots for all scenarios and a global summary.
+%
+% Inputs:
+%   command  - (char) Subcommand: 'parameter_overview' or 'scientific_reports'.
+%   varargin - Command-specific arguments (see Syntax above).
+%
+% Outputs:
+%   None (exports PNG and PDF report artifacts to disk).
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -28,6 +41,17 @@ function plot(command, varargin)
 end
 
 function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_dir, base_name, ts_str_in, colors_in)
+    % GENERATE_SCIENTIFIC_REPORTS - Generates pooled and per-scenario 2x2 convergence report figures.
+    %
+    % Inputs:
+    %   res_struct - (struct array) Scenario simulation result structs.
+    %   modes      - {1 x K} mode name labels.
+    %   refs       - (struct) Reference B counts/configs for thr/bca/rnk.
+    %   limits     - (struct) Maximum B limits shown in failure-rate titles.
+    %   out_dir    - (char/string) Target output directory.
+    %   base_name  - (char) Report name prefix ('Incremental' suppresses Global_Summary appends).
+    %   ts_str_in  - (char/string, optional) Timestamp string.
+    %   colors_in  - [K x 3] RGB mode colors (optional).
     % Orchestrates the generation of all scientific report plots.
     if nargin >= 10 && ~isempty(colors_in)
         colors = colors_in;
@@ -80,6 +104,7 @@ function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_
         pdf_global = fullfile(dirty_pdfs, ['Pooled_Results_', char(ts_str), '.pdf']);
         
         % Re-evaluate targets for global since pdf_global name is now known
+        % Incremental mode updates live per-scenario/pooled PDFs without duplicating pages inside Global_Summary.
         if is_incremental
              target_pdfs = {pdf_global};
         else
@@ -108,6 +133,14 @@ function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_
 end
 
 function stacked = stack_results(res_struct, field)
+    % STACK_RESULTS - Vertically concatenates err, cost, and fail arrays across scenarios.
+    %
+    % Inputs:
+    %   res_struct - (struct array) Scenario result structs.
+    %   field      - (char) Method field name ('thr', 'bca', or 'rnk').
+    %
+    % Outputs:
+    %   stacked    - (struct) Pooled .err, .cost, and .fail matrices.
     % Aggregates results across multiple scenarios.
     stacked.err = []; stacked.cost = []; stacked.fail = [];
     for i = 1:length(res_struct)
@@ -118,9 +151,22 @@ function stacked = stack_results(res_struct, field)
 end
 
 function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_path, ts_str, pdf_paths)
+    % PLOT_SINGLE_REPORT - Renders a 2x2 diagnostic grid (Error, Deviation, Cost, Failure) per active method.
+    %
+    % Inputs:
+    %   data        - (struct) Contains .thr, .bca, .rnk (and optional .eff_median).
+    %   suffix_name - (char) Safe scenario or 'Pooled_Results' filename suffix.
+    %   modes       - {1 x K} mode name labels.
+    %   colors      - [K x 3] RGB color matrix per mode.
+    %   refs        - (struct) Reference B settings.
+    %   limits      - (struct) Max B limits per method.
+    %   out_path    - (char) Graphics output directory for PNG export.
+    %   ts_str      - (char) Timestamp suffix.
+    %   pdf_paths   - (char or cellstr) One or more PDF report paths to append to.
     % Generates a 2x2 summary tiled layout for a specific dataset/scenario.
     % Layout: Error (Boxplot), Deviation (Scatter), Cost (Boxplot), Failure (Bar).
     
+    % OR with fail(:) ensures methods with 100% convergence failure (all-NaN errors) still render their failure-rate plot.
     metrics = cell(0, 6);
     if any(~isnan(data.thr.err(:))) || any(logical(data.thr.fail(:)))
         metrics(end+1, :) = {'Thresholds (Delta)', data.thr, 'Error (Abs)',      'Thresholds', refs.thr, limits.thr};
@@ -205,6 +251,7 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         % 2. Deviation Per Simulation (Scatter)
         nexttile; hold on;
         n_points = size(d_plot, 1);
+        % Shrink marker size and opacity at higher simulation counts to reduce overplotting.
         if n_points < 50, sz = 30; alpha_val = 0.8;
         elseif n_points < 200, sz = 15; alpha_val = 0.6;
         else, sz = 8;  alpha_val = 0.4;
@@ -265,6 +312,7 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
         xticks(1:num_modes); xticklabels(modes);
         ylabel('Failure Rate (%)', 'FontWeight', 'bold', 'Color', 'k');
         title(sprintf('Convergence Failures (Limit: %d)', limit_B), 'Color', 'k', 'FontSize', 12);
+        % 15% headroom above 100% prevents bar-top percentage labels from clipping against the axes frame.
         ylim([0 115]); 
         text(b.XEndPoints, b.YEndPoints, string(round(fail_rate,1))+"%", 'HorizontalAlignment','center', 'VerticalAlignment','bottom', 'Color', 'k');
         setup_axis();
@@ -291,6 +339,7 @@ function plot_single_report(data, suffix_name, modes, colors, refs, limits, out_
 end
 
 function setup_axis()
+% SETUP_AXIS - Applies standardized white-background, font, border, and dashed-grid styling to current axes.
     set(gca, 'FontSize', 10, 'XColor', 'k', 'YColor', 'k', 'Color', 'w', ... 
         'Box', 'on', 'LineWidth', 1.2, 'FontName', 'Helvetica', ...
         'GridColor', [0.7 0.7 0.7], 'GridAlpha', 0.6, 'GridLineStyle', '--');         
@@ -298,6 +347,13 @@ function setup_axis()
 end
 
 function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_str, pdf_path, pdf_dir)
+    % PLOT_PARAMETER_OVERVIEW - Exports Scenarios and Method Parameters summary table figures.
+    %
+    % Inputs:
+    %   params, scenarios, modes, refs - Study configuration structs and mode labels.
+    %   out_path, ts_str               - PNG output folder and timestamp string.
+    %   pdf_path                       - Combined Global_Summary PDF path.
+    %   pdf_dir                        - (Optional) Folder for standalone Config_Tables PDF.
     % Generates the overview table graphics (Scenarios and Method Parameters).
     % Uses onCleanup for robust figure handling to ensure RAM is freed.
     common_font = 'Helvetica'; header_box_h = 0.035; 
@@ -353,6 +409,7 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
     text(0.5, y_curr, ref_str, 'HorizontalAlignment', 'center', 'FontSize', 11, 'FontWeight', 'bold', 'Color', 'k', 'FontName', common_font);
     
     % Dynamic Width Calculation for Methods Table
+    % Empirically calibrated Helvetica character width/padding in normalized [0, 1] coordinates (0.90 leaves 5% margins).
     char_w = 0.012; pad = 0.02; min_lbl = 0.20; min_col = 0.20;
     
     % 1. Max Label Width
@@ -431,11 +488,17 @@ function plot_parameter_overview(params, scenarios, modes, refs, out_path, ts_st
 end
 
     function draw_data_section_clean(scenarios, y_top)
+% DRAW_DATA_SECTION_CLEAN - Draws the centered scenarios summary table in normalized figure coordinates.
+%
+% Inputs:
+%   scenarios - (struct array) Scenario definitions (name, n, Dist, DataSummary).
+%   y_top     - (double) Top normalized y-coordinate for the table header row.
     font_name = 'Helvetica'; row_h = 0.065;
     
     % Fixed dimensions based on standardized 1200x950 resolution
     fig_w = 1200;
     % Constants for a compact and dynamic look
+    % Empirical Helvetica pixel-to-normalized conversion on the 1200 px canvas (0.94 leaves 3% side margins).
     char_w_norm = 7.0 / fig_w; 
     pad_norm = 20 / fig_w;      
     
@@ -507,6 +570,16 @@ end
 end
 
 function y_next = draw_param_section_clean(title_str, p, y, x, lbl_w, val_w)
+% DRAW_PARAM_SECTION_CLEAN - Draws one method-parameter table block and returns the next vertical cursor.
+%
+% Inputs:
+%   title_str   - (char) Section heading.
+%   p           - {1 x K} cell array of mode parameter structs.
+%   y, x        - (double) Starting normalized top-left coordinates.
+%   lbl_w, val_w - (double) Label column width and per-mode column width.
+%
+% Outputs:
+%   y_next      - (double) Updated normalized vertical cursor below the section.
     row_h = 0.026; font_name = 'Helvetica';
     total_w = lbl_w + length(p) * val_w;
     text(x, y, title_str, 'FontWeight', 'bold', 'FontSize', 12, 'Color', 'k', 'FontName', font_name);
@@ -528,6 +601,13 @@ function y_next = draw_param_section_clean(title_str, p, y, x, lbl_w, val_w)
 end
 
 function l = check_param_struct_len(p_cell)
+% CHECK_PARAM_STRUCT_LEN - Computes maximum formatted value string length across a method's modes.
+%
+% Inputs:
+%   p_cell - {1 x K} cell array of mode parameter structs.
+%
+% Outputs:
+%   l      - (double) Maximum character length for dynamic column sizing.
     l = 0;
     fields = {'n', 'sm', 'st', 'tol', 'step', 'range'};
     for m = 1:length(p_cell)
@@ -552,7 +632,11 @@ function f = init_convergence_figure(fig_name, pos)
 end
 
 function close_if_valid(fig)
+    % CLOSE_IF_VALID - Safely closes a figure handle inside onCleanup if it is still valid.
     % Helper function for onCleanup - safely closes a figure if it still exists
+    %
+    % Inputs:
+    %   fig - (matlab.ui.Figure) Figure handle to close when still valid.
     if isvalid(fig)
         close(fig);
     end

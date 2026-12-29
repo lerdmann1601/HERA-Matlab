@@ -3,20 +3,29 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
 %
 % Syntax:
 %   [N, modes, sc, params, refs, lim, cfg, col, ram_gb] = HERA.analysis.convergence.config(n_sims_per_cond)
+%   [N, modes, sc, params, refs, lim, cfg, col, ram_gb] = HERA.analysis.convergence.config(n_sims_per_cond, customConfig)
 %
 % Description:
 %   This function defines the parameters and configuration for the convergence robustness study. 
 %   It ensures that all components (simulate, plot) share the exact same definitions. 
 %   Supports dynamic scaling of statistical parameters based on the number of candidates (N).
 %
+% Workflow:
+%   1. Resolve candidate count N, selected modes, and selected methods with range validation.
+%   2. Build the 8 canonical Monte Carlo scenarios and apply JSON overrides/subsetting.
+%   3. Define Relaxed/Default/Strict parameter sweeps and high-B reference settings.
+%   4. Initialize base HERA config, RAM budget, worker count, disjoint RNG offsets, and color mapping.
+%
 % Inputs:
 %   n_sims_per_cond - Not directly used here, but part of the signature for potential dynamic adjustments.
+%                     (Note: actively scales scenario_seed_offset = max(10000, round(n_sims_per_cond) * 3) below.)
 %   customConfig    - (Optional) Struct loaded from JSON for overriding internal arrays safely.
 %                     Supports fields such as:
 %                       - `N` (Candidate count, should be between 3 and 15)
 %                       - `selected_scenarios` (Array of indices to run, e.g. [1, 3, 5])
 %                       - `num_scenarios` (Shortcut: Number of first scenarios to run, 1-8)
 %                       - `scenarios` (Array of overrides for n, Step, SD, Base)
+%                       - `selected_modes`, `selected_methods`, `refs`, `simulation_seed`, `num_workers`, `system.*`
 %                       - `target_memory`
 %                       - `bootstrap_seed_offset`
 %                       - `scenario_seed_offset`
@@ -91,6 +100,11 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     %% 2. Data Scenarios
     % Define the 8 core scenarios with stable IDs and scaling logic defaults.
     % Base: Starting mean/offset, Step: Gap between means, SD: Noise, rho: Paired subject correlation.
+    % Scenario calibration:
+    %   - Fixed 'id' decouples RNG seeding from subset position in simulate.m.
+    %   - Step = 0.75 / 0.27 / 1.50 (SD = 2.0) target Cliff's delta ~ 0.40 / 0.15 / 0.70.
+    %   - Likert sets Step = NaN, End = 5.0 to spread N candidates evenly across [Base, End] on 1-7.
+    %   - Bimodal uses Base = 10, Base2 = 15, SD = 1 (5-SD mode separation) with Step = 1.5.
     sc_defs = [
         struct('id', 1, 'name', 'Baseline-S',    'n', 25,  'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0, 'rho', 0.0, 'nan_rate', 0.0); 
         struct('id', 2, 'name', 'Baseline-M',    'n', 50,  'Dist', 'Normal',       'Base', 10.0, 'Step', 0.75, 'End', NaN,  'Base2', NaN,  'SD', 2.0, 'rho', 0.0, 'nan_rate', 0.0); 
@@ -175,6 +189,7 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
             fprintf('Warning (Scenario %d): n = %d is quite small for bootstrap-based accuracy studies.\n', i, def.n);
         end
         if def.n < 5
+            % Clamp to n = 5 so bootstrap, jackknife BCa, and paired Wilcoxon tests remain non-degenerate in batch studies.
             fprintf('Error (Scenario %d): n must be at least 5. Setting n = 5.\n', i);
             def.n = 5;
         end
@@ -221,6 +236,9 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     end
     
     %% 3. Parameter Sets
+    % Field legend: n = trials, sm = smoothing window, st = stability streak, tol = convergence tolerance, start/step/end = B grid.
+    % Relaxed/Default/Strict vary only (n, sm, st) while holding tol and B grid fixed to isolate stringency;
+    % BCa uses wider tol (0.03) and higher B_end (20000) vs discrete Ranking (tol 0.005, B_end 2500).
     % Thresholds (aligned with HERA.default().bootstrap_thresholds.B_end = 15000)
     p_thr{1} = struct('n', 15, 'sm', 2, 'st', 2, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 15000); 
     p_thr{2} = struct('n', 25, 'sm', 3, 'st', 3, 'tol', 0.01, 'start', 100, 'step', 100, 'end', 15000); 
@@ -242,6 +260,7 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     if ismember('rnk', selected_methods), params.rnk = p_rank; end
 
     % Reference settings (High B values for "Truth")
+    % Set 2x-4x above each method's B_end to yield low-variance asymptotic reference estimates.
     ref_B_thr = 30000; ref_B_bca = 50000; ref_B_rnk = 10000;
     
     % Override Reference settings
@@ -253,6 +272,7 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     refs.thr = ref_B_thr; refs.bca = ref_B_bca; refs.rnk = ref_B_rnk;
     
     %% 4. Base Framework Config
+    % Validate single-metric convergence ('M1') with reports/CSVs/console disabled to prevent worker I/O contention.
     cfg_base = HERA.default();
     cfg_base.create_reports = false;
     cfg_base.metric_names = {'SimMetric'};
@@ -334,6 +354,8 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     end
     
     % Scale scenario seed offset dynamically for large simulation counts to avoid collisions
+    % Seed partitioning hierarchy: base + (id-1)*scenario_offset + s_idx, + ref_offset, + method*ref_step_offset;
+    % keeping scenario_offset >= 3*n_sims, ref_offset = 5000, and ref_step_offset = 1000 prevents stream overlaps.
     cfg_base.scenario_seed_offset = max(10000, round(n_sims_per_cond) * 3);
     if isfield(customConfig, 'scenario_seed_offset') && isnumeric(customConfig.scenario_seed_offset)
         cfg_base.scenario_seed_offset = customConfig.scenario_seed_offset;
@@ -394,6 +416,7 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
     validate_convergence_params(p_rank, 'Ranking');
     
     % Subset modes and parameters according to selected_modes
+    % Indexing full_modes preserves canonical severity order (Relaxed -> Default -> Strict) and fixed Red/Blue/Green colors.
     mode_indices = find(ismember(full_modes, selected_modes));
     modes = full_modes(mode_indices); % Ensure correct output format and order
     
@@ -418,6 +441,11 @@ end
 
 function validate_convergence_params(p_cells, method_label)
 % VALIDATE_CONVERGENCE_PARAMS - Validates bootstrap convergence parameter ranges.
+%
+% Inputs:
+%   p_cells      - {1 x K} cell array of mode parameter structs (start, step, end, tol, n).
+%   method_label - (char) Method name label for contextual error messages.
+% Enforces start < end, step > 0, tol > 0, and n >= 1 to prevent empty B grids or non-terminating loops.
     mode_names = {'Relaxed', 'Default', 'Strict'};
     for i = 1:length(p_cells)
         p = p_cells{i};

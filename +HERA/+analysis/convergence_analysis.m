@@ -62,6 +62,7 @@ if ischar(n_sims_per_cond) || isstring(n_sims_per_cond)
             try
                 json_text = fileread(configFile);
                 loadedData = jsondecode(json_text);
+                % Exported HERA batch configs wrap parameters under 'userInput'; standalone convergence JSONs store keys at top level.
                 if isfield(loadedData, 'userInput')
                     customConfig = loadedData.userInput;
                 else
@@ -139,6 +140,7 @@ try
     lang = HERA.get_language();
     styles = HERA.design('light', 2, true);
 catch
+    % Minimal stub prevents crashes inside HERA.calculate_thresholds / calculate_ranking if run headless without language/design assets.
     lang = struct('calculating', 'Calc', 'done', 'Done', ...
                   'ranking', struct('checking_stability', ''), ...
                   'warnings', struct('cycle_detected_m2', '', 'cycle_detected_m3', ''));
@@ -179,6 +181,7 @@ else
     fprintf(' Detected RAM:          %.1f GB\n', ram_gb);
     fprintf(' Memory Limit:          %d MB\n', cfg_base.system.target_memory);
 end
+% Fallback seed-offset defaults mirror config.m's collision-free partitioning if cfg_base omits custom fields.
 if isfield(cfg_base, 'simulation_seed'), sseed = cfg_base.simulation_seed; else, sseed = 123; end
 if isfield(cfg_base, 'scenario_seed_offset'), sce_o = cfg_base.scenario_seed_offset; else, sce_o = max(10000, n_sims_per_cond * 3); end
 if isfield(cfg_base, 'reference_seed_offset'), ref_o = cfg_base.reference_seed_offset; else, ref_o = 5000; end
@@ -298,6 +301,7 @@ clear json_text customConfig fnames cfg_out;
 try
     %% 4. Simulation
     hWait = [];
+    % Skip waitbar creation in headless / -nodisplay / -batch / -nojvm sessions to avoid GUI errors.
     if usejava('desktop')
         hWait = waitbar(0, 'Running Robustness Study...');
 
@@ -320,6 +324,8 @@ try
         target_workers = parcluster('local').NumWorkers;
     end
 
+    % SpmdEnabled=false avoids SPMD coupling overhead for pure parfor/parfeval workloads;
+    % restarting mismatched pools guarantees per-worker RAM budgeting (TARGET_MEMORY / num_workers) matches config.
     if isempty(pool)
         fprintf('Starting new parallel pool (%d workers)...\n', target_workers);
         pool = parpool(target_workers, 'SpmdEnabled', false);
@@ -398,6 +404,11 @@ end
 end
 
 function [log_folder, source] = get_writable_convergence_log_path()
+% GET_WRITABLE_CONVERGENCE_LOG_PATH - Resolves a writable log directory (Documents or tempdir fallback).
+%
+% Outputs:
+%   log_folder - (char) Verified writable directory path.
+%   source     - (char) Human-readable source label ('Documents (Persistent)' or 'TempDir (Fallback)').
 % Determine a valid location for log files.
 % Priority: 1. User Documents (Persistent), 2. TempDir (Fallback)
 
@@ -440,6 +451,10 @@ end
 end
 
 function delete_valid(h)
+% DELETE_VALID - onCleanup helper that safely deletes a waitbar/graphics handle if still valid.
+%
+% Inputs:
+%   h - Handle (or empty array) to validate and delete.
 if ~isempty(h) && isvalid(h)
     delete(h);
 end

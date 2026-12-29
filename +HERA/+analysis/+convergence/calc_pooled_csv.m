@@ -8,9 +8,25 @@ function calc_pooled_csv(results, modes, out_dir, ts_str)
 %   Aggregates raw simulation data (Errors, Costs, Fails) from all tested
 %   scenarios into a single global summary CSV file for final reporting.
 %
+% Workflow:
+%   1. Guard against single-scenario input and write the UTF-8 CSV header.
+%   2. Detect active methods and concatenate raw simulation vectors across all scenarios.
+%   3. Compute NaN-excluding error/cost summaries and total-denominator failure rates, then append CSV rows.
+%
+% Inputs:
+%   results - (struct array) Completed scenario result structs from simulate.m.
+%   modes   - {1 x K} cell array of mode name labels.
+%   out_dir - (char/string) Destination CSV directory.
+%   ts_str  - (char/string) Timestamp suffix for Pooled_Results_<ts>.csv.
+%
+% Outputs:
+%   None (writes Pooled_Results_<ts>.csv into out_dir).
+%
 % Author: Lukas von Erdmannsdorff
 
 
+%% 1. Guard & CSV Header Setup
+% Skip pooling when <= 1 scenario exists because Pooled_Results would duplicate Global_Summary.
 if isempty(results) || length(results) <= 1
     return;
 end
@@ -23,9 +39,11 @@ if pooled_fid == -1
     return;
 end
 
+% Two-phase write (fprintf header + writetable append) preserves exact column headers instead of Var1..VarN.
 fprintf(pooled_fid, 'Metric,Mode,Median_Error,IQR_Error,Error_Q1,Error_Q3,CI95_Lower,CI95_Upper,Min_Error,Max_Error,Median_Cost_B,IQR_Cost_B,Cost_Q1,Cost_Q3,Cost_CI95_Lower,Cost_CI95_Upper,Min_Cost,Max_Cost,Failure_Rate_Percent\n');
 fclose(pooled_fid);
 
+%% 2. Active Metric Detection & Data Pooling
 % Check across ALL scenarios (including 100%-failure methods where err is NaN but fail is true)
 [metric_names, metric_fields] = detect_active_metrics(results);
 
@@ -36,6 +54,8 @@ for m_id = 1:length(metric_fields)
     [~, n_modes] = size(results(1).(field).err);
 
     % Pre-allocate arrays for RAM efficiency
+    % Pool raw simulation draws directly (unweighted empirical distribution, not medians of medians);
+    % preallocation assumes equal n_sims_per_cond while slicing dynamically per scenario below.
     n_scenarios = length(results);
     n_sims_per_scenario = size(results(1).(field).err, 1);
     total_sims = n_scenarios * n_sims_per_scenario;
@@ -64,7 +84,10 @@ for m_id = 1:length(metric_fields)
             idx_start = idx_end + 1;
         end
 
+        %% 3. Summary Statistics & CSV Export
         % Calculate Stats
+        % summarize_vector_stats excludes NaNs (from worker/convergence exceptions) for error/cost percentiles,
+        % while fail_rate divides by all attempted simulations so failed runs remain counted in the denominator.
         e_stats = summarize_vector_stats(pooled_err);
         c_stats = summarize_vector_stats(pooled_cost);
 

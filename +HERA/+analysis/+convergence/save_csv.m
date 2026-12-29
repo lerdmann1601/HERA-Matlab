@@ -4,9 +4,21 @@ function save_csv(command, varargin)
 % Syntax:
 %   HERA.analysis.convergence.save_csv('config', modes, scenarios, params, out_dir, ts_str)
 %   HERA.analysis.convergence.save_csv('results', results, modes, out_dir, ts_str)
+%   HERA.analysis.convergence.save_csv(results, modes, out_dir, ts_str)  % Legacy struct-first form
 %
 % Description:
 %   Handles writing configuration setups and raw simulation results to structured CSV files.
+%
+% Workflow:
+%   1. Dispatch 'config', 'results', or legacy struct-first calls to the matching writer helper.
+%   2. Write exact UTF-8 CSV headers followed by appended writetable rows (idempotent/crash-safe).
+%
+% Inputs:
+%   command  - (char) Subcommand ('config' or 'results') or legacy results struct array.
+%   varargin - Arguments forwarded to save_config_csv or save_results_csv.
+%
+% Outputs:
+%   None (writes CSV files into out_dir).
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -27,18 +39,26 @@ function save_csv(command, varargin)
 end
 
 function save_config_csv(modes, scenarios, params, out_dir, ts_str)
+    % SAVE_CONFIG_CSV - Exports static Scenarios and Method_Parameters CSV tables once per study folder.
+    %
+    % Inputs:
+    %   modes, scenarios, params - Mode labels, scenario structs, and parameter sweep structs.
+    %   out_dir, ts_str          - Destination CSV folder and timestamp suffix.
     % Creates Configuration CSVs (Scenarios & Methods)
     scenarios_filename = fullfile(out_dir, sprintf('Scenarios_%s.csv', ts_str));
+    % Idempotency guard ensures static configuration CSVs are written only once per timestamped folder.
     if ~exist(scenarios_filename, 'file')
         try
             s_fid = fopen(scenarios_filename, 'w');
             if s_fid ~= -1
+                % Two-phase write (fprintf header + writetable append) preserves exact headers instead of Var1..VarN.
                 fprintf(s_fid, 'Index,Scenario_Name,n,Distribution,Data_Summary\n');
                 fclose(s_fid);
                 
                 s_T = cell(length(scenarios), 5);
                 for i = 1:length(scenarios)
                     sc = scenarios(i);
+                    % Replace embedded commas with semicolons so naive CSV parsers never split text fields.
                     clean_name = strrep(sc.name, ',', ';');
                     clean_dist = strrep(sc.Dist, ',', ';');
                     clean_summary = strrep(sc.DataSummary, ',', ';');
@@ -98,6 +118,13 @@ function save_config_csv(modes, scenarios, params, out_dir, ts_str)
 end
 
 function save_results_csv(results, modes, out_dir, ts_str)
+    % SAVE_RESULTS_CSV - Writes raw per-scenario CSVs and appends aggregated rows to Global_Summary.
+    %
+    % Inputs:
+    %   results - (struct array) Scenario simulation result structs.
+    %   modes   - {1 x K} mode name labels.
+    %   out_dir - (string) Destination CSV directory.
+    %   ts_str  - (string) Timestamp suffix.
     % Writes detailed and aggregated results for each scenario
     arguments
         results (:,1) struct
@@ -119,6 +146,7 @@ function save_results_csv(results, modes, out_dir, ts_str)
     global_filename = fullfile(out_dir, sprintf('Global_Summary_%s.csv', ts_str));
     
     % Check if file exists to determine if we need a header
+    % Append mode lets simulate.m persist each scenario incrementally so partial runs survive crashes.
     write_header = ~exist(global_filename, 'file');
     
     global_fid = fopen(global_filename, 'a', 'n', 'UTF-8'); % Open in Append mode
@@ -185,6 +213,7 @@ function save_results_csv(results, modes, out_dir, ts_str)
                         val_cost = cost_mat(sim_idx, mode_idx);
                         val_fail = fail_mat(sim_idx, mode_idx);
                         
+                        % Round errors/Cliff's d to 4 decimals and B-step costs/failure rates to 1 decimal for clean CSV readability.
                         t_T_raw(sim_idx, :) = {sim_idx, m_name, mode_name, round(val_err, 4), val_cost, val_fail};
                     end
                     writetable(cell2table(t_T_raw), filename, 'Delimiter', ',', 'WriteMode', 'Append', 'WriteVariableNames', false, 'QuoteStrings', true);
