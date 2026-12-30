@@ -359,6 +359,8 @@ class TestRuntimeWrapperDiaryBackfill(_RuntimeWrapperTestBase):
             "Ranking finished.",
             (self.base / "Ranking_20261214_120005_1" / "Ranking_20261214_120005_1.txt").read_text(encoding="utf-8"),
         )
+        # Whitespace-padded JSON paths in prepare/convergence must still resolve output_dir cleanly
+        self.assertIn(conv_auto_dir, self.rw._collect_base_dirs_from_start_args(("prepare", f"  {conv_cfg_json}  ")))
 
     def test_explicit_stdout_and_background_options_bypass_capture(self) -> None:
         """Verifies explicit ``stdout=...``/``stderr=...``, ``None``, and ``background=True`` pass through untouched."""

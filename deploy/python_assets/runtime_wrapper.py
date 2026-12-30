@@ -103,17 +103,16 @@ def _collect_base_dirs_from_start_args(args: Sequence[Any]) -> List[Path]:
             key = str(args[idx]).strip().lower()
             val = args[idx + 1]
             if key == "configfile" and isinstance(val, (str, Path)):
-                cfg_out = _extract_output_dir_from_config_file(str(val))
+                val_str = str(val).strip()
+                cfg_out = _extract_output_dir_from_config_file(val_str) if val_str else None
                 if cfg_out is not None:
                     dirs.append(cfg_out)
-            elif key == "convergence" and isinstance(val, (str, Path)) and str(val).lower().endswith(".json"):
-                cfg_out = _extract_output_dir_from_config_file(str(val))
-                if cfg_out is not None:
-                    dirs.append(cfg_out)
-            elif key == "prepare" and isinstance(val, (str, Path)) and str(val).lower().endswith(".json"):
-                cfg_out = _extract_output_dir_from_config_file(str(val))
-                if cfg_out is not None:
-                    dirs.append(cfg_out)
+            elif key in ("convergence", "prepare") and isinstance(val, (str, Path)):
+                val_str = str(val).strip()
+                if val_str.lower().endswith(".json"):
+                    cfg_out = _extract_output_dir_from_config_file(val_str)
+                    if cfg_out is not None:
+                        dirs.append(cfg_out)
             elif key == "logpath" and isinstance(val, (str, Path)):
                 val_str = str(val).strip()
                 if val_str and val_str.lower() != "interactive":

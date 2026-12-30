@@ -19,6 +19,8 @@ import seaborn as sns
 
 from .config import (
     DEFAULT_CANDIDATES,
+    DEFAULT_CORRELATION,
+    DEFAULT_EFFECT,
     DEFAULT_NOISE,
     DEFAULT_SAMPLE_SIZE,
     SUITE_CORE,
@@ -519,12 +521,21 @@ def plot_pooled_sensitivity_summary(
         else (df["Candidates"].dropna().iloc[0] if has_cands else DEFAULT_CANDIDATES)
     )
     cand_mask = (df["Candidates"] == ref_N) if has_cands else True
+    # Match summaries.py core-baseline stratification so non-baseline Core rows never leak into sensitivity panels.
+    core_baseline_mask = (
+        (df["Suite"] == SUITE_CORE)
+        & cand_mask
+        & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE)
+        & (df["Noise"] == DEFAULT_NOISE)
+        & ((df["EffectMagnitude"] == DEFAULT_EFFECT) if "EffectMagnitude" in df.columns else True)
+        & ((df["Correlation"] == DEFAULT_CORRELATION) if "Correlation" in df.columns else True)
+    )
 
     # Panel 1: Effect Magnitude (Small, Medium, Large)
     order_eff = ["Small", "Medium", "Large"]
     sub_eff = df[
         (df["Suite"].isin(["EffectSensitivity", SUITE_EFFECT]) & (df["EffectMagnitude"].isin(order_eff))) |
-        ((df["Suite"] == SUITE_CORE) & cand_mask & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) & (df["Noise"] == DEFAULT_NOISE))
+        core_baseline_mask
     ]
     if not sub_eff.empty:
         sns.barplot(
@@ -543,7 +554,7 @@ def plot_pooled_sensitivity_summary(
     # Panel 2: Correlation Sensitivity (rho = 0.0 vs rho = 0.5)
     sub_corr = df[
         (df["Suite"].isin(["CorrelationSensitivity", SUITE_CORRELATION]) & (df["Correlation"].isin([0.0, 0.5]))) |
-        ((df["Suite"] == SUITE_CORE) & cand_mask & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) & (df["Noise"] == DEFAULT_NOISE))
+        core_baseline_mask
     ].copy()
     if not sub_corr.empty:
         sub_corr["CorrelationLabel"] = sub_corr["Correlation"].map({0.0: r"Independent ($\rho = 0.0$)", 0.5: r"Correlated ($\rho = 0.5$)"})

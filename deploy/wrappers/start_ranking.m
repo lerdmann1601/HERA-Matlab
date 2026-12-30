@@ -45,7 +45,7 @@ function start_ranking(varargin)
             val = varargin{idx + 1};
             if strcmpi(key_str, 'prepare')
                 is_scalar_text = ischar(val) || (isstring(val) && isscalar(val));
-                if ~is_scalar_text || ~endsWith(char(val), '.json', 'IgnoreCase', true)
+                if ~is_scalar_text || ~endsWith(strtrim(char(val)), '.json', 'IgnoreCase', true)
                     error('HERA:PythonWrapper:InteractiveNotSupported', ...
                         ['Interactive prepare mode is not supported via the Python interface. ', ...
                          'Pass ''prepare'', ''path/to/prepare_config.json'' or use prepare_data(config_dict).']);

@@ -203,17 +203,23 @@ def main() -> None:
     t0 = time.time()
     
     import multiprocessing as mp
-    with ProcessPoolExecutor(max_workers=num_workers, mp_context=mp.get_context("spawn")) as pool:
-        futures = [pool.submit(evaluate_single_trial, t) for t in tasks]
-        for f in as_completed(futures):
-            res = f.result()
-            completed += 1
-            if res:
-                append_results_to_csv(out_csv, res, expected_cols=CANDIDATE_RANK_COLUMNS)
-            elapsed = time.time() - t0
-            pace = elapsed / completed
-            rem = pace * (total_tasks - completed)
-            print(f"[{completed:02d}/{total_tasks:02d}] Completed trial in {pace:.1f}s/trial | Est. remaining: {rem:.0f}s", flush=True)
+    import shutil
+    temp_root = BASE_DIR / "temp_stability_eval"
+    try:
+        with ProcessPoolExecutor(max_workers=num_workers, mp_context=mp.get_context("spawn")) as pool:
+            futures = [pool.submit(evaluate_single_trial, t) for t in tasks]
+            for f in as_completed(futures):
+                res = f.result()
+                completed += 1
+                if res:
+                    append_results_to_csv(out_csv, res, expected_cols=CANDIDATE_RANK_COLUMNS)
+                elapsed = time.time() - t0
+                pace = elapsed / completed
+                rem = pace * (total_tasks - completed)
+                print(f"[{completed:02d}/{total_tasks:02d}] Completed trial in {pace:.1f}s/trial | Est. remaining: {rem:.0f}s", flush=True)
+    finally:
+        # Remove the shared temporary parent folder once all workers exit (zero leftover scratch dirs).
+        shutil.rmtree(temp_root, ignore_errors=True)
 
     print(f"[Done] Multi-scale candidate rank data saved to: {out_csv}")
     
@@ -223,12 +229,16 @@ def main() -> None:
     except ImportError:
         import plot_results
     plots_dir.mkdir(parents=True, exist_ok=True)
+    fig10_path = plots_dir / "middle_field_rank_stability.png"
     plot_results.plot_candidate_rank_stability(
-        plots_dir / "middle_field_rank_stability.png",
+        fig10_path,
         out_csv,
         noise_filter=None
     )
-    print(f"[Done] Figure 10 re-rendered with all 3 scales: {plots_dir / 'middle_field_rank_stability.png'}")
+    if fig10_path.exists():
+        print(f"[Done] Figure 10 re-rendered with all 3 scales: {fig10_path}")
+    else:
+        print(f"[Warning] Figure 10 was skipped because no valid stability trials were recorded in: {out_csv}")
 
 if __name__ == "__main__":
     main()
