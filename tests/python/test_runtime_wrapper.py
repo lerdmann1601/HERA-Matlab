@@ -121,15 +121,23 @@ class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
         self.assertEqual(captured["start_args"], ("configFile", "/tmp/c.json"))
 
     def test_complex_array_rejected(self) -> None:
-        """Verifies complex-valued NumPy arrays fail fast with ``TypeError``."""
+        """Verifies complex NumPy arrays, Python scalars, and Pandas objects fail fast with ``TypeError``."""
 
         class _Dummy:
             def run_ranking(self, cfg, **kwargs):
                 return cfg
 
         hera = self.rw.HeraSmartWrapper(_Dummy())
-        with self.assertRaises(TypeError):
-            hera.run_ranking({"custom_data": [np.array([[1 + 2j, 3 + 4j]])]})
+        for bad_payload in (
+            {"custom_data": [np.array([[1 + 2j, 3 + 4j]])]},
+            {"seed": 1 + 2j},
+            {"custom_data": [pd.DataFrame({"A": [1 + 2j, 3 + 0j], "B": [4.0, 5.0]})]},
+            {"alphas": pd.Series([0.05 + 1j, 0.01])},
+            {"alphas": pd.Index([0.05 + 1j, 0.01])},
+        ):
+            with self.subTest(payload=list(bad_payload.keys())):
+                with self.assertRaises(TypeError):
+                    hera.run_ranking(bad_payload)
 
     def test_prepare_data_marshaling_and_return_conversion(self) -> None:
         """Verifies ``prepare_data`` marshals NumPy/Pandas/Path/None inputs and converts outputs back to NumPy."""
@@ -191,6 +199,13 @@ class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
         self.assertEqual(captured["cfg"], str(Path("~/prepare_config.json").expanduser()))
         self.assertIs(captured["kwargs"]["stdout"], custom_out)
         self.assertIs(captured["kwargs"]["stderr"], custom_err)
+
+        # 3. _extract_output_dir_from_config_file expands '~' paths cleanly
+        with tempfile.TemporaryDirectory() as td:
+            cfg_tilde = Path(td) / "tilde_cfg.json"
+            cfg_tilde.write_text(json.dumps({"userInput": {"output_dir": "~/hera_tilde_test"}}), encoding="utf-8")
+            extracted = self.rw._extract_output_dir_from_config_file(str(cfg_tilde))
+            self.assertEqual(extracted, Path("~/hera_tilde_test").expanduser())
 
 
 class _DiaryMockHera:

@@ -72,7 +72,7 @@ class _TeeStringIO(io.StringIO):
 def _extract_output_dir_from_config_file(config_path: str) -> Optional[Path]:
     """Safely extracts ``output_dir`` from a HERA batch or convergence JSON config file."""
     try:
-        raw = Path(config_path).read_text(encoding="utf-8")
+        raw = Path(config_path).expanduser().read_text(encoding="utf-8")
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             return None
@@ -463,6 +463,9 @@ class HeraSmartWrapper:
         if isinstance(data, dict):
             return {k: self._convert_numpy_to_matlab(v, key=k) for k, v in data.items()}
 
+        if isinstance(data, complex):
+            raise TypeError("Complex numeric inputs are not supported by HERA.")
+
         if HAS_NUMPY and isinstance(data, np.generic):
             if isinstance(data, np.complexfloating):
                 raise TypeError("Complex numeric inputs are not supported by HERA.")
@@ -484,6 +487,14 @@ class HeraSmartWrapper:
 
         # Handle Pandas Types (DataFrame, Series, Index — numeric and string labels)
         if HAS_PANDAS and isinstance(data, (pd.DataFrame, pd.Series, pd.Index)):
+            # Fail fast on complex Pandas dtypes BEFORE to_numpy(dtype=np.float64), which otherwise
+            # silently discards imaginary parts with only a ComplexWarning.
+            if isinstance(data, pd.DataFrame):
+                if any(pd.api.types.is_complex_dtype(dt) for dt in data.dtypes):
+                    raise TypeError("Complex Pandas inputs are not supported by HERA.")
+            elif pd.api.types.is_complex_dtype(data.dtype):
+                raise TypeError("Complex Pandas inputs are not supported by HERA.")
+
             if isinstance(data, pd.Index):
                 if pd.api.types.is_numeric_dtype(data.dtype) and not pd.api.types.is_bool_dtype(data.dtype):
                     arr_idx = data.to_numpy(dtype=np.float64, na_value=np.nan)

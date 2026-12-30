@@ -17,6 +17,7 @@ from scipy import stats
 from ..config import (
     BINARY_METRIC_COLS,
     DEFAULT_CANDIDATES,
+    DEFAULT_CORRELATION,
     DEFAULT_NOISE,
     DEFAULT_SAMPLE_SIZE,
     METRIC_COLS,
@@ -49,6 +50,7 @@ def _mask_sample_size_slice(
         and (sample_size == DEFAULT_SAMPLE_SIZE)
         & (df["Suite"] == SUITE_CORE)
         & (df["Candidates"] == DEFAULT_CANDIDATES)
+        & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE)
         & (df["Noise"] == DEFAULT_NOISE)
     )
 
@@ -59,6 +61,7 @@ def _mask_effect_slice(
     has_core_baseline_cols: bool
 ) -> pd.Series:
     """Builds boolean filter mask for effect size sensitivity stratification."""
+    has_corr_col = "Correlation" in df.columns
     return (
         df["Suite"].isin(["EffectSensitivity", SUITE_EFFECT])
         & (df["EffectMagnitude"] == effect_magnitude)
@@ -69,6 +72,8 @@ def _mask_effect_slice(
         & (df["Candidates"] == DEFAULT_CANDIDATES)
         & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE)
         & (df["Noise"] == DEFAULT_NOISE)
+        & (df["EffectMagnitude"] == "Medium")
+        & ((df["Correlation"] == DEFAULT_CORRELATION) if has_corr_col else True)
     )
 
 
@@ -78,6 +83,7 @@ def _mask_correlation_slice(
     has_core_baseline_cols: bool
 ) -> pd.Series:
     """Builds boolean filter mask for inter-metric correlation stratification."""
+    has_eff_col = "EffectMagnitude" in df.columns
     return (
         df["Suite"].isin(["CorrelationSensitivity", SUITE_CORRELATION])
         & (df["Correlation"] == correlation)
@@ -88,6 +94,8 @@ def _mask_correlation_slice(
         & (df["Candidates"] == DEFAULT_CANDIDATES)
         & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE)
         & (df["Noise"] == DEFAULT_NOISE)
+        & (df["Correlation"] == 0.0)
+        & ((df["EffectMagnitude"] == "Medium") if has_eff_col else True)
     )
 
 

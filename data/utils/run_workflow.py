@@ -59,23 +59,54 @@ CURRENT_OS = platform.system()
 if CURRENT_OS == "Darwin":
     DEFAULT_DEPLOY_DIR = REPO_ROOT / "release" / "macos"
     DEFAULT_EXE_NAME = "run_HERA_Runtime.sh"
-    DEFAULT_MCR_PATH = "/Applications/MATLAB_R2025b.app" 
+    DEFAULT_MCR_CANDIDATES = [
+        "/Applications/MATLAB/MATLAB_Runtime/R2025b",
+        "/Applications/MATLAB/MATLAB_Runtime/v252",
+        "/Applications/MATLAB_R2025b.app",
+        "/usr/local/MATLAB/MATLAB_Runtime/R2025b",
+    ]
+    DEFAULT_MCR_PATH = DEFAULT_MCR_CANDIDATES[0]
 elif CURRENT_OS == "Windows":
     DEFAULT_DEPLOY_DIR = REPO_ROOT / "release" / "windows"
     DEFAULT_EXE_NAME = "HERA_Runtime.exe"
-    DEFAULT_MCR_PATH = r"C:\Program Files\MATLAB\R2025b"
+    DEFAULT_MCR_CANDIDATES = [
+        r"C:\Program Files\MATLAB\MATLAB Runtime\R2025b",
+        r"C:\Program Files\MATLAB\R2025b",
+    ]
+    DEFAULT_MCR_PATH = DEFAULT_MCR_CANDIDATES[0]
 elif CURRENT_OS == "Linux":
     DEFAULT_DEPLOY_DIR = REPO_ROOT / "release" / "linux"
     DEFAULT_EXE_NAME = "run_HERA_Runtime.sh"
-    DEFAULT_MCR_PATH = "/usr/local/MATLAB/R2025b"
+    DEFAULT_MCR_CANDIDATES = [
+        "/usr/local/MATLAB/MATLAB_Runtime/R2025b",
+        "/opt/MATLAB/MATLAB_Runtime/R2025b",
+        "/usr/local/MATLAB/R2025b",
+        "/opt/MATLAB/R2025b",
+    ]
+    DEFAULT_MCR_PATH = DEFAULT_MCR_CANDIDATES[0]
 else:
     DEFAULT_DEPLOY_DIR = REPO_ROOT / "release"
     DEFAULT_EXE_NAME = "run_HERA_Runtime.sh"
+    DEFAULT_MCR_CANDIDATES = []
     DEFAULT_MCR_PATH = ""
 
 HERA_DEPLOY_DIR_ENV = os.environ.get("HERA_DEPLOY_DIR")
 HERA_EXECUTABLE_NAME_ENV = os.environ.get("HERA_EXECUTABLE_NAME")
 HERA_MCR_PATH_ENV = os.environ.get("HERA_MCR_PATH")
+
+
+def _resolve_mcr_path() -> str:
+    """Resolves the MATLAB Runtime R2025b path from env overrides or standard Runtime/MATLAB directories."""
+    for env_key in ("HERA_MCR_PATH", "HERA_MATLAB_RUNTIME"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+    if HERA_MCR_PATH_ENV:
+        return HERA_MCR_PATH_ENV
+    for cand in DEFAULT_MCR_CANDIDATES:
+        if Path(cand).is_dir():
+            return cand
+    return DEFAULT_MCR_PATH
 
 METRIC_NAMES = ["OC", "CNR", "SNR"]
 RANKING_MODE = "M1_M2_M3"
@@ -281,9 +312,12 @@ class HERAWorkflow:
                 return exe_path
                 
         # 3. Fallback: HERA_Launcher.command (Mac specific)
-        launcher_path = REPO_ROOT / "release" / "macos" / "HERA_Launcher.command"
-        if launcher_path.exists():
-            return launcher_path
+        for launcher_path in (
+            REPO_ROOT / "release" / "macos" / "HERA_Launcher.command",
+            REPO_ROOT / "deploy" / "output" / "matlab" / "HERA_Launcher.command",
+        ):
+            if launcher_path.exists():
+                return launcher_path
 
         # 4. Fallback: Check for MATLAB executable in PATH
         matlab_path = shutil.which("matlab")
@@ -328,10 +362,13 @@ class HERAWorkflow:
             except Exception as e:
                 logging.error(f"[Error] Python Package Execution Failed: {e}")
                 logging.info(" -> Falling back to Executable/MATLAB...")
+                # Disable broken package handle so subsequent iterations fall back directly instead of re-failing init.
+                if self._hera_instance is None:
+                    self._hera_package = None
         
         # --- Priority 2 & 3: Executable or MATLAB ---
         hera_cmd = self.find_executable()
-        mcr_path = HERA_MCR_PATH_ENV or DEFAULT_MCR_PATH
+        mcr_path = _resolve_mcr_path()
 
         if not hera_cmd:
              logging.error(f"\n[Error] HERA executable NOT found and MATLAB is NOT in the system path!")
@@ -362,25 +399,31 @@ class HERAWorkflow:
                 result = subprocess.run(cmd, capture_output=True, text=True)
                 if result.returncode != 0:
                     logging.error("[Error] HERA Runtime Failed!")
-                    logging.error(result.stderr) # Log stderr on failure
+                    if result.stderr and result.stderr.strip():
+                        logging.error(result.stderr.strip())
+                    if result.stdout and result.stdout.strip():
+                        logging.error(result.stdout.strip())
                     return False
                 return True
             except OSError as e: # Catch specific OS error for subprocess
                 logging.error(f"[Error] Execution Exception: {e}")
                 return False
         else:
-            # Local MATLAB
+            # Local MATLAB (escape single quotes and use session-scoped addpath instead of setup_HERA/savepath)
             repo_root = REPO_ROOT.resolve()
-            matlab_cmd_str = f"setup_HERA; HERA.start_ranking('configFile', '{config_path}');"
+            escaped_cfg = str(config_path.resolve()).replace("'", "''")
+            matlab_cmd_str = f"addpath(pwd); HERA.start_ranking('configFile', '{escaped_cfg}');"
             cmd = [str(hera_cmd), "-batch", matlab_cmd_str]
             
             try:
                 result = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
                 if result.returncode != 0:
-                     logging.error("[Error] MATLAB Execution Failed!")
-                     logging.error(result.stderr)
-                     # logging.info(result.stdout) # Optional: uncomment to debug stdout
-                     return False
+                    logging.error("[Error] MATLAB Execution Failed!")
+                    if result.stderr and result.stderr.strip():
+                        logging.error(result.stderr.strip())
+                    if result.stdout and result.stdout.strip():
+                        logging.error(result.stdout.strip())
+                    return False
                 return True
             except OSError as e:
                 logging.error(f"[Error] MATLAB subprocess error: {e}")
@@ -398,7 +441,9 @@ class HERAWorkflow:
         if not result_folder.exists():
             return None
         
-        timestamp_dirs = sorted([d for d in result_folder.iterdir() if d.is_dir()])
+        timestamp_dirs = sorted([d for d in result_folder.iterdir() if d.is_dir() and d.name.startswith("Ranking_")])
+        if not timestamp_dirs:
+            timestamp_dirs = sorted([d for d in result_folder.iterdir() if d.is_dir()])
         if not timestamp_dirs:
             return None
             
@@ -571,6 +616,7 @@ class HERAWorkflow:
         # Identify Overlaps
         to_keep_indices: set[int] = set()
         first_overlap_index: int = -1
+        checked_pairs = 0
         
         for i, res in enumerate(results):
             g_stats = res["Stats"].get("Method G", {})
@@ -579,6 +625,7 @@ class HERAWorkflow:
             if not (g_stats and b_stats and "ci_min" in g_stats and "ci_max" in g_stats and "ci_min" in b_stats and "ci_max" in b_stats):
                 logging.warning(f" [Warning] Skipping overlap check for Alpha {res['Alpha']} due to missing Method G or B stats.")
                 continue
+            checked_pairs += 1
 
             # Check overlap: max(min_A, min_B) <= min(max_A, max_B)
             lower = max(g_stats["ci_min"], b_stats["ci_min"])
@@ -591,6 +638,12 @@ class HERAWorkflow:
                 to_keep_indices.add(i)
                 if first_overlap_index == -1:
                     first_overlap_index = i
+
+        if checked_pairs == 0:
+            # Never delete result folders when target reference methods are absent from the dataset.
+            logging.warning(" [Warning] Neither Method G nor Method B CI stats were found; preserving all result folders and skipping pruning.")
+            self.plot_curve(results, first_overlap_index=-1, all_results=results)
+            return
         # Transition Point Logic:
         # If we found an overlap at index N, we also want to keep N-1 (Result just before overlap).    
         if first_overlap_index > 0:
@@ -652,19 +705,32 @@ class HERAWorkflow:
             rows.append(row)
             
         df = pd.DataFrame(rows).sort_values(by="Alpha", ascending=True)
-        
-        # Plot Method G
-        plt.plot(df["Alpha"], df["Rank_G"], label="Method G", color="blue", marker="o")
-        plt.fill_between(df["Alpha"], df["CI_Min_G"], df["CI_Max_G"], color="blue", alpha=0.2)
-        
-        # Plot Method B
-        plt.plot(df["Alpha"], df["Rank_B"], label="Method B", color="green", marker="x", linestyle="--")
-        plt.fill_between(df["Alpha"], df["CI_Min_B"], df["CI_Max_B"], color="green", alpha=0.2)
-        
-        # Plot Method D
-        if "Rank_D" in df.columns and not df["Rank_D"].isnull().all():
-             plt.plot(df["Alpha"], df["Rank_D"], label="Method D", color="red", marker="^", linestyle=":")
-             plt.fill_between(df["Alpha"], df["CI_Min_D"], df["CI_Max_D"], color="red", alpha=0.15)
+
+        fig = plt.figure()
+        plotted_any = False
+        # Guard each series against all-null columns so non-Example-2 datasets never crash fill_between.
+        for label, r_col, lo_col, hi_col, color, marker, ls, fill_alpha in (
+            ("Method G", "Rank_G", "CI_Min_G", "CI_Max_G", "blue", "o", "-", 0.2),
+            ("Method B", "Rank_B", "CI_Min_B", "CI_Max_B", "green", "x", "--", 0.2),
+            ("Method D", "Rank_D", "CI_Min_D", "CI_Max_D", "red", "^", ":", 0.15),
+        ):
+            if r_col in df.columns and not df[r_col].isnull().all():
+                sub = df.dropna(subset=[r_col])
+                plt.plot(sub["Alpha"], pd.to_numeric(sub[r_col]), label=label, color=color, marker=marker, linestyle=ls)
+                if lo_col in sub.columns and hi_col in sub.columns and not sub[[lo_col, hi_col]].isnull().any().any():
+                    plt.fill_between(
+                        sub["Alpha"],
+                        pd.to_numeric(sub[lo_col]),
+                        pd.to_numeric(sub[hi_col]),
+                        color=color,
+                        alpha=fill_alpha,
+                    )
+                plotted_any = True
+
+        if not plotted_any:
+            plt.close(fig)
+            logging.info("[Info] No Method G/B/D rank data available to plot.")
+            return
              
         # Add Overlap Line
         if all_results and first_overlap_index >= 0:
@@ -692,6 +758,7 @@ class HERAWorkflow:
         
         save_path = self.results_dir / "stability_curve.png"
         plt.savefig(save_path, dpi=300)
+        plt.close(fig)
         logging.info(f" -> Optimization Curve saved to: {save_path}")
 
 if __name__ == "__main__":

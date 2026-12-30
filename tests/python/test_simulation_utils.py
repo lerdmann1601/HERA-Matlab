@@ -59,12 +59,36 @@ class TestSimulationUtils(unittest.TestCase):
                         "RankDisplacement": 0.0,
                         "TopChoiceRankRegret": 0.0,
                     })
+        # Add non-baseline Core rows (SampleSize=25, Correlation=0.5, EffectMagnitude='Large') that must never leak into baseline slices
+        for it in range(3):
+            rows.append({
+                "Suite": "Core",
+                "Candidates": 12,
+                "SampleSize": 25,
+                "Noise": 4.0,
+                "EffectMagnitude": "Large",
+                "Correlation": 0.5,
+                "Iteration": it,
+                "Method": "HERA",
+                "TopChoice": 0.0,
+                "CompleteRank": 0.0,
+                "KendallTau": 0.1,
+                "SpearmanRho": 0.1,
+                "FalseSuperiority": 0.0,
+                "CompensatoryError": 0.0,
+                "RankDisplacement": 0.0,
+                "TopChoiceRankRegret": 0.0,
+            })
         df = pd.DataFrame(rows)
         bs = compute_benchmark_summary(df)
         for label in ("Cohort Sample Size (n = 25)", "Cohort Sample Size (n = 100)"):
             sub = bs[bs["Benchmark_Suite"] == label]
             self.assertEqual(int(sub["N_Trials"].iloc[0]), 5, f"{label} mixed N!=12 trials")
             self.assertEqual(float(sub["TopChoice_Rate (%)"].iloc[0]), 100.0)
+        # Non-baseline Core row (n=25, Large, rho=0.5) must not appear in Cohort n=50, Medium effect, or rho=0.0 slices
+        self.assertTrue(bs[bs["Benchmark_Suite"] == "Cohort Sample Size (n = 50)"].empty)
+        self.assertTrue(bs[bs["Benchmark_Suite"] == "Effect Size: Medium (d ~ 0.50)"].empty)
+        self.assertTrue(bs[bs["Benchmark_Suite"] == "Inter-Metric Correlation (rho = 0.0)"].empty)
 
         det = compute_detailed_pooled_statistics(df)
         for tag in ("Cohort_n_25", "Cohort_n_100"):
@@ -72,41 +96,123 @@ class TestSimulationUtils(unittest.TestCase):
             self.assertEqual(int(sub["N_Trials"].iloc[0]), 5)
 
     def test_config_modes_and_engine_repo_root(self) -> None:
-        """Verifies ``BASE_DIR`` resolves the repository root and ``apply_method_overrides`` updates config and env."""
-        from simulation.config import BASE_DIR, HERA_CONFIG, apply_method_overrides
+        """Verifies ``BASE_DIR``, TOPSIS weight normalization, ``apply_method_overrides``, and HERA metric slicing."""
+        from simulation.config import BASE_DIR, HERA_CONFIG, TOPSIS_WEIGHTS, apply_method_overrides
+        from simulation.mcdm import run_hera_ranking, run_topsis_baseline
 
         # Verify repo root resolved by engine.py contains +HERA
         self.assertTrue((BASE_DIR.parent.parent / "+HERA").is_dir())
 
         with self.assertRaises(ValueError):
             apply_method_overrides(hera_mode="M1_M3A_M3B")
+        with self.assertRaises(ValueError):
+            apply_method_overrides(topsis_weights=[-0.1, 0.6, 0.5])
+        with self.assertRaises(ValueError):
+            apply_method_overrides(topsis_weights=[0.5, 0.5])
 
         orig_mode = HERA_CONFIG["ranking_mode"]
         orig_env = os.environ.get("HERA_SIM_RANKING_MODE")
+        orig_weights = TOPSIS_WEIGHTS.copy()
         try:
-            for mode in ("M1_M3A", "M1_M3B", "M1_M3B_M3B", "M1_POOLED", "M1_M2_M3"):
-                with self.subTest(mode=mode):
-                    apply_method_overrides(hera_mode=mode)
-                    self.assertEqual(HERA_CONFIG["ranking_mode"], mode)
-                    self.assertEqual(os.environ.get("HERA_SIM_RANKING_MODE"), mode)
+            apply_method_overrides(topsis_weights=[2.0, 2.0, 1.0])
+            np.testing.assert_allclose(TOPSIS_WEIGHTS, [0.4, 0.4, 0.2])
+
+            # run_topsis_baseline normalizes explicit unnormalized weights cleanly (dict maps candidate -> [n_samples x 3])
+            topsis_data = {
+                "C1": np.array([[10.0, 9.0, 7.0], [11.0, 8.0, 6.0]]),
+                "C2": np.array([[5.0, 4.0, 2.0], [6.0, 3.0, 1.0]]),
+            }
+            self.assertEqual(
+                run_topsis_baseline(topsis_data, weights=np.array([2.0, 2.0, 1.0])),
+                run_topsis_baseline(topsis_data, weights=np.array([0.4, 0.4, 0.2])),
+            )
+
+            # run_hera_ranking must slice metric_names to exact mode count, merge partial config, and forward extra keys
+            import json
+            import tempfile
+
+            captured_cfgs = []
+
+            class _MockExecutor:
+                def run(self, cfg_path: Path) -> None:
+                    payload = json.loads(cfg_path.read_text(encoding="utf-8"))
+                    captured_cfgs.append(payload["userInput"])
+                    out_dir = Path(payload["userInput"]["output_dir"]) / "Ranking_20260101_000000" / "Output"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    (out_dir / "data_20260101_000000.json").write_text(
+                        json.dumps({"dataset_names": ["C1", "C2"], "results": {"final_rank": [1, 2]}}),
+                        encoding="utf-8",
+                    )
+
+            mock_exec = _MockExecutor()
+            with tempfile.TemporaryDirectory() as td:
+                in_dir = Path(td) / "in"
+                in_dir.mkdir()
+                for m_stem in ("M1", "M2", "M3"):
+                    (in_dir / f"{m_stem}.csv").write_text("Subject_ID,C1,C2\nS1,1,2\n", encoding="utf-8")
+                out_dir = Path(td) / "out"
+                for mode, exp_metrics in (
+                    ("M1", ["M1"]),
+                    ("M1_M2", ["M1", "M2"]),
+                    ("M1_M3A", ["M1", "M2"]),
+                    ("M1_M3B", ["M1", "M2"]),
+                    ("M1_M2_M3", ["M1", "M2", "M3"]),
+                    ("M1_M3B_M3B", ["M1", "M2", "M3"]),
+                    ("M1_POOLED", ["M1", "M2", "M3"]),
+                ):
+                    with self.subTest(mode=mode):
+                        apply_method_overrides(hera_mode=mode)
+                        self.assertEqual(HERA_CONFIG["ranking_mode"], mode)
+                        self.assertEqual(os.environ.get("HERA_SIM_RANKING_MODE"), mode)
+                        captured_cfgs.clear()
+                        ranks = run_hera_ranking(
+                            mock_exec,
+                            in_dir,
+                            out_dir,
+                            seed=42,
+                            hera_config={"ranking_mode": mode, "num_workers": "auto", "alphas": [0.05] * len(exp_metrics)},
+                        )
+                        self.assertEqual(ranks, {"C1": 1, "C2": 2})
+                        sent = captured_cfgs[-1]
+                        self.assertEqual(sent["metric_names"], exp_metrics)
+                        self.assertEqual(sent["num_workers"], "auto")
+                        self.assertEqual(sent["manual_B_thr"], HERA_CONFIG["manual_B_thr"])
+                        self.assertEqual(sent["alphas"], [0.05] * len(exp_metrics))
         finally:
             HERA_CONFIG["ranking_mode"] = orig_mode
+            apply_method_overrides(topsis_weights=orig_weights)
             if orig_env is None:
                 os.environ.pop("HERA_SIM_RANKING_MODE", None)
             else:
                 os.environ["HERA_SIM_RANKING_MODE"] = orig_env
 
     def test_run_workflow_includes_ranking_mode(self) -> None:
-        """Verifies ``HERAWorkflow.create_hera_config`` includes the configured ``ranking_mode``."""
+        """Verifies ``HERAWorkflow`` propagates ``ranking_mode`` and aborts destructive pruning when G/B are absent."""
+        import tempfile
         import run_workflow
 
         wf = run_workflow.HERAWorkflow()
         cfg = wf.create_hera_config(Path("/tmp/in"), Path("/tmp/out"))
         self.assertEqual(cfg["userInput"]["ranking_mode"], run_workflow.RANKING_MODE)
 
+        # Missing Method G/B must skip folder deletion and not crash plot_curve
+        with tempfile.TemporaryDirectory() as td:
+            f1 = Path(td) / "alpha_090"
+            f2 = Path(td) / "alpha_080"
+            f1.mkdir()
+            f2.mkdir()
+            wf.prune_and_plot([
+                {"Alpha": 0.90, "Folder": f1, "Stats": {"Method X": {"rank": 1, "ci_min": 1, "ci_max": 2}}},
+                {"Alpha": 0.80, "Folder": f2, "Stats": {"Method X": {"rank": 1, "ci_min": 1, "ci_max": 2}}},
+            ])
+            self.assertTrue(f1.is_dir() and f2.is_dir(), "Folders must never be deleted when Method G/B are absent")
+
     def test_synthesis_baseline_gradient_spans_exact_endpoints(self) -> None:
-        """Verifies middle-field baseline gradient spans exact endpoints C6=76.0 to C11=68.0."""
+        """Verifies middle-field baseline gradient spans exact endpoints C6=76.0 to C11=68.0 and rejects N < 6."""
         from simulation.synthesis import get_ground_truth_means
+
+        with self.assertRaises(ValueError):
+            get_ground_truth_means("Core", 4, delta=5.0)
 
         means, true_order = get_ground_truth_means("Core Benchmark", 12, delta=2.0)
         self.assertEqual(len(true_order), 12)

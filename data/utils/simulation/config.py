@@ -97,9 +97,19 @@ HERA_CONFIG: Dict[str, Any] = {
 }
 
 
+def _validate_and_normalize_topsis_weights(parsed: np.ndarray, expected_len: int = 3) -> np.ndarray:
+    """Validates and normalizes a 1D TOPSIS weight vector so weights sum strictly to 1.0."""
+    arr = np.asarray(parsed, dtype=np.float64)
+    if arr.ndim != 1 or arr.size != expected_len or not np.all(np.isfinite(arr)) or np.any(arr < 0) or float(np.sum(arr)) <= 0.0:
+        raise ValueError(
+            f"Invalid TOPSIS weights {arr.tolist()}: expected {expected_len} finite non-negative weights with positive sum."
+        )
+    return arr / float(np.sum(arr))
+
+
 def _parse_topsis_weights(raw_weights: str) -> np.ndarray:
     """
-    Parses a comma- or whitespace-separated weight string into a float64 NumPy array.
+    Parses and normalizes a comma- or whitespace-separated weight string into a float64 NumPy array.
 
     Syntax:
         weights = _parse_topsis_weights(raw_weights)
@@ -108,12 +118,12 @@ def _parse_topsis_weights(raw_weights: str) -> np.ndarray:
         raw_weights (str): Weight specification string (e.g., '0.4,0.4,0.2').
 
     Returns:
-        np.ndarray: 1D float64 criteria weight vector.
+        np.ndarray: Normalized 1D float64 criteria weight vector of length 3.
     """
     parts = [p.strip() for p in raw_weights.replace(",", " ").split() if p.strip()]
     if not parts:
         return np.array([0.4, 0.4, 0.2], dtype=np.float64)
-    return np.array([float(x) for x in parts], dtype=np.float64)
+    return _validate_and_normalize_topsis_weights(np.array([float(x) for x in parts], dtype=np.float64))
 
 
 # Baseline weights for TOPSIS: [0.4, 0.4, 0.2] reflecting hierarchical criteria prioritization
@@ -185,11 +195,7 @@ def apply_method_overrides(
         if isinstance(topsis_weights, str):
             parsed = _parse_topsis_weights(topsis_weights)
         else:
-            parsed = np.asarray(topsis_weights, dtype=np.float64)
-        if parsed.ndim != 1 or parsed.size != TOPSIS_WEIGHTS.size or not np.all(np.isfinite(parsed)) or np.any(parsed < 0) or np.sum(parsed) <= 0:
-            raise ValueError(
-                f"Invalid TOPSIS weights {parsed.tolist()}: expected {TOPSIS_WEIGHTS.size} finite non-negative weights with positive sum."
-            )
+            parsed = _validate_and_normalize_topsis_weights(np.asarray(topsis_weights, dtype=np.float64))
         TOPSIS_WEIGHTS[:] = parsed
         os.environ["HERA_SIM_TOPSIS_WEIGHTS"] = ",".join(f"{float(w):g}" for w in TOPSIS_WEIGHTS)
 

@@ -8,14 +8,32 @@ Author: Lukas von Erdmannsdorff
 """
 
 import json
+import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from scipy import stats
 
 from . import config as _sim_config
 from .engine import HERAExecutor
+
+# Exact metric count required by each HERA ranking mode (None = all detected metrics, >= 2).
+_MODE_REQUIRED_METRICS: Dict[str, Optional[int]] = {
+    "M1": 1,
+    "M1_M2": 2,
+    "M1_M3A": 2,
+    "M1_M3B": 2,
+    "M1_M2_M3": 3,
+    "M1_M3B_M3B": 3,
+    "M1_POOLED": None,
+}
+
+
+def _metric_sort_key(stem: str) -> Tuple[int, int, str]:
+    """Sorts metric stems numerically (M1, M2, ..., M10) with lexicographic fallback."""
+    match = re.fullmatch(r"M(\d+)", stem)
+    return (0, int(match.group(1)), stem) if match else (1, 0, stem)
 
 
 def run_hera_ranking(
@@ -35,13 +53,16 @@ def run_hera_ranking(
         Constructs a temporary HERA execution configuration JSON, runs the HERA
         computational core, and extracts the resulting ordinal ranking dictionary.
         Injects deterministic PRNG seed into HERA configuration to ensure 100% reproducible bootstrap.
+        Automatically aligns ``metric_names`` to the metric count required by ``ranking_mode``
+        (1 metric for ``M1``; 2 metrics for ``M1_M2``/``M1_M3A``/``M1_M3B``; 3 metrics for
+        ``M1_M2_M3``/``M1_M3B_M3B``; all detected metrics for ``M1_POOLED``).
 
     Parameters:
         executor (HERAExecutor): Active HERA computational backend wrapper.
         input_dir (Path): Directory containing M1.csv, M2.csv, M3.csv.
         output_dir (Path): Output directory for HERA reports and results.
         seed (Optional[int]): Random seed for HERA internal bootstrap reproducibility.
-        hera_config (Optional[Dict[str, Any]]): Optional override mapping for HERA_CONFIG.
+        hera_config (Optional[Dict[str, Any]]): Optional partial or full override mapping merged onto HERA_CONFIG.
 
     Returns:
         Dict[str, int]: Mapping of candidate name to assigned integer rank (1 = top choice).
@@ -53,29 +74,54 @@ def run_hera_ranking(
         shutil.rmtree(output_dir, ignore_errors=True)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    active_cfg = hera_config if hera_config is not None else _sim_config.HERA_CONFIG
-    detected_metrics = sorted(f.stem for f in input_dir.glob("M*.csv"))
+    active_cfg: Dict[str, Any] = dict(_sim_config.HERA_CONFIG)
+    if hera_config is not None:
+        active_cfg.update(hera_config)
+
+    ranking_mode = str(active_cfg["ranking_mode"])
+    detected_metrics = sorted((f.stem for f in input_dir.glob("M*.csv")), key=_metric_sort_key)
     metric_names = detected_metrics if detected_metrics else ["M1", "M2", "M3"]
 
+    # Align metric_names to HERA's fail-fast metric-count contract in setup_environment.m.
+    required_count = _MODE_REQUIRED_METRICS.get(ranking_mode)
+    if required_count is not None:
+        if len(metric_names) < required_count:
+            raise ValueError(
+                f"HERA ranking_mode '{ranking_mode}' requires {required_count} metric(s), "
+                f"but only {len(metric_names)} found in {input_dir}: {metric_names}"
+            )
+        metric_names = metric_names[:required_count]
+
+    raw_workers = active_cfg.get("num_workers", 1)
+    if isinstance(raw_workers, str) and raw_workers.strip().lower() == "auto":
+        num_workers_val: Any = "auto"
+    else:
+        num_workers_val = int(raw_workers)
+
     config_path = output_dir / "config.json"
-    user_input = {
+    # Forward extra valid HERA keys (e.g., alphas, ci_level, fixed_*_thresh) while pinning core path/mode fields.
+    user_input: Dict[str, Any] = {
+        k: v for k, v in active_cfg.items()
+        if k not in {"folderPath", "metric_names", "output_dir", "fileType"}
+    }
+    user_input.update({
         "folderPath": str(input_dir.resolve()),
         "metric_names": metric_names,
         "output_dir": str(output_dir.resolve()),
         "fileType": ".csv",
-        "ranking_mode": active_cfg["ranking_mode"],
-        "create_reports": active_cfg["create_reports"],
-        "create_csvs": active_cfg["create_csvs"],
-        "quiet_mode": active_cfg["quiet_mode"],
-        "run_sensitivity_analysis": active_cfg["run_sensitivity_analysis"],
-        "run_power_analysis": active_cfg["run_power_analysis"],
+        "ranking_mode": ranking_mode,
+        "create_reports": bool(active_cfg["create_reports"]),
+        "create_csvs": bool(active_cfg["create_csvs"]),
+        "quiet_mode": bool(active_cfg["quiet_mode"]),
+        "run_sensitivity_analysis": bool(active_cfg["run_sensitivity_analysis"]),
+        "run_power_analysis": bool(active_cfg["run_power_analysis"]),
         "manual_B_thr": active_cfg["manual_B_thr"],
         "manual_B_ci": active_cfg["manual_B_ci"],
         "manual_B_rank": active_cfg["manual_B_rank"],
         "reproducible": bool(active_cfg.get("reproducible", True)),
-        "num_workers": int(active_cfg.get("num_workers", 1)),
-        "check_updates": bool(active_cfg.get("check_updates", False))
-    }
+        "num_workers": num_workers_val,
+        "check_updates": bool(active_cfg.get("check_updates", False)),
+    })
     if seed is not None:
         user_input["seed"] = int(seed)
 
@@ -144,6 +190,11 @@ def run_topsis_baseline(
     cands = list(data_dict.keys())
     means = np.array([np.mean(data_dict[c], axis=0) for c in cands], dtype=np.float64)
     active_weights = np.asarray(weights, dtype=np.float64) if weights is not None else _sim_config.TOPSIS_WEIGHTS
+    # Normalize weights to sum to 1 so pymcdm accepts positive unnormalized overrides without falling back
+    # and tiny weights never get distorted by the fallback's +1e-9 denominator guard.
+    if active_weights.ndim != 1 or active_weights.size != means.shape[1] or not np.all(np.isfinite(active_weights)) or np.any(active_weights < 0) or float(np.sum(active_weights)) <= 0.0:
+        raise ValueError(f"Invalid TOPSIS weights {active_weights.tolist()} for {means.shape[1]} criteria.")
+    active_weights = active_weights / float(np.sum(active_weights))
 
     if _PYMCDM_AVAILABLE:
         try:

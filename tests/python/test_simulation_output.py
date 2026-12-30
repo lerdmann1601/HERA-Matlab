@@ -138,6 +138,9 @@ class TestSimulationOutputPackage(unittest.TestCase):
 
             sc_csv, sc_png = rep.save_scenario_configuration(sim_cfg.build_scenarios_grid(), csv_dir, ts, graphics_dir=gfx_dir)
             self.assertTrue(sc_csv.is_file() and sc_png.is_file() and sc_png.stat().st_size > 0)
+            # Empty scenario list must not crash with KeyError('Suite')
+            empty_csv, empty_png = rep.save_scenario_configuration([], csv_dir, f"{ts}_empty", graphics_dir=gfx_dir)
+            self.assertTrue(empty_csv.is_file() and empty_png.is_file() and empty_png.stat().st_size > 0)
 
             orig_mode = sim_cfg.HERA_CONFIG["ranking_mode"]
             orig_b_thr = sim_cfg.HERA_CONFIG["manual_B_thr"]

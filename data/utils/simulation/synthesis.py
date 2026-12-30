@@ -93,6 +93,11 @@ def get_ground_truth_means(
     Author:
         Lukas von Erdmannsdorff
     """
+    if num_candidates < 6:
+        raise ValueError(
+            f"get_ground_truth_means requires at least 6 candidates (C1..C5 core profiles + C_N trade-off), got {num_candidates}."
+        )
+
     base_m1 = 80.0
     base_m2 = 75.0
     base_m3 = 80.0

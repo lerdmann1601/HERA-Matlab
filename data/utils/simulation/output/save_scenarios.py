@@ -57,6 +57,14 @@ def save_scenario_configuration(
     target_graphics_dir.mkdir(parents=True, exist_ok=True)
     png_path = target_graphics_dir / f"scenario_configuration_{timestamp}.png"
 
+    if df_sc.empty or "Suite" not in df_sc.columns:
+        fig, ax = plt.subplots(figsize=(10.0, 3.0), dpi=300)
+        ax.axis("off")
+        ax.text(0.5, 0.5, "No Experimental Scenarios Configured", ha="center", va="center", fontsize=12)
+        fig.savefig(png_path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+        return csv_path, png_path
+
     suite_summary = []
     for suite_name, group in df_sc.groupby("Suite", sort=False):
         cands = sorted(group["Candidates"].unique().tolist())

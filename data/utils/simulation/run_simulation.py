@@ -526,7 +526,18 @@ def main() -> None:
         except Exception as e:
             logger.warning(f"[Visualization] Automated plotting could not be completed: {e}")
 
-    # 15. Print Study Completion Summary & Formal Citation
+    # 15. Print Study Completion Summary & Formal Citation (fail explicitly when 0 trials succeeded)
+    has_results = bool(all_results_cache)
+    if not has_results:
+        logger.error(
+            f"[Error] Benchmark run finished with 0 successful trials (interrupted={interrupted}). "
+            f"Check worker errors above; log saved at: {log_file}"
+        )
+        sys.exit(130 if interrupted else 1)
+
+    if interrupted:
+        logger.warning("[Warning] Benchmark study was interrupted early; partial results have been finalized.")
+
     print_study_completion(
         logger=logger,
         t_duration=elapsed_total,
@@ -545,7 +556,7 @@ def main() -> None:
         candidate_profiles_csv=cands_csv
     )
 
-    # 16. Update Main Output Symlink for Seamless Inspection
+    # 16. Update Main Output Symlink for Seamless Inspection (only when valid results exist)
     latest_link = DATA_DIR / "Simulation_Output"
     try:
         if latest_link.is_symlink() or latest_link.is_file():
@@ -556,6 +567,9 @@ def main() -> None:
             logger.info(f"[Output] Created symlink for easy access: {latest_link} -> {target_link}")
     except Exception:
         pass
+
+    if interrupted:
+        sys.exit(130)
 
 
 if __name__ == "__main__":

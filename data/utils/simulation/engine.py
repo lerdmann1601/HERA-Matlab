@@ -126,7 +126,8 @@ class HERAExecutor:
                 self.engine.start_ranking("configFile", str(config_path.resolve()), nargout=0)
             elif self.mode == "matlab_cli":
                 escaped_cfg = str(config_path.resolve()).replace("'", "''")
-                cmd_str = f"setup_HERA; HERA.start_ranking('configFile', '{escaped_cfg}');"
+                # Use session-scoped addpath(pwd) instead of setup_HERA so parallel workers never race on pathdef.m via savepath().
+                cmd_str = f"addpath(pwd); HERA.start_ranking('configFile', '{escaped_cfg}');"
                 # Enforce -singleCompThread to prevent core oversubscription among parallel workers
                 cmd = [
                     str(self.matlab_bin),
