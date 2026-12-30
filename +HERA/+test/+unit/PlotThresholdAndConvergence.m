@@ -180,19 +180,29 @@ classdef PlotThresholdAndConvergence
             testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'CI_Histograms', '*TestConvPlots*.png')), ...
                 'bca_convergence must save global and detailed PNG artifacts');
 
-            %% 2. Simple (Unsmoothed) Mode Without Elbows on Dark Theme
+            %% 2. Simple (Unsmoothed) Mode Without Elbows on Dark Theme (incl. <=0 fallback & fractional window)
             cfg_simple = cfg;
             cfg_simple.timestamp = 'TestConvSimple';
-            cfg_simple.bootstrap_ci.smoothing_window = [];
-            cfg_simple.bootstrap_ci.convergence_streak_needed = [];
+            cfg_simple.bootstrap_ci.smoothing_window = 0; % Non-positive must fall back to Simple Mode without movmean crash
+            cfg_simple.bootstrap_ci.convergence_streak_needed = 2;
             [h_glob2, h_det2] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_convergence( ...
                 B_vec, overall_stab, stab_mat(:, 1, :), 250, cfg_simple, {'M1'}, tmp_dir, styles_dark, lang));
             testCase.addTeardown(@() close([h_glob2(isgraphics(h_glob2)), h_det2(isgraphics(h_det2))]));
             testCase.verifyTrue(isgraphics(h_glob2) && isgraphics(h_det2));
+            testCase.verifyEmpty(findall(h_glob2, 'Type', 'Legend'), ...
+                'smoothing_window <= 0 must fall back to Simple Mode without drawing a smoothed curve/legend');
             testCase.verifyEqual(numel(findall(h_det2, 'Type', 'axes')), 2, ...
                 '1 metric x 2 effect types must render 2 detailed convergence tiles');
             testCase.verifyNotEmpty(dir(fullfile(tmp_dir, 'CI_Histograms', '*TestConvSimple*.png')), ...
                 'Simple/dark bca_convergence must save PNG artifacts');
+
+            cfg_frac = cfg;
+            cfg_frac.timestamp = 'TestConvFrac';
+            cfg_frac.bootstrap_ci.smoothing_window = 2.5;
+            [h_gf, h_df] = HERA.test.TestHelper.runQuiet(@() HERA.plot.bca_convergence( ...
+                B_vec, overall_stab, stab_mat(:, 1, :), 150, cfg_frac, {'M1'}, tmp_dir, styles_light, lang));
+            testCase.addTeardown(@() close([h_gf(isgraphics(h_gf)), h_df(isgraphics(h_df))]));
+            testCase.verifyTrue(isgraphics(h_gf) && isgraphics(h_df));
         end
 
         function test_rank_convergence_plots_elbow_and_converged(testCase, lang)
@@ -224,11 +234,13 @@ classdef PlotThresholdAndConvergence
             testCase.verifyEmpty(findall(ax_rk2, 'Type', 'ConstantLine'), ...
                 'Converged rank_convergence without elbow_idx must not draw an elbow guide line');
 
-            %% 3. All-NaN Stability Vector with Elbow Index (No NaN-YLim / Out-of-Bounds Crash)
+            %% 3. All-NaN Stability Vector & Non-Positive Smoothing Fallback (No Crash)
+            cfg_zero_rk = cfg;
+            cfg_zero_rk.bootstrap_ranks.smoothing_window = 0;
             h_rk3 = HERA.test.TestHelper.runQuiet(@() HERA.plot.rank_convergence( ...
-                B_vec, NaN(size(B_vec)), 150, false, 3, cfg, styles_light, lang));
+                B_vec, NaN(size(B_vec)), 150, false, 3, cfg_zero_rk, styles_light, lang));
             testCase.addTeardown(@() close(h_rk3(isgraphics(h_rk3))));
-            testCase.verifyTrue(isgraphics(h_rk3), 'rank_convergence must handle all-NaN stability vectors with elbow_idx cleanly');
+            testCase.verifyTrue(isgraphics(h_rk3), 'rank_convergence must handle all-NaN stability and smoothing_window=0 cleanly');
         end
 
         function test_threshold_convergence_and_bca_distributions_contracts(testCase, lang)
@@ -240,9 +252,10 @@ classdef PlotThresholdAndConvergence
             fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             tmp_dir = fixture.Folder;
 
-            %% 1. threshold_convergence (Mixed NaN Curve + Non-Converged Elbow Path)
+            %% 1. threshold_convergence (Mixed NaN Curve, Dynamic All-Inf Curve & Non-Converged Elbow Path)
             stab_mixed = stab_mat;
             stab_mixed(1, 2, :) = NaN; % Fixed threshold metric -> placeholder notice tile
+            stab_mixed(2, 2, :) = Inf; % Dynamic unstable metric (med=0, IQR>0) -> must NOT render fixed placeholder
             stability_data = struct( ...
                 'global_stability', overall_stab, ...
                 'detailed_stability', stab_mixed, ...
@@ -256,7 +269,11 @@ classdef PlotThresholdAndConvergence
                 HERA.plot.threshold_convergence(B_vec, stability_data, 200, cfg_thr, styles_light, lang, tmp_dir));
             testCase.addTeardown(@() close([h_tg(isgraphics(h_tg)), h_td(isgraphics(h_td))]));
             testCase.verifyTrue(isgraphics(h_tg) && isgraphics(h_td));
-            testCase.verifyEqual(numel(findall(h_td, 'Type', 'axes')), 4);
+            ax_td = findall(h_td, 'Type', 'axes');
+            testCase.verifyEqual(numel(ax_td), 4);
+            fixed_notices = findall(h_td, 'Type', 'Text', 'String', lang.plots.misc.fixed_no_bootstrap);
+            testCase.verifyEqual(numel(fixed_notices), 1, ...
+                'Only all-NaN fixed threshold tiles (not dynamic all-Inf curves) may render the fixed-threshold placeholder');
             thr_pngs = dir(fullfile(tmp_dir, 'Threshold_Analysis', '*.png'));
             testCase.verifyGreaterThanOrEqual(numel(thr_pngs), 2);
             testCase.verifyTrue(all([thr_pngs.bytes] > 0));

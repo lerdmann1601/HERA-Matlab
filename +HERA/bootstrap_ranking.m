@@ -224,6 +224,9 @@ else
         all_data_const = [];
     end
 
+    % Resolve Robust vs. Simple convergence logging once before the B-sweep (matches check_convergence).
+    [use_robust_rank, ~, streak_req_rank] = HERA.start.Utils.resolve_robust_convergence(cfg_rank);
+
     % Loop over the different B-values to check for stability.
     for b_idx = 1:numel(B_vector_b)
         Br_b = B_vector_b(b_idx);
@@ -290,20 +293,12 @@ else
         % stability_vector_b(1:b_idx) contains the history up to current step
         [converged, results] = HERA.stats.check_convergence(stability_vector_b(1:b_idx), cfg_rank);
 
-        % Log details from the check (match check_convergence: Robust Mode requires both smoothing_window and streak > 0)
-        use_robust_rank = isfield(cfg_rank, 'smoothing_window') && ~isempty(cfg_rank.smoothing_window) && ...
-            isnumeric(cfg_rank.smoothing_window) && isscalar(cfg_rank.smoothing_window) && ...
-            isreal(cfg_rank.smoothing_window) && isfinite(cfg_rank.smoothing_window) && ...
-            cfg_rank.smoothing_window > 0 && ...
-            isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed) && ...
-            isnumeric(cfg_rank.convergence_streak_needed) && isscalar(cfg_rank.convergence_streak_needed) && ...
-            isreal(cfg_rank.convergence_streak_needed) && isfinite(cfg_rank.convergence_streak_needed) && ...
-            cfg_rank.convergence_streak_needed > 0;
+        % Log details from the check (matches check_convergence effective integer streak)
         if ~quiet_mode
             if ~isnan(results.improvement)
                 if use_robust_rank
                     if abs(results.improvement) < cfg_rank.convergence_tolerance
-                        fprintf(['    ' lang.ranking.convergence_run_info '\n'], results.improvement * 100, results.streak, cfg_rank.convergence_streak_needed);
+                        fprintf(['    ' lang.ranking.convergence_run_info '\n'], results.improvement * 100, results.streak, streak_req_rank);
                     else
                         fprintf(['    ' lang.ranking.stability_change_info '\n'], results.improvement * 100);
                     end
@@ -318,7 +313,7 @@ else
             if ~quiet_mode
                 if use_robust_rank
                     fprintf([lang.ranking.convergence_reached '\n'], results.improvement * 100);
-                    fprintf([lang.ranking.stable_runs_info '\n'], cfg_rank.convergence_streak_needed);
+                    fprintf([lang.ranking.stable_runs_info '\n'], streak_req_rank);
                 else
                     fprintf([lang.ranking.convergence_reached '\n'], results.improvement * 100);
                 end

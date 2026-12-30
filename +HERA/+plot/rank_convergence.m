@@ -32,10 +32,10 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
 % Author: Lukas von Erdmannsdorff
 
     %% 1. Initialization & Figure Setup
-    % Check if robust convergence logic is applicable for visualization
+    % Check if robust convergence logic is active using the shared check_convergence predicate
+    % (prevents movmean crashes on <=0, non-finite, or fractional smoothing_window values).
     cfg_rank = config.bootstrap_ranks;
-    use_robust_convergence = isfield(cfg_rank, 'smoothing_window') && ~isempty(cfg_rank.smoothing_window) ...
-                            && isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed);
+    [use_robust_convergence, smoothing_window] = HERA.start.Utils.resolve_robust_convergence(cfg_rank);
 
     % Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
     [orig_axes_font, orig_text_font] = set_arial_font_defaults();
@@ -66,8 +66,7 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     
     % If robust convergence was used, also plot the smoothed curve.
     if use_robust_convergence
-        smoothing_window = cfg_rank.smoothing_window;
-        % Causal trailing window [w-1, 0] matches check_convergence without look-ahead to larger B.
+        % Causal trailing integer window [w-1, 0] matches check_convergence without look-ahead to larger B.
         smoothed_stability = movmean(stability_vector, [smoothing_window - 1, 0], 'omitnan');
         p2 = plot(ax, B_vector, smoothed_stability, '-', 'LineWidth', 1.5, 'Color', styles.colors.convergence);
         handles_to_legend(end+1) = p2;

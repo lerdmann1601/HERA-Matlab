@@ -49,10 +49,9 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
         mkdir(subfolder);
     end
 
-    % Determine whether Robust Convergence (trailing smoothing) is active;
-    % this controls whether a second smoothed curve and legend are overlaid.
-    use_robust = isfield(stage_cfg, 'smoothing_window') && ~isempty(stage_cfg.smoothing_window) ...
-                 && isfield(stage_cfg, 'convergence_streak_needed') && ~isempty(stage_cfg.convergence_streak_needed);
+    % Determine whether Robust Convergence (trailing smoothing) is active using the shared
+    % check_convergence predicate (prevents movmean crashes on <=0/non-integer windows).
+    [use_robust, smooth_win] = HERA.start.Utils.resolve_robust_convergence(stage_cfg);
 
     % Temporarily set Arial for cross-platform typography; onCleanup restores root defaults even on error.
     [orig_axes_font, orig_text_font] = set_arial_font_defaults();
@@ -84,8 +83,8 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
     set(ax_global, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
 
     if use_robust
-        % Use the exact causal trailing window [w-1, 0] from check_convergence
-        smoothed_curve = movmean(overall_stability, [stage_cfg.smoothing_window - 1, 0], 'omitnan');
+        % Use the exact causal trailing integer window [w-1, 0] from check_convergence
+        smoothed_curve = movmean(overall_stability, [smooth_win - 1, 0], 'omitnan');
         p2_global = plot(ax_global, B_vector, smoothed_curve * 100, '-', 'LineWidth', 1.5, 'Color', styles.colors.convergence);
         lgd_global = legend(ax_global, [p1_global, p2_global], ...
             {lang.plots.legend.unsmoothed, lang.plots.legend.smoothed}, ...
@@ -146,7 +145,8 @@ function [h_fig_global, h_fig_detailed] = plot_convergence_pair( ...
             subplot_title = sprintf(subplot_title_fmt, metric_names{m_idx}, effect_type_names{es_type});
 
             % In mixed threshold mode, fixed entries have all-NaN stability curves -> render clean notice.
-            if spec.handle_fixed_placeholder && all(~isfinite(cur_curve))
+            % Check isnan (not ~isfinite) so dynamic all-Inf curves (med=0, IQR>0) are never mislabeled as fixed.
+            if spec.handle_fixed_placeholder && all(isnan(cur_curve))
                 render_fixed_placeholder(ax, lang.plots.misc.fixed_no_bootstrap, styles);
                 title(ax, subplot_title, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
                 xlabel(ax, lang.plots.xlabels.bootstraps, 'FontSize', styles.font.label, 'Color', styles.colors.text);

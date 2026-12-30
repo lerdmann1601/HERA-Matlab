@@ -363,6 +363,48 @@ classdef Utils
             end
             error(char(err_id), lang.prepare_data.err_invalid_boolean_flag, field_name);
         end
+
+        function [use_robust, smooth_win, streak_req] = resolve_robust_convergence(stage_cfg)
+            % resolve_robust_convergence - Resolves whether Robust Convergence mode is active and its integer parameters.
+            %
+            % Syntax:
+            %   [use_robust, smooth_win, streak_req] = HERA.start.Utils.resolve_robust_convergence(stage_cfg)
+            %
+            % Description:
+            %   Single Source of Truth matching HERA.stats.check_convergence: Robust Mode
+            %   requires both smoothing_window and convergence_streak_needed to be finite real
+            %   positive scalars (> 0), rounded to effective integer bounds >= 1. Non-positive,
+            %   empty, or non-finite values fall back cleanly to Simple Mode so plotting,
+            %   summary logging, and convergence checks never diverge or crash movmean.
+            %
+            % Inputs:
+            %   stage_cfg - (struct) Stage bootstrap configuration (bootstrap_thresholds/ci/ranks).
+            %
+            % Outputs:
+            %   use_robust - (logical) True when Robust Convergence smoothing is active.
+            %   smooth_win - (double) Effective integer trailing window (>= 1), or NaN in Simple Mode.
+            %   streak_req - (double) Effective integer consecutive-step streak (>= 1), or NaN in Simple Mode.
+            use_robust = false;
+            smooth_win = NaN;
+            streak_req = NaN;
+            if ~isstruct(stage_cfg) || ~isscalar(stage_cfg)
+                return;
+            end
+            has_sw = isfield(stage_cfg, 'smoothing_window') && ~isempty(stage_cfg.smoothing_window) && ...
+                isnumeric(stage_cfg.smoothing_window) && isscalar(stage_cfg.smoothing_window) && ...
+                isreal(stage_cfg.smoothing_window) && isfinite(stage_cfg.smoothing_window) && ...
+                stage_cfg.smoothing_window > 0;
+            has_st = isfield(stage_cfg, 'convergence_streak_needed') && ~isempty(stage_cfg.convergence_streak_needed) && ...
+                isnumeric(stage_cfg.convergence_streak_needed) && isscalar(stage_cfg.convergence_streak_needed) && ...
+                isreal(stage_cfg.convergence_streak_needed) && isfinite(stage_cfg.convergence_streak_needed) && ...
+                stage_cfg.convergence_streak_needed > 0;
+            if has_sw && has_st
+                use_robust = true;
+                % Mirror check_convergence rounding so movmean window lengths and %d logs stay exact integers.
+                smooth_win = max(1, round(double(stage_cfg.smoothing_window)));
+                streak_req = max(1, round(double(stage_cfg.convergence_streak_needed)));
+            end
+        end
         
     end
 end

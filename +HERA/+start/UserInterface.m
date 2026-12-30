@@ -338,8 +338,7 @@ classdef UserInterface
                 if isfield(config, 'manual_B_thr') && ~isempty(config.manual_B_thr)
                     parts{end+1} = sprintf(['    ' lang.summary.percentile_manual], config.manual_B_thr);
                 elseif isfield(config, 'bootstrap_thresholds') && isstruct(config.bootstrap_thresholds)
-                    if ~isfield(config.bootstrap_thresholds, 'smoothing_window') || isempty(config.bootstrap_thresholds.smoothing_window) || ...
-                            ~isfield(config.bootstrap_thresholds, 'convergence_streak_needed') || isempty(config.bootstrap_thresholds.convergence_streak_needed)
+                    if ~HERA.start.Utils.resolve_robust_convergence(config.bootstrap_thresholds)
                         parts{end+1} = ['    ' lang.summary.percentile_simple];
                     else
                         parts{end+1} = ['    ' lang.summary.percentile_robust];
@@ -351,8 +350,7 @@ classdef UserInterface
             if isfield(config, 'manual_B_ci') && ~isempty(config.manual_B_ci)
                 parts{end+1} = sprintf(['    ' lang.summary.bca_manual], config.manual_B_ci);
             elseif isfield(config, 'bootstrap_ci') && isstruct(config.bootstrap_ci)
-                if ~isfield(config.bootstrap_ci, 'smoothing_window') || isempty(config.bootstrap_ci.smoothing_window) || ...
-                        ~isfield(config.bootstrap_ci, 'convergence_streak_needed') || isempty(config.bootstrap_ci.convergence_streak_needed)
+                if ~HERA.start.Utils.resolve_robust_convergence(config.bootstrap_ci)
                     parts{end+1} = ['    ' lang.summary.bca_simple];
                 else
                     parts{end+1} = ['    ' lang.summary.bca_robust];
@@ -363,8 +361,7 @@ classdef UserInterface
             if isfield(config, 'manual_B_rank') && ~isempty(config.manual_B_rank)
                 parts{end+1} = sprintf(['    ' lang.summary.cluster_manual], config.manual_B_rank);
             elseif isfield(config, 'bootstrap_ranks') && isstruct(config.bootstrap_ranks)
-                if ~isfield(config.bootstrap_ranks, 'smoothing_window') || isempty(config.bootstrap_ranks.smoothing_window) || ...
-                        ~isfield(config.bootstrap_ranks, 'convergence_streak_needed') || isempty(config.bootstrap_ranks.convergence_streak_needed)
+                if ~HERA.start.Utils.resolve_robust_convergence(config.bootstrap_ranks)
                     parts{end+1} = ['    ' lang.summary.cluster_simple];
                 else
                     parts{end+1} = ['    ' lang.summary.cluster_robust];

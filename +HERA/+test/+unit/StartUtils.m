@@ -111,6 +111,15 @@ classdef StartUtils
             testCase.verifyFalse(Utils.parse_logical_flag('no', 'flag', lang));
             testCase.verifyError(@() Utils.parse_logical_flag('maybe', 'flag', lang), ...
                 'HERA:PrepareData:InvalidBooleanFlag');
+
+            % Robust convergence resolution matches check_convergence (positive finite scalars, rounded >= 1)
+            [r_zero, ~, ~] = Utils.resolve_robust_convergence(struct('smoothing_window', 0, 'convergence_streak_needed', 3));
+            [r_st0, ~, ~] = Utils.resolve_robust_convergence(struct('smoothing_window', 3, 'convergence_streak_needed', 0));
+            [r_nan, ~, ~] = Utils.resolve_robust_convergence(struct('smoothing_window', NaN, 'convergence_streak_needed', 2));
+            [r_frac, sw_f, st_f] = Utils.resolve_robust_convergence(struct('smoothing_window', 2.6, 'convergence_streak_needed', 1.6));
+            testCase.verifyFalse(r_zero || r_st0 || r_nan);
+            testCase.verifyTrue(r_frac);
+            testCase.verifyEqual([sw_f, st_f], [3, 2]);
         end
 
     end
