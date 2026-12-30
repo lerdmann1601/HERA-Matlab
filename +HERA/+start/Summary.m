@@ -82,6 +82,10 @@ function Summary(userInput, configLoadedFromFile, lang)
     % Display sensitivity analysis details if enabled (derive default permutations for minimal loaded JSONs).
     is_pooled_mode = isfield(userInput, 'ranking_mode') && strcmp(userInput.ranking_mode, 'M1_POOLED');
     perms_to_show = userInput.selected_permutations;
+    % Normalize 1-row JSON arrays decoded by jsondecode as [M x 1] column vectors before checking row count.
+    if isnumeric(perms_to_show) && isvector(perms_to_show) && numel(perms_to_show) == numel(userInput.metric_names)
+        perms_to_show = reshape(perms_to_show, 1, numel(userInput.metric_names));
+    end
     if ~is_pooled_mode && userInput.run_sensitivity_analysis && numel(userInput.metric_names) > 1 && isempty(perms_to_show)
         perms_to_show = flipud(perms(1:numel(userInput.metric_names)));
     end
@@ -93,9 +97,6 @@ function Summary(userInput, configLoadedFromFile, lang)
             try
                 available_metrics_check = HERA.start.Utils.list_metric_files(userInput.folderPath, userInput.fileType);
                 perms_mat = perms_to_show;
-                if isvector(perms_mat) && numel(perms_mat) == numel(userInput.metric_names)
-                    perms_mat = reshape(perms_mat, 1, numel(userInput.metric_names));
-                end
                 if any(~ismember(userInput.metric_names, available_metrics_check)) || ...
                         size(perms_mat, 2) ~= numel(userInput.metric_names) || ...
                         any(perms_mat(:) < 1 | perms_mat(:) > numel(available_metrics_check)) || ...

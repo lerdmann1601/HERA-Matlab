@@ -165,17 +165,30 @@ function [userInput, config, configLoadedFromFile, main_choice, useFixedThreshol
                             end
                             raw_ui = rmfield(raw_ui, 'config');
                         end
-                        % Load defaults, merge, and sanitize immediately so Summary.m never prints ASCII codes.
+                        % Load defaults, merge, sanitize, and strictly parse boolean flags so string 'false'
+                        % never crashes logical && or evaluates as true inside Summary / DataSelection.
                         userInput_defaults = HERA.default();
                         userInput = Utils.fill_defaults(raw_ui, userInput_defaults);
                         userInput = Utils.clean_struct(userInput);
-                        % Validate fileType presence & format alongside critical paths and selections.
+                        for bf_cell = {'reproducible', 'create_reports', 'run_sensitivity_analysis', 'run_power_analysis', 'check_updates'}
+                            bf = bf_cell{1};
+                            userInput.(bf) = Utils.parse_logical_flag(userInput.(bf), bf, lang, 'HERA:InvalidInput');
+                        end
+                        % Validate fileType, text paths, and metric_names element types before accepting complete config.
+                        has_valid_folder = (ischar(userInput.folderPath) || (isstring(userInput.folderPath) && isscalar(userInput.folderPath))) ...
+                            && ~isempty(strtrim(char(userInput.folderPath)));
+                        has_valid_out = (ischar(userInput.output_dir) || (isstring(userInput.output_dir) && isscalar(userInput.output_dir))) ...
+                            && ~isempty(strtrim(char(userInput.output_dir)));
                         has_valid_ft = (ischar(userInput.fileType) || (isstring(userInput.fileType) && isscalar(userInput.fileType))) ...
                             && any(strcmpi(strtrim(char(userInput.fileType)), {'.csv', '.xlsx'}));
-                        has_valid_metrics = ~ischar(userInput.metric_names) && (iscell(userInput.metric_names) || isstring(userInput.metric_names)) ...
-                            && ~isempty(userInput.metric_names);
-                        if isempty(userInput.folderPath) || ~has_valid_ft || ~has_valid_metrics || ...
-                                isempty(userInput.output_dir) || isempty(userInput.ranking_mode)
+                        has_valid_metrics = ~ischar(userInput.metric_names) && ~isempty(userInput.metric_names) && ...
+                            (isstring(userInput.metric_names) || ...
+                            (iscell(userInput.metric_names) && all(cellfun(@(c) ischar(c) || (isstring(c) && isscalar(c)), userInput.metric_names))));
+                        if has_valid_metrics
+                            userInput.metric_names = cellstr(string(userInput.metric_names(:)'));
+                        end
+                        if ~has_valid_folder || ~has_valid_ft || ~has_valid_metrics || ...
+                                ~has_valid_out || isempty(userInput.ranking_mode)
                             fprintf('%s\n', lang.warnings.incomplete_config);
                             configLoadedFromFile = false; % Treat as incomplete, forcing user to select paths.
                             % Reset dynamic paths to ensure they are re-queried.

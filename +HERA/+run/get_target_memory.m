@@ -184,9 +184,16 @@ function paths = build_cgroup_candidate_paths()
                     end
                 else
                     tok = regexp(ln, '^\d+:[^:]*\bmemory\b[^:]*:/(.*)$', 'tokens', 'once');
-                    if ~isempty(tok) && ~isempty(tok{1}) && count < max_candidates
-                        count = count + 1;
-                        proc_paths{count} = ['/sys/fs/cgroup/memory/' tok{1} '/memory.limit_in_bytes'];
+                    if ~isempty(tok) && ~isempty(tok{1})
+                        % Walk parent cgroup v1 slices (e.g., Slurm step_0 -> job_123 -> uid) so job-level caps are detected.
+                        rel_v1 = strtrim(tok{1});
+                        while ~isempty(rel_v1) && count < max_candidates
+                            count = count + 1;
+                            proc_paths{count} = ['/sys/fs/cgroup/memory/' rel_v1 '/memory.limit_in_bytes'];
+                            slash_idx = find(rel_v1 == '/', 1, 'last');
+                            if isempty(slash_idx), break; end
+                            rel_v1 = rel_v1(1:slash_idx - 1);
+                        end
                     end
                 end
             end

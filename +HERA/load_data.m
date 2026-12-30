@@ -54,12 +54,12 @@ end
 
     % Determine execution mode to suppress interactive console pauses in batch/developer runs
     is_in_memory = isfield(userInput, 'custom_data') && ~isempty(userInput.custom_data);
-    quiet_mode = isfield(userInput, 'quiet_mode') && userInput.quiet_mode;
-    is_batch_mode = isfield(userInput, 'non_interactive') && userInput.non_interactive;
+    quiet_mode = isfield(userInput, 'quiet_mode') && ~isempty(userInput.quiet_mode) && userInput.quiet_mode;
+    is_batch_mode = isfield(userInput, 'non_interactive') && ~isempty(userInput.non_interactive) && userInput.non_interactive;
     % Avoid usejava('desktop') here: Standalone Runtime (-R -nojvm) always reports false,
     % while JSON batch and Python callers already set userInput.non_interactive = true.
     is_headless = batchStartupOptionUsed;
-    is_diagnostic_batch = isfield(userInput, 'create_reports') && ~userInput.create_reports;
+    is_diagnostic_batch = isfield(userInput, 'create_reports') && ~isempty(userInput.create_reports) && ~userInput.create_reports;
     use_pause = ~is_in_memory && ~quiet_mode && ~is_diagnostic_batch && ~is_batch_mode && ~is_headless;
 
     %% Check for In-Memory Data 

@@ -370,6 +370,7 @@ else
         last_error = [];
         try
             prep_arg = strtrim(args.prepare);
+            prep_completed = true;
             if endsWith(prep_arg, ".json", "IgnoreCase", true)
                 [~, ~, prep_files] = HERA.prepare_data(char(prep_arg));
                 if ~isstruct(prep_files) || ~isfield(prep_files, 'data_file') || isempty(prep_files.data_file)
@@ -377,11 +378,14 @@ else
                     error('HERA:StartRanking:MissingOutputDir', '%s', lang.prepare_data.error_missing_output_dir_batch);
                 end
             elseif any(strcmpi(prep_arg, ["true", "1", "interactive"]))
-                HERA.prepare_data();
+                [comp_mat, ~, ~] = HERA.prepare_data();
+                prep_completed = ~isempty(comp_mat);
             else
                 error('HERA:StartRanking:InvalidPrepareArg', lang.prepare_data.err_invalid_prepare_arg, prep_arg);
             end
-            fprintf(['\n' lang.prepare_data.prepare_complete '\n']);
+            if prep_completed
+                fprintf(['\n' lang.prepare_data.prepare_complete '\n']);
+            end
         catch ME
             fprintf(['\n' lang.prepare_data.prepare_error '\n'], ME.message);
             if ~isempty(ME.stack)
@@ -565,10 +569,11 @@ function args = parse_args(lang, options)
         options.sims = 15
         options.exitOnComplete (1,1) logical = isdeployed
     end
-    % Accept char/string integers because compiled standalone CLI binaries pass all flags as strings.
-    if ischar(options.sims) || isstring(options.sims)
+    % Accept scalar char/string integers because compiled standalone CLI binaries pass all flags as strings.
+    if (ischar(options.sims) && isrow(options.sims)) || (isstring(options.sims) && isscalar(options.sims))
         parsed_sims = str2double(options.sims);
-        if isnan(parsed_sims) || ~isfinite(parsed_sims) || parsed_sims < 1 || parsed_sims ~= floor(parsed_sims)
+        % Require isreal because str2double parses strings like '5+2i' into finite complex doubles.
+        if isnan(parsed_sims) || ~isreal(parsed_sims) || ~isfinite(parsed_sims) || parsed_sims < 1 || parsed_sims ~= floor(parsed_sims)
             error('HERA:StartRanking:InvalidSims', lang.errors.invalid_sims_value, string(options.sims));
         end
         options.sims = parsed_sims;

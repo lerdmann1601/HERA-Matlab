@@ -35,7 +35,8 @@ function [userInput, setupData] = setup_environment(userInput)
 %       .orig_stream   - Original global RandStream captured for RAII restoration on exit.
 %       .num_workers   - Active parallel pool worker count.
 %       .timestamp     - Timestamp string used for folder naming.
-%       .diary_cleanup - RAII onCleanup handle keeping the diary active until run_ranking exits.
+%       .diary_cleanup  - RAII onCleanup handle keeping the diary active until run_ranking exits.
+%       .stream_cleanup - RAII onCleanup handle keeping the global RandStream active until caller exits.
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -48,7 +49,9 @@ function [userInput, setupData] = setup_environment(userInput)
     defaults = HERA.default(); 
 
     % Ensure language is set immediately as it is needed for logging/error messages
-    if ~isfield(userInput, 'language')
+    if ~isfield(userInput, 'language') || isempty(userInput.language) || ...
+            (ischar(userInput.language) && isempty(strtrim(userInput.language))) || ...
+            (isstring(userInput.language) && isscalar(userInput.language) && strlength(strtrim(userInput.language)) == 0)
         userInput.language = defaults.language;
     end
 
@@ -98,6 +101,9 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput = rmfield(userInput, 'config');
     end
 
+    % Capture whether caller explicitly provided alphas (including via legacy .config) before fill_defaults inserts 3-element default.
+    has_explicit_alphas = isfield(userInput, 'alphas') && ~isempty(userInput.alphas);
+
     % Use Utils helper for deep merge of defaults (ensures nested structs like 'system' are merged)
     userInput = HERA.start.Utils.fill_defaults(userInput, defaults);
 
@@ -112,8 +118,13 @@ function [userInput, setupData] = setup_environment(userInput)
     end
     for opt_bf = {'quiet_mode', 'create_csvs', 'non_interactive'}
         bf = opt_bf{1};
-        if isfield(userInput, bf) && ~isempty(userInput.(bf))
-            userInput.(bf) = HERA.start.Utils.parse_logical_flag(userInput.(bf), bf, lang, 'HERA:InvalidInput');
+        if isfield(userInput, bf)
+            if isempty(userInput.(bf))
+                % Strip empty sentinels (JSON null / Python None / []) so downstream logical && guards never crash.
+                userInput = rmfield(userInput, bf);
+            else
+                userInput.(bf) = HERA.start.Utils.parse_logical_flag(userInput.(bf), bf, lang, 'HERA:InvalidInput');
+            end
         end
     end
 
@@ -184,11 +195,38 @@ function [userInput, setupData] = setup_environment(userInput)
     % Validate and compute target memory (deferred logging runs after diary starts below).
     [userInput, ram_log_info] = resolve_target_memory(userInput, lang);
 
-    % Logic Auto-Correction (Dependencies that depend on User Input)
-    % Ensure Alphas match metric count (if generic default was loaded)
-    if numel(userInput.alphas) ~= num_metrics
-        % Expand scalar default to vector
-        userInput.alphas = repmat(userInput.alphas(1), 1, num_metrics);
+    % Validate statistical parameters (alphas, ci_level, seed) fail-fast before creating output dirs or pools.
+    % Checking numeric/domain before length expansion prevents char inputs (e.g. '0.05%') from turning into ASCII codes.
+    raw_alphas = userInput.alphas;
+    if ~isnumeric(raw_alphas) || ~isreal(raw_alphas) || ~isvector(raw_alphas) || ...
+            any(~isfinite(raw_alphas)) || any(raw_alphas <= 0 | raw_alphas >= 1)
+        error('HERA:InvalidInput', lang.errors.invalid_alphas, num_metrics);
+    end
+    raw_alphas = reshape(double(raw_alphas), 1, []);
+    if isscalar(raw_alphas)
+        userInput.alphas = repmat(raw_alphas, 1, num_metrics);
+    elseif numel(raw_alphas) == num_metrics
+        userInput.alphas = raw_alphas;
+    elseif ~has_explicit_alphas || (num_metrics < numel(defaults.alphas) && isequal(raw_alphas, reshape(defaults.alphas, 1, [])))
+        % Default 3-element alphas from HERA.default() (incl. pre-filled by start_ranking/MainConfig) shrinks cleanly for 1-2 metrics.
+        userInput.alphas = repmat(raw_alphas(1), 1, num_metrics);
+    else
+        error('HERA:InvalidInput', lang.errors.invalid_alphas, num_metrics);
+    end
+
+    if ~isnumeric(userInput.ci_level) || ~isscalar(userInput.ci_level) || ~isreal(userInput.ci_level) || ...
+            ~isfinite(userInput.ci_level) || userInput.ci_level <= 0 || userInput.ci_level >= 1
+        error('HERA:InvalidInput', '%s', lang.errors.invalid_ci_level);
+    end
+    userInput.ci_level = double(userInput.ci_level);
+
+    if userInput.reproducible
+        if ~isnumeric(userInput.seed) || ~isscalar(userInput.seed) || ~isreal(userInput.seed) || ...
+                ~isfinite(userInput.seed) || userInput.seed < 0 || userInput.seed > (2^32 - 1) || ...
+                userInput.seed ~= floor(userInput.seed)
+            error('HERA:InvalidInput', '%s', lang.errors.invalid_seed);
+        end
+        userInput.seed = double(userInput.seed);
     end
 
     % Validate and normalize optional fixed effect-size thresholds fail-fast before pool startup
@@ -436,8 +474,9 @@ function [userInput, setupData] = setup_environment(userInput)
         'ranks',      streams_cell{3}, ...
         'power',      streams_cell{4});
     RandStream.setGlobalStream(s); % Set the primary stream as the global default.
-    % Protect orig_stream if Section 4 (parpool startup) throws before run_ranking registers its cleanup.
-    stream_guard = onCleanup(@() RandStream.setGlobalStream(orig_stream));
+    % Transfer onCleanup ownership via setupData (mirroring diary_cleanup) so orig_stream is restored
+    % automatically on Section 4 errors or caller exit without prematurely reverting on return.
+    setupData.stream_cleanup = onCleanup(@() RandStream.setGlobalStream(orig_stream));
 
     %% 4. Parallel Processing Initialization
     % target_workers and is_auto were already validated and resolved in Section 1.
@@ -501,8 +540,6 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
     setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions
-    % Disarm local stream_guard now that run_ranking.m will own restoration via setupData.orig_stream.
-    clear stream_guard;
 end
 
 function [is_auto_workers, target_workers, max_local_workers] = validate_and_resolve_workers(raw_workers, lang)
@@ -549,7 +586,9 @@ function perm_mat = validate_selected_permutations(raw_perms, num_metrics, lang)
     if isvector(perm_mat) && numel(perm_mat) == num_metrics
         perm_mat = reshape(perm_mat, 1, num_metrics);
     end
-    if size(perm_mat, 2) ~= num_metrics || numel(unique(perm_mat(1, :))) ~= num_metrics
+    if size(perm_mat, 2) ~= num_metrics || any(perm_mat < 1, 'all') || ...
+            numel(unique(perm_mat(1, :))) ~= num_metrics || ...
+            size(unique(perm_mat, 'rows'), 1) ~= size(perm_mat, 1)
         error('HERA:Setup:InvalidPermutations', lang.errors.invalid_permutations, num_metrics);
     end
     ref_sorted = sort(perm_mat(1, :));

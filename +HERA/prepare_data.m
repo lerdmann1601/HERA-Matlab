@@ -106,7 +106,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         fprintf([lang.prepare_data.loading_config '\n'], loaded_config_path);
     end
 
-    % Validate composite_name type and content early (prevents char(65) -> 'A', path traversal, or empty stems).
+    % Validate composite_name, nan_policy, and diagnostic threshold domains fail-fast BEFORE file I/O
+    % so batch JSON / programmatic calls share the exact validation contract of PrepareWizard.
     if ~(ischar(cfg.composite_name) || (isstring(cfg.composite_name) && isscalar(cfg.composite_name)))
         error('HERA:PrepareData:InvalidCompositeName', '%s', lang.prepare_data.error_invalid_composite_name);
     end
@@ -116,6 +117,35 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         error('HERA:PrepareData:InvalidCompositeName', '%s', name_err);
     end
     cfg.composite_name = composite_name;
+
+    if ~(ischar(cfg.nan_policy) || (isstring(cfg.nan_policy) && isscalar(cfg.nan_policy)))
+        error('HERA:Stats:AggregateMetrics:InvalidNaNPolicy', '%s', lang.prepare_data.error_invalid_nan_policy);
+    end
+    [np_ok, np_err, np_val] = ConfigValidator.validate_nan_policy(cfg.nan_policy, prep_defaults.nan_policy, lang);
+    if ~np_ok
+        error('HERA:Stats:AggregateMetrics:InvalidNaNPolicy', '%s', np_err);
+    end
+    cfg.nan_policy = np_val;
+
+    if ~isnumeric(cfg.collinearity_threshold) || ~isscalar(cfg.collinearity_threshold) || ...
+            ~isreal(cfg.collinearity_threshold) || ~isfinite(cfg.collinearity_threshold) || ...
+            cfg.collinearity_threshold <= 0 || cfg.collinearity_threshold > 1
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang.prepare_data.err_collinearity_range, safe_scalar_double(cfg.collinearity_threshold));
+    end
+    if ~isnumeric(cfg.min_data_completeness) || ~isscalar(cfg.min_data_completeness) || ...
+            ~isreal(cfg.min_data_completeness) || ~isfinite(cfg.min_data_completeness) || ...
+            cfg.min_data_completeness < 0 || cfg.min_data_completeness > 1
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang.prepare_data.err_completeness_range, safe_scalar_double(cfg.min_data_completeness));
+    end
+    if ~isnumeric(cfg.min_pairwise_subjects) || ~isscalar(cfg.min_pairwise_subjects) || ...
+            ~isreal(cfg.min_pairwise_subjects) || ~isfinite(cfg.min_pairwise_subjects) || ...
+            cfg.min_pairwise_subjects < 1 || cfg.min_pairwise_subjects ~= floor(cfg.min_pairwise_subjects)
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang.prepare_data.err_pairwise_subjects_range, safe_scalar_double(cfg.min_pairwise_subjects));
+    end
+    if ~isnumeric(cfg.constant_tol) || ~isscalar(cfg.constant_tol) || ...
+            ~isreal(cfg.constant_tol) || ~isfinite(cfg.constant_tol) || cfg.constant_tol < 0
+        error('HERA:Stats:AggregateMetrics:InvalidThreshold', lang.prepare_data.err_constant_tol_range, safe_scalar_double(cfg.constant_tol));
+    end
 
     %% 2. Load Input Metrics (In-Memory Mode vs. File Mode)
     input_file_paths = {};
@@ -170,7 +200,8 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
     else
         source_mode = 'file';
         if isempty(cfg.folderPath) || isempty(cfg.metric_names) || ...
-                ~(ischar(cfg.folderPath) || (isstring(cfg.folderPath) && isscalar(cfg.folderPath)))
+                ~(ischar(cfg.folderPath) || (isstring(cfg.folderPath) && isscalar(cfg.folderPath))) || ...
+                isempty(strtrim(char(cfg.folderPath)))
             error('HERA:PrepareData:IncompleteConfig', '%s', lang.prepare_data.err_incomplete_file_config);
         end
         if ischar(cfg.metric_names) || ~(iscell(cfg.metric_names) || isstring(cfg.metric_names))
@@ -189,6 +220,14 @@ function [composite_matrix, diagnostics, output_files] = prepare_data(inputConfi
         file_ext = char(cfg.fileType);
         if ~any(strcmpi(file_ext, {'.csv', '.xlsx'}))
             error('HERA:PrepareData:InvalidFileType', lang.prepare_data.err_invalid_file_type, file_ext);
+        end
+        if ~isempty(cfg.min_valid_metrics) && ( ...
+                ~isnumeric(cfg.min_valid_metrics) || ~isscalar(cfg.min_valid_metrics) || ...
+                ~isreal(cfg.min_valid_metrics) || ~isfinite(cfg.min_valid_metrics) || ...
+                cfg.min_valid_metrics ~= floor(cfg.min_valid_metrics) || ...
+                cfg.min_valid_metrics < 1 || cfg.min_valid_metrics > numel(metric_names))
+            error('HERA:Stats:AggregateMetrics:InvalidMinValidMetrics', ...
+                lang.prepare_data.err_invalid_min_valid_metrics, numel(metric_names));
         end
 
         [all_data, dataset_names, subject_ids, subject_col_name, input_file_paths] = load_metric_files( ...
@@ -525,4 +564,20 @@ function write_text_report(report_path, diag, data_file, lang)
     ];
 
     writelines([header_lines; metric_lines; corr_lines; coll_lines; footer_lines], report_path);
+end
+
+%% Local Helper: Safe Scalar Double for Error Formatting
+function v = safe_scalar_double(x)
+% SAFE_SCALAR_DOUBLE - Returns real scalar double if valid, otherwise NaN (avoids sprintf char-code expansion).
+%
+% Inputs:
+%   x - Candidate numeric or non-numeric threshold value.
+%
+% Outputs:
+%   v - (double) Scalar double or NaN.
+    if isnumeric(x) && isscalar(x) && isreal(x)
+        v = double(x);
+    else
+        v = NaN;
+    end
 end

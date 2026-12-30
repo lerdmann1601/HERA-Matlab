@@ -121,9 +121,10 @@ function vec = parse_threshold_vector(raw_val, num_metrics, min_bound, max_bound
     % Route non-scalar string arrays with cell arrays because jsondecode yields cells for mixed
     % [0.2, null] vs string arrays for ["0.2", "auto"]; scalar strings fall through to broadcast below.
     if iscell(raw_val) || (isstring(raw_val) && ~isscalar(raw_val) && isvector(raw_val))
-        % Handles mixed JSON arrays such as [0.2, null, 0.15] and string vectors uniformly
+        % Handles mixed JSON arrays such as [0.2, null, 0.15] and string vectors (incl. missing) uniformly.
+        % num2cell preserves scalar string elements including <missing>, whereas cellstr throws on missing.
         if isstring(raw_val)
-            entries = cellstr(raw_val(:)');
+            entries = num2cell(raw_val(:)');
         else
             entries = raw_val;
         end
