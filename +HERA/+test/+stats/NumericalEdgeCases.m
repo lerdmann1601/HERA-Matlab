@@ -321,10 +321,12 @@ classdef NumericalEdgeCases
             testCase.verifyEqual(min_rel_sem(1), expected_sem, 'AbsTol', 1e-12, ...
                 'Single-observation column must be excluded from median SEM floor');
 
-            % power_analysis must reject zero simulations fail-fast instead of returning 0/0 NaN
-            testCase.verifyError(@() HERA.power_analysis( ...
-                all_data, cfg, struct('d_thresh', 0.2, 'rel_thresh', 0.05), numel(x), 0, pair_idx, s, lang), ...
-                'HERA:PowerAnalysis:InvalidSimulations');
+            % power_analysis must reject zero, fractional, and empty simulations fail-fast
+            for bad_psim = {0, 10.5, []}
+                testCase.verifyError(@() HERA.power_analysis( ...
+                    all_data, cfg, struct('d_thresh', 0.2, 'rel_thresh', 0.05), numel(x), bad_psim{1}, pair_idx, s, lang), ...
+                    'HERA:PowerAnalysis:InvalidSimulations');
+            end
 
             % Constant-ratio pair (y = 1.3 * x) must yield exact z0_r == 0 and finite 0 stability (no 1-ULP blow-up)
             x_cr = (1:12)';

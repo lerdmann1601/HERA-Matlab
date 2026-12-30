@@ -229,6 +229,23 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput.seed = double(userInput.seed);
     end
 
+    % Validate plot_theme fail-fast (HERA.design runs unconditionally at Step 5b regardless of create_reports).
+    if ~(ischar(userInput.plot_theme) || (isstring(userInput.plot_theme) && isscalar(userInput.plot_theme))) || ...
+            isempty(strtrim(char(userInput.plot_theme)))
+        error('HERA:InvalidInput', '%s', lang.errors.invalid_plot_theme);
+    end
+    userInput.plot_theme = char(strtrim(userInput.plot_theme));
+
+    % Validate power_simulations fail-fast when power analysis is enabled (avoids failing only at Step 10).
+    if userInput.run_power_analysis
+        if ~isnumeric(userInput.power_simulations) || ~isscalar(userInput.power_simulations) || ...
+                ~isreal(userInput.power_simulations) || ~isfinite(userInput.power_simulations) || ...
+                userInput.power_simulations < 1 || userInput.power_simulations ~= floor(userInput.power_simulations)
+            error('HERA:PowerAnalysis:InvalidSimulations', '%s', lang.errors.invalid_sims_type);
+        end
+        userInput.power_simulations = double(userInput.power_simulations);
+    end
+
     % Validate and normalize optional fixed effect-size thresholds fail-fast before pool startup
     thr_spec = HERA.run.resolve_fixed_thresholds(userInput, num_metrics, lang);
     if any(thr_spec.is_fixed_d)
@@ -242,6 +259,13 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput.fixed_rel_thresh = [];
     end
     userInput.fixed_rel_sem_cap = thr_spec.fixed_rel_sem_cap;
+
+    % Validate active bootstrap stages (manual B or convergence grid/trials) fail-fast before pool startup.
+    if ~thr_spec.all_fixed
+        validate_bootstrap_stage(userInput.manual_B_thr, userInput.bootstrap_thresholds, 'Thresholds', lang);
+    end
+    validate_bootstrap_stage(userInput.manual_B_ci, userInput.bootstrap_ci, 'BCa', lang);
+    validate_bootstrap_stage(userInput.manual_B_rank, userInput.bootstrap_ranks, 'BootstrapRanking', lang);
 
     % Normalize and validate selected_permutations (Row 1 is always the primary hierarchy).
     % Handles jsondecode turning a 1-row JSON array [1, 2] into an [M x 1] column vector [1; 2].
@@ -512,18 +536,20 @@ function [userInput, setupData] = setup_environment(userInput)
     config.num_workers = currentPool.NumWorkers;
     
     % Explicitly tell the parallel workers where the +HERA package is located.
-    % Wrapped in try/catch because deployed CTF runtimes manage packaged paths internally and may disallow addpath.
-    try
-        % Resolve package root two levels above .../+HERA/+run/ (parent of +HERA).
-        [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
-        packageParentDir = fileparts(fileparts(functionPath));
-        % Ensure the root is on the client path and wait until all workers register it.
-        addpath(packageParentDir);
-        F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
-        % wait(F) blocks until every worker registers +HERA, preventing intermittent Undefined function races in parfor.
-        wait(F);
-    catch ME
-        fprintf([lang.run_ranking.path_warning '\n'], ME.message);
+    % Skipped in deployed CTF runtimes where packaged paths are managed internally and addpath is disallowed.
+    if ~isdeployed
+        try
+            % Resolve package root two levels above .../+HERA/+run/ (parent of +HERA).
+            [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
+            packageParentDir = fileparts(fileparts(functionPath));
+            % Ensure the root is on the client path and wait until all workers register it.
+            addpath(packageParentDir);
+            F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
+            % wait(F) blocks until every worker registers +HERA, preventing intermittent Undefined function races in parfor.
+            wait(F);
+        catch ME
+            fprintf([lang.run_ranking.path_warning '\n'], ME.message);
+        end
     end
     
     % Pack outputs
@@ -649,17 +675,56 @@ function print_bootstrap_stage_summary(manual_B, stage_cfg, lang, use_pause)
         return;
     end
     fprintf(['   ' lang.run_ranking.method_auto '\n']); if use_pause, pause(0.5); end
-    if ~isfield(stage_cfg, 'smoothing_window') || isempty(stage_cfg.smoothing_window) || ...
-            ~isfield(stage_cfg, 'convergence_streak_needed') || isempty(stage_cfg.convergence_streak_needed)
+    [use_robust, smooth_win, streak_req] = HERA.start.Utils.resolve_robust_convergence(stage_cfg);
+    if ~use_robust
         fprintf(['   ' lang.run_ranking.convergence_simple '\n']); if use_pause, pause(0.5); end
     else
         fprintf(['   ' lang.run_ranking.convergence_robust '\n']); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.smoothing_window '\n'], stage_cfg.smoothing_window); if use_pause, pause(0.5); end
-        fprintf(['   ' lang.run_ranking.stable_runs '\n'], stage_cfg.convergence_streak_needed); if use_pause, pause(0.5); end
+        fprintf(['   ' lang.run_ranking.smoothing_window '\n'], smooth_win); if use_pause, pause(0.5); end
+        fprintf(['   ' lang.run_ranking.stable_runs '\n'], streak_req); if use_pause, pause(0.5); end
     end
     fprintf(['   ' lang.run_ranking.b_range '\n'], stage_cfg.B_start, stage_cfg.B_step, stage_cfg.B_end); if use_pause, pause(0.5); end
     fprintf(['   ' lang.run_ranking.trials_per_b '\n'], stage_cfg.n_trials); if use_pause, pause(0.5); end
     fprintf(['   ' lang.run_ranking.tolerance '\n'], stage_cfg.convergence_tolerance * 100); if use_pause, pause(0.5); end
+end
+
+function validate_bootstrap_stage(manual_B, stage_cfg, stage_tag, lang)
+% VALIDATE_BOOTSTRAP_STAGE - Validates manual_B or automatic convergence grid fail-fast before pool startup.
+%
+% Inputs:
+%   manual_B  - Manual bootstrap iteration count ([] = automatic convergence search).
+%   stage_cfg - (struct) Stage bootstrap configuration (B_start, B_step, B_end, n_trials).
+%   stage_tag - (char) Error identifier stage tag ('Thresholds', 'BCa', or 'BootstrapRanking').
+%   lang      - (struct) Localized language pack.
+    if ~isempty(manual_B)
+        if ~isnumeric(manual_B) || ~isscalar(manual_B) || ~isreal(manual_B) || ...
+                ~isfinite(manual_B) || manual_B < 1 || manual_B ~= floor(manual_B)
+            error(['HERA:' stage_tag ':InvalidManualB'], '%s', lang.errors.invalid_manual_b);
+        end
+        return;
+    end
+    b_s = NaN; b_st = NaN; b_e = NaN;
+    if isstruct(stage_cfg) && isscalar(stage_cfg)
+        if isfield(stage_cfg, 'B_start') && isnumeric(stage_cfg.B_start) && isscalar(stage_cfg.B_start) && isreal(stage_cfg.B_start)
+            b_s = double(stage_cfg.B_start);
+        end
+        if isfield(stage_cfg, 'B_step') && isnumeric(stage_cfg.B_step) && isscalar(stage_cfg.B_step) && isreal(stage_cfg.B_step)
+            b_st = double(stage_cfg.B_step);
+        end
+        if isfield(stage_cfg, 'B_end') && isnumeric(stage_cfg.B_end) && isscalar(stage_cfg.B_end) && isreal(stage_cfg.B_end)
+            b_e = double(stage_cfg.B_end);
+        end
+    end
+    if ~isfinite(b_s) || b_s < 1 || b_s ~= floor(b_s) || ...
+            ~isfinite(b_st) || b_st <= 0 || b_st ~= floor(b_st) || ...
+            ~isfinite(b_e) || b_e < b_s || b_e ~= floor(b_e)
+        error(['HERA:' stage_tag ':InvalidBootstrapGrid'], lang.errors.invalid_bootstrap_grid, b_s, b_st, b_e);
+    end
+    if ~isfield(stage_cfg, 'n_trials') || ~isnumeric(stage_cfg.n_trials) || ~isscalar(stage_cfg.n_trials) || ...
+            ~isreal(stage_cfg.n_trials) || ~isfinite(stage_cfg.n_trials) || ...
+            stage_cfg.n_trials < 1 || stage_cfg.n_trials ~= floor(stage_cfg.n_trials)
+        error(['HERA:' stage_tag ':InvalidBootstrapTrials'], '%s', lang.errors.invalid_bootstrap_trials);
+    end
 end
 
 function out_str = format_threshold_list(vals, lang)

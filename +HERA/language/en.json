@@ -201,6 +201,7 @@
         "invalid_alphas": "Invalid \"alphas\": expected a finite real scalar or %d-element vector with values in (0, 1).",
         "invalid_ci_level": "Invalid \"ci_level\": expected a finite real scalar strictly in (0, 1).",
         "invalid_seed": "Invalid \"seed\": expected a finite integer in [0, 2^32 - 1].",
+        "invalid_plot_theme": "Invalid \"plot_theme\": expected a non-empty theme name ('light', 'dark', 'colourblind light', or 'colourblind dark').",
         "stats_dim_mismatch": "Dimension mismatch: x and y must have the same number of columns for vectorized mode.",
         "stats_length_mismatch": "Input vectors must have the same length.",
         "stats_unknown_metric_type": "Unknown metric type. Use 'delta' or 'rel'.",
