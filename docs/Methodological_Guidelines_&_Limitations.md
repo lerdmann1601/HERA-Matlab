@@ -63,7 +63,7 @@ required.
     function which employs the exact Wilcoxon
     signed-rank test for small sample sizes and transitions to the normal
     approximation with continuity correction for *n* ≥ 16.
-* **Robust Min (*n* ≈ 25–30)**: Recommended (especially *n* ≥ 30) for stable
+* **Practical Minimum (*n* ≈ 25–30)**: Recommended (especially *n* ≥ 30) for stable
     confidence intervals for ranks, BCa intervals, and Jackknife acceleration
     estimates. For BCa, HERA automatically falls back to a standard Percentile
     Bootstrap if both bias ($\hat{z}_0$) and Jackknife acceleration ($\hat{a}$)
@@ -81,7 +81,7 @@ required.
 
 ## Missing Data Handling (NaN)
 
-HERA is robust against missing data (`NaN`) but handling it comes with trade-offs:
+HERA handles missing data (`NaN`) via pairwise deletion, with the following trade-offs:
 
 * **Pairwise Deletion**: HERA employs pairwise deletion to maximize data
     usage without requiring complex imputation. While this assumes data is missing
@@ -156,12 +156,11 @@ maintain methodological robustness, interpretability, and visual legibility:
 > two complementary preprocessing options before running HERA:
 >
 > 1. **Weight-Free Composite Preparation (`HERA.prepare_data` $\rightarrow$ Stage 1 `'M1'`)**:
->    `HERA.prepare_data` (`HERA.stats.aggregate_metrics`) aggregates an arbitrary
->    number of polarity-aligned metrics via global pooled ECDF mid-ranks, an
->    unweighted geometric mean (soft-veto protection), and exponential ratio
->    calibration ($C_{ij} = \exp(g_{ij} - 0.5)$). It automatically exports the
->    pairwise Spearman correlation matrix and redundancy warnings so strongly
->    collinear criteria can be removed without subjective weights. Keep four
+>    `HERA.prepare_data` (`HERA.stats.aggregate_metrics`) combines an arbitrary
+>    number of polarity-aligned metrics into a single Stage 1 composite (via
+>    global ECDF mid-ranks, unweighted geometric mean, and exponential ratio
+>    calibration; see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank))
+>    and exports pairwise Spearman collinearity diagnostics. Keep four
 >    methodological boundaries in mind:
 >
 >     - *Subject-level soft-veto*: Unlike `M1_POOLED`, compensation happens per
@@ -195,5 +194,5 @@ maintain methodological robustness, interpretability, and visual legibility:
 > **TOPSIS**, **PROMETHEE**, or **AHP / MAUT** are methodologically more
 > appropriate. Likewise, for complex experimental designs where hierarchical
 > random effects, latent variables, or underlying data-generating processes must
-> be modeled explicitly, advanced **Bayesian hierarchical frameworks** remain a
+> be modeled explicitly, **Bayesian hierarchical models** remain a
 > better choice than HERA.

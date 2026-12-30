@@ -95,7 +95,7 @@ The validation confirms that HERA's adaptive algorithm determines stable bootstr
 
 ### Parameter Sensitivity
 
-The sensitivity analysis compares HERA's standard user-facing *Default* configuration against two additional non-user-facing benchmark profiles (*Relaxed* and *Strict*) that vary `smoothing_window`, `n_trials`, and `convergence_streak_needed`. While *Default* is HERA's built-in user-facing setting, *Relaxed* and *Strict* are not user-facing modes in standard HERA runs and are used solely for benchmarking sensitivity.
+The sensitivity analysis compares HERA's standard user-facing *Default* configuration against two benchmark-only profiles (*Relaxed* and *Strict*) that vary `smoothing_window`, `n_trials`, and `convergence_streak_needed`. Only *Default* is used in standard HERA runs; *Relaxed* and *Strict* serve solely to evaluate parameter sensitivity.
 
 * **Relaxed (Benchmarking Speed)**: Prioritizes speed. While significantly faster, this configuration carries a higher risk of terminating before true stability is reached, especially for BCa intervals.
 * **Strict (Benchmarking Rigor)**: Prioritizes high stability. It enforces rigorous checks that may lead to very high iteration counts, which can be computationally expensive and potentially redundant, leading to non-convergence in more cases when the algorithm fails to confirm the satisfaction of the specified tolerance.
@@ -107,7 +107,7 @@ Overall, outcomes varied little across the tested parameter sets. The *Default* 
 
 Despite the overall high precision, several methodological limitations should be considered.
 
-* **Global Stability vs. Individual Metrics**: Algorithmic convergence is determined by a *global stability indicator*. While this averaged approach shows excellent accuracy, it is theoretically possible for the global curve to satisfy the stopping criteria before every individual metric or effect size has fully stabilized. Visual inspection of individual convergence trajectories remains recommended.
+* **Global Stability vs. Individual Metrics**: Algorithmic convergence is determined by a *global stability indicator*. While this averaged approach shows low median error, it is theoretically possible for the global curve to satisfy the stopping criteria before every individual metric or effect size has fully stabilized. Visual inspection of individual convergence trajectories remains recommended.
 * **Outliers & Boundary Sensitivity**: While the median error is zero, absolute deviations of up to approximately 0.26 occurred as extreme outliers in scenarios with small sample sizes or large true effects. In cases where the true effect is near a threshold boundary, deviations of this magnitude could influence the final ranking outcome.
 * **Non-Convergence Risk**: Rare cases ($0.8\%$) of non-convergence in the ranking phase demonstrate that automated checks are not an absolute guarantee. In these instances, the *Elbow Method* is utilized, which represents a pragmatic compromise to provide a heuristic fallback that should be critically evaluated by the user.
 
@@ -117,15 +117,15 @@ Despite the overall high precision, several methodological limitations should be
 
 ## Conclusion
 
-Our analysis confirms that the Default settings provided with HERA should be a safe choice for general usage, achieving convergence in 99.2% of tested Ranking cases and 100% of other cases, while maintaining high accuracy against reference standards.
+Our analysis confirms that HERA's Default settings are reliable for general usage, achieving convergence in 99.2% of tested Ranking cases and 100% of other cases, while maintaining high accuracy against reference standards.
   
 ## Computational Note
 
-The complete analysis (8 scenarios × 50 independent simulations × 6 different candidates ranked per scenario, comprising 2,400 distinct datasets) was performed on a standard consumer laptop (Base Model Apple 16" 2021 M1 MBP, 16 GB RAM) in approximately 11.5 hours. For each simulation, high-precision reference values were independently derived (up to B=50,000 for BCa), followed by convergence tests for all three parameter profiles (Relaxed, Default, Strict) utilizing 10–40 stability trials per B-step. This demonstrates the computational efficiency of the parallelized MATLAB implementation.
+The complete analysis (8 scenarios × 50 independent simulations × 6 different candidates ranked per scenario, comprising 2,400 distinct datasets) was performed on a standard consumer laptop (Base Model Apple 16" 2021 M1 MBP, 16 GB RAM) in approximately 11.5 hours. For each simulation, high-precision reference values were independently derived (up to B=50,000 for BCa), followed by convergence tests for all three parameter profiles (Relaxed, Default, Strict) utilizing 10–40 stability trials per B-step.
 
 ## Full Report
 
-For a comprehensive look at the data, including specific breakdowns for each distribution type, please refer to the generated PDF report:
+For scenario-by-scenario breakdowns across all distribution types, please refer to the generated PDF report:
 
 [**Download Full Report of all Results (PDF)**](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/tests/Robustness_Report_Example/Global_Summary_Example.pdf)
 
@@ -149,7 +149,7 @@ HERA.start_ranking('convergence', 'path/to/my_config.json')
   * `'interactive'`: Opens a folder selection dialog.
   * `'path/to/folder'`: Uses the specified path.
   * `''` (default): Automatically saves to `Documents/HERA_convergence_Log`.
-* `'sims'`: (Optional) Number of simulations per scenario (Default: 15). Higher values (e.g., 50-100) provide more robust statistics but take longer to run.
+* `'sims'`: (Optional) Number of simulations per scenario (Default: 15). Higher values (e.g., 50-100) reduce Monte Carlo variance but take longer to run.
 
 ### Examples
 
@@ -269,7 +269,7 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
 | Category | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | **Input/Output** | `output_dir` | string | `-` | Path to save results and reports. Empty defaults to `Documents/HERA_convergence_Log`. |
-| **Logic** | `n_sims_per_cond` | int | `15` | Number of simulations per scenario. Higher values (e.g. 50-100) provide more robust statistics but take longer to run. |
+| **Logic** | `n_sims_per_cond` | int | `15` | Number of simulations per scenario. Higher values (e.g., 50-100) reduce Monte Carlo variance but take longer to run. |
 | | `selected_methods` | array | `["thr", "bca", "rnk"]` | Array of strings specifying which components to validate. Any combination of `"thr"`, `"bca"`, `"rnk"`. *(Note: Thresholds are always calculated internally to provide underlying baseline references for BCa and Ranking)*. |
 | | `selected_modes` | array | `["Relaxed", "Default", "Strict"]` | Array of strings specifying which bootstrap convergence parameter profiles to evaluate. Any combination of `"Relaxed"`, `"Default"`, `"Strict"`. |
 | **Data Scenarios** | `N` | int | `6` | Number of candidates in the scenarios (recommended 3-15, min 2). |
@@ -301,7 +301,7 @@ Parameters (e.g., inside `system`, `modes`, `scenarios`, or `refs`) must be nest
 | | `modes.[Profile].[Algo].start` | int | `-` | Starting Iterator threshold (Min B). Default: `100` (Thr, BCa), `50` (Rnk). |
 | | `modes.[Profile].[Algo].step` | int | `-` | Step size: Amount of iterations executed between evaluations. Default: `100` (Thr), `200` (BCa), `25` (Rnk). |
 | | `modes.[Profile].[Algo].end` | int | `-` | End limit (Max B): Fallback point if convergence is not reached. Default: `15000` (Thr), `20000` (BCa), `2500` (Rnk). |
-| **References** | `refs.thr` | int | `30000` | Iterations for the high-precision reference values ("The Truth") for Thresholds. |
+| **References** | `refs.thr` | int | `30000` | Iterations for the high-precision reference benchmarks for Thresholds. |
 | | `refs.bca` | int | `50000` | Iterations for the high-precision reference values for BCa Confidence Intervals. |
 | | `refs.rnk` | int | `10000` | Iterations for the high-precision reference values for Ranking Stability. |
 

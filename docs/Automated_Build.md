@@ -48,7 +48,7 @@ The workflow performs the following steps:
    builds `.whl` and `.tar.gz` distributions via `python3 -m build`.
 5. **Artifact Upload & Atomic Release Attachment**: Stages and uploads all build artifacts
    per OS; on `refs/tags/v*` runs, a dedicated post-matrix job (`publish-release-assets`)
-   attaches the full suite atomically to the GitHub Release without upload race conditions.
+   attaches all release artifacts atomically to the GitHub Release without upload race conditions.
 
 ## Publishing to PyPI
 

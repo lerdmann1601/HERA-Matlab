@@ -4,11 +4,11 @@ HERA (Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm) is a most
 
 For more information please refer to the [Theoretical Background](https://lerdmann1601.github.io/HERA-Matlab/Methodology) and [Methodological Guidelines & Limitations](https://lerdmann1601.github.io/HERA-Matlab/Methodological_Guidelines_&_Limitations) sections.
 
-## The Core Philosophy: Hierarchical-Compensatory
+## Core Design: Hierarchical-Compensatory Logic
 
 The algorithm is structured as a multi-stage tournament that distinguishes between **primary baseline performance** (Metric 1), **compensatory rank correction** (Metric 2), and **local adjustment and indifference resolution** (Metric 3).
 
-This allows HERA to resolve trade-offs without collapsing multi-dimensional performance into a single weighted scalar, maintaining full transparency about *why* a candidate was ranked in its position.
+This allows HERA to resolve trade-offs without collapsing multi-dimensional performance into a single weighted scalar, keeping each rank change traceable to a specific metric.
 
 ---
 
@@ -65,7 +65,7 @@ Stage 2 performs an independent **compensatory rank correction**. Unlike weighte
 
 ### Stage 3: Local Adjustment and Refinement (Metric 3)
 
-Stage 3 extends beyond simple tie-breaking to resolve remaining local indifferences where Metric 1 or Metric 2 did not establish a robust difference, using two sequential sub-logics:
+Stage 3 extends beyond simple tie-breaking to resolve remaining local indifferences where Metric 1 or Metric 2 did not establish a statistically significant and practically relevant difference, using two sequential sub-logics:
 
 - **Sublogic 1 / Logic 3A (Constrained Local Correction)**: Performs a single-pass swap of adjacent candidates when the preceding comparison was neutral and the active tie-breaker shows a statistically significant and practically relevant win. Each candidate can move at most once ($\pm 1$ rank step), preventing cascading global shifts. In `M1_M2_M3`, Metric 3 checks Metric 2 neutrality; in `M1_M3A`, Metric 2 checks Metric 1 neutrality.
 - **Sublogic 2 / Logic 3B (Indifference / Cluster Resolution)**: Performs iterative swaps of adjacent candidates within neutral clusters where all higher-priority metrics were neutral, until a stable local ordering is reached. Because swaps are strictly adjacent and guarded by higher-priority neutrality, established higher-priority wins remain mathematical invariants and can never be inverted:
@@ -79,7 +79,7 @@ When all loaded metrics ($M = 2$ or $3$) are of equal scientific importance and 
 
 $$s_i = \sum_{k=1}^{M} \left( w_i^{(k)} - \ell_i^{(k)} \right)$$
 
-where $w_i^{(k)}$ and $\ell_i^{(k)}$ denote candidate $i$'s statistically significant and practically relevant wins and losses on metric $k$. Using net wins rather than raw win counts penalizes significant and practically relevant trade-off losses symmetrically, while pure noise metrics (zero significant and relevant wins/losses) contribute zero noise to the ranking. Equal net-score ties are refined deterministically via adjacent swaps using a **100% scale-invariant** hierarchy (never mixing raw metric means across disparate units):
+where $w_i^{(k)}$ and $\ell_i^{(k)}$ denote candidate $i$'s statistically significant and practically relevant wins and losses on metric $k$. Using net wins rather than raw win counts penalizes significant and practically relevant trade-off losses symmetrically, while pure noise metrics (zero significant and relevant wins/losses) contribute zero noise to the ranking. Equal net-score ties are refined deterministically via adjacent swaps using a **scale-invariant** tie-breaking hierarchy (never mixing raw metric means across disparate units):
 
 - **Tie-Break A (Stochastic Dominance)**: Mean pairwise Cliff's Delta across valid metrics ($\bar{d}_{ij}$, requiring $|\bar{d}_{ij}| > 10^{-9}$).
 - **Tie-Break B (Practical Magnitude)**: Mean pairwise signed Relative Mean Difference across valid metrics ($\bar{r}^{\pm}_{ij} = \text{mean}_k(\operatorname{sign}(\bar{x}_i^{(k)} - \bar{x}_j^{(k)}) \cdot \text{RelDiff}_{ij}^{(k)})$, requiring $|\bar{r}^{\pm}_{ij}| > 10^{-9}$).
@@ -92,7 +92,7 @@ where $w_i^{(k)}$ and $\ell_i^{(k)}$ denote candidate $i$'s statistically signif
 
 ### Handling Intransitivity (Cycle Detection & Fallback)
 
-Pairwise comparisons across multiple criteria or skewed distributions can theoretically exhibit cyclic preferences ($A \succ B \succ C \succ A$). HERA addresses intransitivity through a two-layered defense strategy:
+Pairwise comparisons across multiple criteria or skewed distributions can theoretically exhibit cyclic preferences ($A \succ B \succ C \succ A$). HERA addresses intransitivity through two mechanisms:
 
 1. **Intrinsic Cycle Suppression**: Requiring every win to exceed both data-driven thresholds ($\theta_d, \theta_{\text{RelDiff}}$) creates an indifference zone for trivial effects, while $\text{RelDiff}$ operates on a transitive scale of group means. This naturally suppresses spurious, noise-induced cycles before explicit detection is required.
 2. **Deterministic Cycle Detection & Rollback**: While Stage 1 and Stage 3 Sublogic 1 (3A) are inherently cycle-free by design (each adjacent swap under an asymmetric relation strictly reduces total pairwise inversions), the iterative global sorting loop in Stage 2 (as well as Stage 3 Sublogic 2 / 3B as an additional defensive guard) enforces a strict iteration cap ($I_{\max} = N^2$, with a numerical safety margin). If an iterative loop does not converge within this limit, the step is flagged as intransitive (`cycle_m2` or `cycle_m3b`), the loop is aborted, and the ranking deterministically reverts (rolls back) to the validated, stable ordering of the preceding hierarchy stage.
@@ -101,7 +101,7 @@ Pairwise comparisons across multiple criteria or skewed distributions can theore
 
 ## 3. Operational Modes & Use Cases
 
-HERA's **core framework** (`M1`, `M1_M2`, `M1_M3A`, `M1_M2_M3`) implements a sequential hierarchical-compensatory ranking logic. Alongside it, HERA provides **optional classical modes** powered by the same dual-criteria engine: strict lexicographic semiorder (`M1_M3B`, `M1_M3B_M3B`), where higher-priority wins cannot be overturned, and equal-weight pooled Copeland net-wins (`M1_POOLED`). For $M \ge 2$ (including $M > 3$), optional weight-free preprocessing (`HERA.prepare_data` $\rightarrow$ `M1`) builds a single composite metric before ranking.
+HERA's **core framework** (`M1`, `M1_M2`, `M1_M3A`, `M1_M2_M3`) implements a sequential hierarchical-compensatory ranking logic. Alongside it, HERA provides **optional classical modes** using the same dual-criteria win logic: strict lexicographic semiorder (`M1_M3B`, `M1_M3B_M3B`), where higher-priority wins cannot be overturned, and equal-weight pooled Copeland net-wins (`M1_POOLED`). For $M \ge 2$ (including $M > 3$), optional weight-free preprocessing (`HERA.prepare_data` $\rightarrow$ `M1`) builds a single composite metric before ranking.
 
 ![Flexible Configuration options for Ranking Logic](https://raw.githubusercontent.com/lerdmann1601/HERA-Matlab/main/paper/images/features.png)
 
@@ -150,6 +150,6 @@ HERA's **core framework** (`M1`, `M1_M2`, `M1_M3A`, `M1_M2_M3`) implements a seq
 
 To ensure the ranking is not an artifact of a specific hierarchy configuration or point estimate, HERA provides three complementary analyses to assess robustness, stability, and statistical power:
 
-- **Borda Count (Sensitivity Analysis)**: Re-runs the ranking across all $M!$ permutations of the metric hierarchy and aggregates the outcomes into a normalized Borda consensus score (0–100%). This identifies candidates that are robustly superior regardless of metric prioritization and quantifies how sensitive a candidate's rank is to the chosen hierarchy.
+- **Borda Count (Sensitivity Analysis)**: Re-runs the ranking across all $M!$ permutations of the metric hierarchy and aggregates the outcomes into a normalized Borda consensus score (0–100%). This identifies candidates that rank consistently high regardless of metric prioritization and quantifies how sensitive a candidate's rank is to the chosen hierarchy.
 - **Cluster Bootstrap (Rank Stability)**: Resamples subjects as complete clusters with replacement and repeats the full hierarchical ranking in each bootstrap sample to compute a *95% Rank Confidence Interval* via the percentile method, quantifying the stability of each rank position under sampling variability.
 - **Empirical Power Analysis**: Estimates the empirical probability (relative frequency) of detecting a statistically significant and practically relevant *win* for every pairwise comparison under the observed data distribution using cluster bootstrap resampling ($B = 10{,}000$ iterations by default), contrasting with classical *post-hoc* power analyses that assume the observed effect equals the true population effect. For an observed *win*, high empirical power (e.g., $> 75\%$) confirms that superiority is robust and reproducible under resampling, whereas lower power indicates a marginally reliable result. Conversely, for an observed *neutral* result, low empirical power confirms that a win is rarely reproduced under resampling, whereas intermediate power (e.g., $> 25\%$) highlights borderline cases where data variance prevents a definitive decision.

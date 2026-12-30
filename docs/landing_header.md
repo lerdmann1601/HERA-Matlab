@@ -22,11 +22,11 @@ You can download the latest version of the toolbox directly:
 
 <div class="grid cards" markdown>
 
--   **Standalone App (No License)**
+-   **Standalone App (macOS)**
 
     ---
 
-    Guided terminal app for **macOS Apple Silicon (14+)** with zero MATLAB or Java setup required.
+    Guided terminal app for **macOS Apple Silicon (14+)** running on the free MATLAB Runtime (no MATLAB license or manual Java setup required).
 
     [:octicons-arrow-right-24: Standalone Runtime Guide](Standalone_Runtime.md)
 
@@ -50,9 +50,9 @@ You can download the latest version of the toolbox directly:
 
 ## Simple vs. Detailed Usage at a Glance
 
-The **exact same `.json` configuration file** works across MATLAB, the Standalone Runtime, and Python. Every interface can generate all PDF reports, high-resolution PNG plots, CSV tables, and machine-readable JSON outputs automatically.
+The **same `.json` configuration file** works across MATLAB, the Standalone Runtime, and Python. Every interface can generate all PDF reports, high-resolution PNG plots, CSV tables, and machine-readable JSON outputs automatically.
 
-| Goal | Simple (Out-of-the-Box) | Detailed / Automated |
+| Goal | Simple (Defaults) | Detailed / Automated |
 | :--- | :--- | :--- |
 | **Run a ranking** | `HERA.start_ranking()` (guided CLI) or double-click `HERA_Launcher.command` | `configFile` JSON, `HERA.run_ranking(struct)`, or Python `hera.run_ranking(dict)` with NumPy/Pandas |
 | **Get all reports** | Enabled by default (`create_reports: true` → 4 PDFs, PNGs, CSVs, `data_*.json`) | Set `create_reports: false` for fast data-only mode, or `create_csvs: false` + `quiet_mode: true` in memory |

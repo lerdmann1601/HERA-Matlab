@@ -57,8 +57,8 @@ Triggered automatically if the robust plateau criterion is not met within the ma
 
 ## Troubleshooting Convergence
 
-While the automated check should work for most datasets, "difficult" data with high
-variance or flat likelihood landscapes may fail to converge within
+While the automated check should work for most datasets, datasets with high
+variance or slowly decaying stability curves may fail to converge within
 `B_end`. In this case, you can try the following:
 
 1. **Check the Elbow**: Inspect the generated stability plots:

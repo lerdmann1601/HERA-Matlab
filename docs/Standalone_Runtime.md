@@ -1,15 +1,15 @@
 # Standalone Runtime
 
-HERA can be compiled into a standalone application for macOS, Linux, and Windows. It allows researchers to use the complete feature set of HERA without requiring a MATLAB installation or license.
+HERA can be compiled into a standalone application for macOS, Linux, and Windows that runs on the free MATLAB Runtime.
 
 > [!NOTE]
 > **Key Facts for End Users:**
 >
-> * **Zero License Requirement**: You do **not** need a MATLAB license or commercial MATLAB installation.
-> * **No Manual JRE Installation**: You do **not** need to install a Java Runtime Environment (JRE) manually. Standalone builds compiled on MATLAB R2025a+ run in JVM-free mode (`-R -nojvm`), so HERA never loads Java, even on macOS Apple Silicon (`maca64`), where MathWorks does not bundle a JRE with the MATLAB Runtime.
-> * **Automatic Setup**: The installer automatically downloads and configures the free, self-contained MATLAB Runtime (R2025b).
+> * **No MATLAB License Required**: Neither a commercial MATLAB installation nor a MATLAB license is needed.
+> * **No Manual JRE Installation**: Standalone builds compiled on MATLAB R2025a+ run in JVM-free mode (`-R -nojvm`), so HERA never loads Java, including on macOS Apple Silicon (`maca64`), where MathWorks does not bundle a JRE with the MATLAB Runtime.
+> * **Automatic Setup**: The installer downloads and configures the free MATLAB Runtime (R2025b) automatically if missing.
 > * **System Requirements (macOS)**: MATLAB Runtime R2025b requires **macOS 14 (Sonoma) or newer** (macOS 13 Ventura and earlier are not supported and may crash during parallel pool initialization).
-> * **Pre-Built Releases**: A pre-built installer is currently provided for **macOS (Apple Silicon)** in the [Releases](https://github.com/lerdmann1601/HERA-Matlab/releases) section. For **Windows and Linux**, non-MATLAB users should use the native [Python Integration](Python_Integration.md) (`hera-matlab`), which is pre-compiled, runs completely license-free on all operating systems, and requires no build steps. *(Compiling the standalone application from source on Windows or Linux requires a local MATLAB installation with the MATLAB Compiler toolbox).*
+> * **Pre-Built Releases**: A pre-built installer is provided for **macOS (Apple Silicon)** in [GitHub Releases](https://github.com/lerdmann1601/HERA-Matlab/releases). On **Windows and Linux**, non-MATLAB users can use the [Python Integration](Python_Integration.md) (`hera-matlab`), which is pre-compiled for all operating systems and requires no build steps. *(Compiling the standalone application from source on Windows or Linux requires MATLAB with the MATLAB Compiler toolbox; see [Building from Source](#4-building-the-installer-from-source-for-developers).)*
 
 ---
 
@@ -23,10 +23,6 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
    * `HERA_Runtime_Installer_<version>.app` (The setup CLI)
    * `HERA_Launcher.command` (The application launcher for macOS)
    * `readme.txt` (Quick reference guide)
-
-> [!NOTE]
-> Users on Windows or Linux who do not have MATLAB should refer to the [Python Integration Guide](Python_Integration.md).
-> Developers with a MATLAB Compiler license can build standalone executables for Windows and Linux as described in the [Developer Build section](#4-building-the-installer-from-source-for-developers).
 
 ---
 
@@ -50,8 +46,8 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
 >
 > You can safely dismiss both notices:
 >
-> * **Path configuration (`DYLD_LIBRARY_PATH`)** is not necessary because the included `HERA_Launcher.command` script resolves all paths and runtime libraries automatically.
-> * **Java Runtime (JRE) on Apple Silicon** is not necessary because HERA standalone releases (compiled on MATLAB R2025a+) are built in JVM-free mode (`-R -nojvm`) and never load Java at runtime.
+> * **Path configuration (`DYLD_LIBRARY_PATH`)** is not necessary because `HERA_Launcher.command` resolves all paths and runtime libraries automatically.
+> * **Java Runtime (JRE) on Apple Silicon** is not necessary because current standalone releases are built in JVM-free mode (`-R -nojvm`); see [Q5](#q5-why-does-the-mathworks-installer-mention-java-jre-on-apple-silicon-or-why-does-an-older-release-show-java-runtime-not-found) for details on older builds.
 
 ---
 
@@ -59,10 +55,7 @@ HERA can be compiled into a standalone application for macOS, Linux, and Windows
 
 HERA is open-source academic software. While the binaries are ad-hoc signed, they are distributed without a commercial Apple Developer ID certificate and are not notarized by Apple. Consequently, macOS Gatekeeper intercepts execution by default with a security dialog (e.g., *"App is damaged"*, *"Unidentified Developer"*, or *"macOS cannot verify that this app is free from malware"*).
 
-To run the application, macOS requires you to authorize the software **twice**: once for the **Installer** and once for the **Launcher** (`HERA_Launcher.command`). You can choose between a **graphical workaround** (Option 1: via System Settings for individual sessions) or a **permanent terminal solution** (Option 2: clearing quarantine attributes):
-
-> [!IMPORTANT]
-> On supported macOS versions (Sonoma 14 or newer), Gatekeeper may require explicit authorization through System Settings. If macOS blocks execution, follow Option 1 or Option 2 below.
+To run the application, macOS requires you to authorize the software **twice**: once for the **Installer** and once for the **Launcher** (`HERA_Launcher.command`). On macOS 14 (Sonoma) and newer, use either System Settings (Option 1) or clear quarantine attributes via Terminal (Option 2):
 
 ---
 
@@ -133,7 +126,7 @@ For automated pipelines, scripts, or headless sessions, pass a JSON configuratio
 
 #### 1. Analysis with JSON Configuration (Single Run, Automated Pipeline, or Batch)
 
-Run a full ranking analysis using a JSON configuration file, bypassing all interactive UI prompts (ideal for single runs from the terminal, automated scripts, or batch processing):
+Run an analysis using a JSON configuration file without interactive prompts:
 
 * **macOS**:
 
@@ -224,21 +217,18 @@ For the JSON schema and all customizable thresholds, see [Input Data Specificati
 
 * **Explanation**: The interactive prompt (`HERA.start_ranking()`) is designed for an active terminal session with live user input. In automated scripts, remote shells, or non-interactive pipelines where standard input cannot be assigned interactively, HERA should be run via configuration files.
 * **Solution**:
-  * **Interactive CLI**: Double-click `HERA_Launcher.command` in Finder (macOS) or `HERA_Runtime.exe` (Windows) to run the guided step-by-step prompt in a dedicated terminal window.
-  * **Terminal & Automated Pipelines**: Pass your analysis parameters via a JSON configuration file using the `configFile` parameter. This executes headlessly without prompting and writes all results directly to disk:
-    * **macOS**: `/path/to/HERA_Launcher.command configFile "/path/to/config.json"` (or `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh <Path_to_Runtime> configFile "/path/to/config.json"`)
-    * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> configFile "/path/to/config.json"`
-    * **Windows**: `HERA_Runtime.exe configFile "C:\path\to\config.json"`
+  * **Interactive CLI**: Double-click `HERA_Launcher.command` in Finder (macOS) or `HERA_Runtime.exe` (Windows) to run the guided prompt in a terminal window.
+  * **Terminal & Automated Pipelines**: Pass a JSON configuration file via the `configFile` argument as shown in [Running HERA](#2-running-hera-end-users).
 
-### Q3: Does HERA require an active internet connection or license?
+### Q3: Does HERA require an active internet connection?
 
 * **Installation**: An internet connection is only needed during initial setup if the installer downloads the free MATLAB Runtime.
-* **Execution**: Once installed, HERA operates completely offline. No internet connection, user account, or license check is ever required.
+* **Execution**: Once installed, HERA operates offline without an internet connection, user account, or license check.
 
 ### Q4: What should I do if macOS reports that the app is damaged or blocks execution?
 
 * **Explanation**: Because HERA is open-source academic software distributed without a commercial Apple Developer ID certificate, macOS Gatekeeper prevents execution by default.
-* **Solution**: Follow the quick steps in [Step 3: macOS Security Authorization](#step-3-macos-security-authorization-gatekeeper) to approve the application in System Settings (Option 1) or remove quarantine flags via Terminal (Option 2).
+* **Solution**: Follow the steps in [Step 3: macOS Security Authorization](#step-3-macos-security-authorization-gatekeeper) to approve the application in System Settings (Option 1) or remove quarantine flags via Terminal (Option 2).
 
 ### Q5: Why does the MathWorks installer mention Java (JRE) on Apple Silicon, or why does an older release show `Java Runtime Not Found`?
 
@@ -269,7 +259,7 @@ For the JSON schema and all customizable thresholds, see [Input Data Specificati
 * **Parallel Computing Toolbox**
 
 > [!NOTE]
-> **Automated Builds:** As documented in [Automated Build (GitHub Actions)](Automated_Build.md), automated cloud builds via GitHub Actions cannot be run by default because the repository maintainer does not possess a cloud MATLAB license for GitHub runners. Standalone installers are therefore built locally in MATLAB using the script below.
+> **Automated Builds:** As documented in [Automated Build (GitHub Actions)](Automated_Build.md), automated cloud builds via GitHub Actions cannot be run by default because the repository maintainer does not have a cloud MATLAB license for GitHub runners. Standalone installers are therefore built locally in MATLAB using the script below.
 
 ---
 

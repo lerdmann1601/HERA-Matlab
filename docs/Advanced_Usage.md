@@ -66,7 +66,7 @@ For parameter specifications and templates, see [Configuration & Parameters](Con
 
 ### 3. Verification & Unit Testing
 
-Execute the built-in 96-test validation suite to verify algorithmic integrity:
+Execute the built-in 96-test validation suite to verify your installation:
 
 ```matlab
 HERA.start_ranking('runtest', 'true')
@@ -74,7 +74,7 @@ HERA.start_ranking('runtest', 'true')
 
 ### 4. Convergence Analysis
 
-Evaluate bootstrap stability and determine optimal iterations:
+Run the Monte Carlo convergence verification study for the default convergence parameters:
 
 ```matlab
 HERA.start_ranking('convergence', 'true')
@@ -130,11 +130,10 @@ results = HERA.run_ranking(userInput);
 
 ### Input Structure (`userInput`)
 
-Instead of providing a `folderPath` to CSV or Excel files, pass data matrices directly via `custom_data`. Note that higher metric values indicate better performance; invert e.g. error / latency or other metrics prior to input:
+Instead of providing a `folderPath` to CSV or Excel files, pass data matrices directly via `custom_data`. Higher metric values indicate better performance; invert error, loss, or latency metrics prior to input:
 
 ```matlab
-% 1. Prepare Data (Note: Higher values = better performance; otherwise invert metrics prior to input)
-% Cell array of matrices: each matrix is [n_Subjects x n_Methods]
+% 1. Prepare data (cell array of [n_Subjects x n_Methods] matrices)
 data_m1 = randn(50, 5); % Metric 1 (e.g., Accuracy)
 data_m2 = randn(50, 5); % Metric 2 (e.g., Inverted Runtime)
 custom_data = {data_m1, data_m2};
@@ -188,7 +187,7 @@ For the complete reference of all returned fields, see [Results Structure Refere
 
 1. **Pre-Build Cleanup**: Removes OS artifacts (`.DS_Store`) and Python cache directories (`__pycache__`, `*.pyc`) that can cause validation errors during File Exchange uploads.
 2. **Metadata Configuration**: Uses `matlab.addons.toolbox.ToolboxOptions` to set the display name, synchronized version number, author, summary, and description.
-3. **Selective File Bundling**: Explicitly packages `+HERA`, example datasets (`data/examples/`), documentation, licensing, and setup scripts, while excluding development scripts (`deploy/`), tests, and virtual environments to ensure a lean production file.
+3. **Selective File Bundling**: Explicitly packages `+HERA`, example datasets (`data/examples/`), documentation, licensing, and setup scripts, while excluding development scripts (`deploy/`), tests, and virtual environments from the packaged toolbox.
 4. **Artifact Generation**: Produces the `.mltbx` file in `deploy/output/toolbox/` (e.g., `HERA_v1.6.0.mltbx`).
 
 ### Distribution

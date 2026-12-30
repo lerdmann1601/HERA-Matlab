@@ -12,20 +12,12 @@
 
 ## Ranking Logic & Hierarchy
 
-The final ranking follows a multi-stage sequential process:
+HERA computes `final_rank`, `final_order`, `intermediate_orders`, and `swap_details` according to the active `ranking_mode`:
 
-1. **Primary Baseline Ranking (Metric 1)**: Datasets are sorted in descending order of:
-    * **Step 1: Win Count**: Number of statistically significant and practically relevant wins.
-    * **Step 2: Cliff's Delta (d)**: Pairwise stochastic dominance (`d_val`) between adjacent tied datasets (requires `abs(d_val) > 1e-9`).
-    * **Step 3: Mean Value**: Raw mean of Metric 1 when `d_val` is neutral (within tolerance $\epsilon = 10^{-9}$).
-2. **Compensatory Correction (Metric 2)**: The Stage 1 order is iteratively adjusted via global pairwise comparisons. Whenever a lower-ranked dataset achieves a statistically significant and practically relevant win over a higher-ranked one in Metric 2, their positions are swapped, regardless of the Metric 1 margin.
-3. **Local Adjustment and Refinement (Metric 3)**: Metric 3 resolves local indifferences where preceding stages remained neutral, using two sublogics:
-    * **Sublogic 1 (Logic 3A: Constrained Local Correction)**: One-time swap of adjacent datasets ($\pm 1$ step max per candidate) if the preceding metric was neutral (Metric 2 in `M1_M2_M3`, or Metric 1 in `M1_M3A`) and the active tie-breaker shows a statistically significant and practically relevant win.
-    * **Sublogic 2 (Logic 3B: Indifference / Cluster Resolution)**: Iterative swaps of adjacent datasets within neutral clusters where all higher-priority metrics were neutral (`M1` in `M1_M3B` and Stage 2 of `M1_M3B_M3B`; `M1` AND `M2` in `M1_M2_M3` and Stage 3 of `M1_M3B_M3B`). All higher-priority wins remain invariants.
-4. **Non-Hierarchical Pooled Stage 1 (`M1_POOLED`)**: Pools statistically significant and practically relevant wins and losses equally across all loaded metrics into a Copeland net-win score (`Wins - Losses`), breaking ties via scale-invariant mean pairwise Cliff's Delta and mean pairwise signed RelDiff without imposing a metric hierarchy.
-5. **Intransitivity Safeguard**: Iterative stages (Stage 2 and Stage 3B) enforce an iteration cap ($I_{\max} = N^2$, with a safety margin). If cyclic rank shifts prevent convergence, the loop aborts (`cycle_m2` / `cycle_m3b` set to `true`) and reverts to the validated ordering of the preceding stage.
+* **Hierarchical modes** (`M1`, `M1_M2`, `M1_M3A`, `M1_M2_M3`, `M1_M3B`, `M1_M3B_M3B`): build a Stage 1 baseline order from Metric 1 wins (tie-broken by pairwise Cliff's Delta and mean), optionally apply Stage 2 compensatory swaps (`metric2_global_swaps`) and/or Stage 3A/3B local tie-breaking (`metric3_swaps_a`, `metric2_swaps_b`, `metric3_swaps_b`). If an iterative stage hits its cycle cap ($I_{\max} = N^2$), `cycle_m2` or `cycle_m3b` is set to `true` and the ranking reverts to the preceding stage.
+* **Non-hierarchical pooled mode** (`M1_POOLED`): sums statistically significant and practically relevant `Wins - Losses` equally across all loaded metrics (`pooled_net_scores`), breaking ties via scale-invariant mean pairwise Cliff's Delta and signed RelDiff.
 
-For more details on the possible ranking logics, see [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained).
+For the formal stage definitions, mathematical criteria, and mode selection guide, see [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained).
 
 ## Output Structure and Definitions
 
@@ -116,7 +108,7 @@ In-Memory results (MATLAB / Python)         Exported Output/data_<ts>.json
 | `dataset_names` | `{1 x N}` | Cell array of dataset names. |
 | `config` | struct | Cleaned configuration used for the analysis (hardware-only `system` heuristics stripped; `config.system.rng_chunk_size` preserved for exact cross-hardware RNG reproducibility). |
 | `meta.timestamp` | string | Global timestamp and unique run-ID. |
-| `meta.version` | string | HERA algorithmic version. |
+| `meta.version` | string | HERA version. |
 | `meta.n_datasets` | int | Number of datasets / algorithms (`N`). |
 | `meta.n_subjects` | int | Total number of data points per dataset (`Clusters`/`Subjects`). |
 | `meta.pair_indices` | `[Pairs x 2]` | Exact index comparisons generated matching all data tables. |
@@ -124,17 +116,17 @@ In-Memory results (MATLAB / Python)         Exported Output/data_<ts>.json
 | `meta.stability_analysis.thresholds.B_vector` | `[1 x Steps]` | Bootstrap sample sizes tested for threshold convergence. |
 | `meta.stability_analysis.thresholds.global_stability` | `[1 x Steps]` | Aggregated IQR/Median stability measure per step. |
 | `meta.stability_analysis.thresholds.detailed_stability` | `[2 x M x Steps]` | Per-metric stability (IQR/Median) for Cliff's Delta and RelDiff. |
-| `meta.stability_analysis.thresholds.converged` | bool | True if threshold estimates safely stabilized. |
+| `meta.stability_analysis.thresholds.converged` | bool | True if threshold convergence criteria were met. |
 | `meta.stability_analysis.thresholds.elbow_indices` | `[1 x Curves]` | Elbow-point indices (fallback if convergence not reached). |
 | `meta.stability_analysis.ci.B_vector` | `[1 x Steps]` | Bootstrap sample sizes tested for CI convergence. |
 | `meta.stability_analysis.ci.global_stability` | `[1 x Steps]` | Aggregated IQR/Median stability measure per step. |
 | `meta.stability_analysis.ci.detailed_stability` | `[2 x M x Steps]` | Per-metric CI width stability for each effect type. |
-| `meta.stability_analysis.ci.converged` | bool | True if BCa CI widths safely stabilized. |
+| `meta.stability_analysis.ci.converged` | bool | True if BCa CI width convergence criteria were met. |
 | `meta.stability_analysis.ci.elbow_indices` | `[1 x Curves]` | Elbow-point indices (fallback if convergence not reached). |
 | `meta.stability_analysis.ranks.B_vector` | `[1 x Steps]` | Bootstrap sample sizes tested for rank convergence. |
 | `meta.stability_analysis.ranks.global_stability` | `[1 x Steps]` | Max IQR of rank CI widths per step. |
 | `meta.stability_analysis.ranks.detailed_stability` | `[]` | Empty (rank stability is only assessed globally). |
-| `meta.stability_analysis.ranks.converged` | bool | True if rank outputs safely stabilized. |
+| `meta.stability_analysis.ranks.converged` | bool | True if rank stability convergence criteria were met. |
 | `meta.stability_analysis.ranks.elbow_indices` | `[1 x Curves]` | Elbow-point indices (fallback if convergence not reached). |
 | `meta.bootstrap_B.thresholds` | int | Final determined B used for Thresholds computation (`0` when all thresholds are user-defined fixed). |
 | `meta.bootstrap_B.ci` | int | Final determined B used for BCa CI computation. |
@@ -148,7 +140,7 @@ Every run creates a timestamped directory `Ranking_<Timestamp>/` inside `output_
 
 | File / Report | Created When | Contents |
 | :--- | :--- | :--- |
-| `Final_Report_<ts>.pdf` | `create_reports: true` | Consolidated executive PDF: Final Ranking summary, Borda sensitivity (if active), Win-Loss matrix, Sankey diagram (multi-stage modes), and Rank distribution histogram. |
+| `Final_Report_<ts>.pdf` | `create_reports: true` | Consolidated summary PDF: Final Ranking summary, Borda sensitivity (if active), Win-Loss matrix, Sankey diagram (multi-stage modes), and Rank distribution histogram. |
 | `PDF/Ranking_Report_<ts>.pdf` | `create_reports: true` | Step-by-step intermediate ranking barplots (or pooled Net-Win barplot in `M1_POOLED`) and all detailed pairwise comparison panels (p-value, Cliff's Delta, RelDiff). |
 | `PDF/Bootstrap_Report_<ts>.pdf` | `create_reports: true` | Distributions of bootstrapped thresholds, raw effect sizes, BCa bias ($z_0$), acceleration ($a$), and CI widths. |
 | `PDF/Convergence_Report_<ts>.pdf` | `create_reports: true` | Global and per-metric convergence trajectories (and elbow markers if triggered) for Thresholds, BCa CIs, and Rank Stability. |

@@ -5,8 +5,7 @@ It wraps the underlying MATLAB functions and provides them as native objects.
 
 > [!NOTE]
 > **No MATLAB License Required:**
-> The Python interface operates entirely on the freely downloadable **MATLAB Runtime** provided by MathWorks.
-> You do **not** need a MATLAB license, account, or commercial MATLAB software to use HERA in Python.
+> The Python package runs on the free **MATLAB Runtime** provided by MathWorks and requires no commercial MATLAB installation.
 
 ## 1. Installation (For End Users)
 
@@ -20,8 +19,8 @@ pip3 install hera-matlab
 
 ### Step 2: Install MATLAB Runtime (Free Download)
 
-HERA utilizes the free **MATLAB Runtime R2025b (v25.2)** (requires **macOS 14 Sonoma or newer** on macOS; macOS 13 Ventura and earlier are not supported). No commercial license or MATLAB purchase is required.
-After installing the Python package, run the automated setup helper to check your system or obtain the official download link:
+HERA uses **MATLAB Runtime R2025b (v25.2)** (requires **macOS 14 Sonoma or newer** on macOS; macOS 13 Ventura and earlier are not supported).
+After installing the Python package, run the setup helper to check your system or obtain the official download link:
 
 ```bash
 python3 -m hera_matlab.install_runtime
@@ -166,8 +165,7 @@ Starting with version 1.2.0, the package includes a wrapper that performs **bidi
 This eliminates the need for manual conversion in both directions.
 
 > [!IMPORTANT]
-> **Performance (v1.4.0+):** Input conversion utilizes modern MATLAB direct buffer access (R2022a+).
-> This avoids unnecessary Python list overhead.
+> **Performance (v1.4.0+):** Input conversion uses MATLAB's direct buffer protocol for contiguous `float64` NumPy arrays (R2022a+), avoiding Python list conversion overhead.
 
 ```python
 import hera_matlab
@@ -199,9 +197,9 @@ print(f"Final Ranks: {results['final_rank']}")
 
 Just like MATLAB and the Standalone App, `hera.run_ranking(...)` and `hera.start_ranking('configFile', ...)` generate **all outputs automatically by default** inside `output_dir/Ranking_<Timestamp>/`:
 
-* **Full Reports (Default)**: `'create_reports': True`. Writes all 4 PDF reports (`Final_Report.pdf`, `Ranking_Report.pdf`, `Bootstrap_Report.pdf`, `Convergence_Report.pdf`), 300 DPI PNGs, all CSVs, `data_*.json`, `configuration.json`, and `Ranking_*.txt`. Choose `'plot_theme'` from `'light'`, `'dark'`, `'colourblind light'`, or `'colourblind dark'`.
+* **Full Reports (Default)**: `'create_reports': True`. Writes all 4 PDF reports (`Final_Report_*.pdf`, `Ranking_Report_*.pdf`, `Bootstrap_Report_*.pdf`, `Convergence_Report_*.pdf`), 300 DPI PNGs, all CSVs, `data_*.json`, `configuration.json`, and `Ranking_*.txt`. Choose `'plot_theme'` from `'light'`, `'dark'`, `'colourblind light'`, or `'colourblind dark'`.
 * **Data-Only (Faster, no PDFs/PNGs)**: `'create_reports': False`. Skips plotting and PDF rendering while returning the full Python `results` dictionary and saving CSVs, `data_*.json`, `configuration.json`, and the log file.
-* **Minimal In-Memory Speed Mode**: `'create_reports': False, 'quiet_mode': True, 'create_csvs': False`. Skips intermediate BCa/bootstrap CSVs, PNGs, and PDFs (core summary CSVs, `data_*.json`, `configuration.json`, and the log file are still written) and returns the complete Python dictionary.
+* **Minimal In-Memory Speed Mode**: `'create_reports': False, 'quiet_mode': True, 'create_csvs': False`. Skips intermediate BCa/bootstrap CSVs, PNGs, and PDFs (core summary CSVs, `data_*.json`, `configuration.json`, and the log file are still written) and returns the complete Python dictionary. See the [Output & Report Control Matrix](Configuration_&_Parameters.md#output-report-control-matrix) for details.
 
 Console output and MATLAB warnings (`stdout`/`stderr`) are automatically streamed into your terminal or Jupyter notebook cell and backfilled into `Ranking_*.txt`.
 
@@ -217,7 +215,7 @@ See [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Res
 
 ## 3. Running the Test Suite
 
-You can execute the internal HERA verification and test suite (Scientific, System, and Unit tests) directly from Python to ensure the installation is valid and mathematically correct.
+You can execute the built-in 96-test validation suite (Unit, Statistical, Scientific, and System tests) directly from Python to verify your installation.
 For more details on the test suite, see the [Testing](https://lerdmann1601.github.io/HERA-Matlab/overview/#testing) section in the main documentation.
 
 ```python
@@ -238,7 +236,7 @@ This is useful for verifying deployments on new machines (e.g., CI/CD).
 
 ## 4. Running Convergence Analysis
 
-You can also trigger the robust convergence analysis directly from Python. This is identical to the MATLAB `HERA.start_ranking('convergence', 'true')` command. For more details on the analysis and its parameters, see [Convergence Analysis](Convergence_Analysis.md).
+You can also run the Monte Carlo convergence verification study directly from Python. This is identical to the MATLAB `HERA.start_ranking('convergence', 'true')` command. For more details on the analysis and its parameters, see [Convergence Analysis](Convergence_Analysis.md).
 
 ```python
 import hera_matlab
@@ -319,27 +317,8 @@ The repository includes an automated build helper script that compiles the MATLA
 2. **Metadata Injection**: Executes `.github/scripts/prepare_pypi.py` to synchronize version numbers, insert license information, and inject the runtime setup helper (`hera_matlab.install_runtime`) and cross-platform launcher (`hera_matlab.launcher` / `hera-python`).
 3. **Packaging**: Creates an isolated virtual environment (`.venv_build`) and executes `python3 -m build` to produce clean distribution artifacts (`.whl` and `.tar.gz`) in `deploy/dist/`.
 
-### Step 2: Upload to GitHub Release
+### Step 2: Release & Automated PyPI Publication
 
-1. On GitHub, navigate to **Releases** -> **Draft a new release**.
-2. Select or create the release tag corresponding to your build (e.g., `v1.6.0`).
-3. Upload the `.whl` and `.tar.gz` files from `deploy/dist/` as release assets.
-4. Publish the release.
+Publishing a full (non-prerelease) GitHub Release containing the `.whl` and `.tar.gz` files from `deploy/dist/` (alongside the `.mltbx` toolbox and standalone runtime archive) automatically triggers **Release Verification & Publish to PyPI** (`publish_pypi.yml`). The workflow runs the MATLAB, Python, and Java-free macOS Apple Silicon verification suites in parallel and uploads the Python artifacts to PyPI via Trusted Publishing only if all three suites pass.
 
-### Step 3: Automated Verification & Publish to PyPI via GitHub Actions
-
-Since GitHub Actions runners cannot build MATLAB packages without a cloud compiler license, PyPI publication uses PyPI Trusted Publishing (`publish_pypi.yml`) gated behind all automated release checks:
-
-1. Publishing a full (non-prerelease) GitHub Release automatically triggers **Release Verification & Publish to PyPI** (`publish_pypi.yml`).
-2. The pipeline runs the MATLAB validation suite (with native Code Coverage & `codeIssues` gate), the Python unit tests (`mypy` + `unittest`), and the Java-free macOS Apple Silicon verification in parallel.
-3. Only if all three suites pass does `publish-to-pypi` download the pre-built `.whl` and `.tar.gz` assets from the GitHub Release and upload them securely to PyPI.
-4. *(Manual retry fallback)*: You can also trigger the workflow manually under **Actions → Release Verification & Publish to PyPI → Run workflow**, enter your **Release Tag** (e.g., `v1.6.0`), and choose whether to re-run the test suites (`run_tests`).
-
-For further details on CI/CD architecture, see [Automated Build (GitHub Actions)](Automated_Build.md#publishing-to-pypi).
-
-> [!IMPORTANT]
-> **Release Scope & Policy**
->
-> * **Full Suite Releases**: Releases are not just for Python. A release MUST always include all artifacts: the MATLAB Toolbox (`.mltbx`), standalone executables, and the Python distribution.
-> * **Mandatory Review**: All changes must be reviewed and approved by the repository owner before a release is prepared.
-> * **Compliance**: Contributors must strictly follow the rules outlined in [CODE_OF_CONDUCT.md](https://github.com/lerdmann1601/HERA-Matlab/blob/main/CODE_OF_CONDUCT.md) and [CONTRIBUTING.md](https://github.com/lerdmann1601/HERA-Matlab/blob/main/CONTRIBUTING.md).
+For the full release steps, manual fallback options, and release policy, see [Automated Build (GitHub Actions)](Automated_Build.md#publishing-to-pypi).

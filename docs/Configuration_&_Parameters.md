@@ -3,7 +3,7 @@
 To run HERA with a configuration file (for a single reproducible run, automated scripts, or batch processing), create a `.json` file (e.g., `analysis_config.json`). Below is the complete list of available parameters.
 
 > [!TIP]
-> **One JSON File, All Interfaces:** The exact same `analysis_config.json` works across **MATLAB** (`HERA.start_ranking('configFile', 'analysis_config.json')`), the **Standalone App** (`HERA_Launcher.command configFile "analysis_config.json"`), and **Python / Jupyter** (`hera.start_ranking('configFile', 'analysis_config.json', nargout=0)` or `json.load` → `hera.run_ranking(cfg['userInput'])`).
+> **One JSON File, All Interfaces:** The same `analysis_config.json` works across **MATLAB** (`HERA.start_ranking('configFile', 'analysis_config.json')`), the **Standalone App** (`HERA_Launcher.command configFile "analysis_config.json"`), and **Python / Jupyter** (`hera.start_ranking('configFile', 'analysis_config.json', nargout=0)` or `json.load` → `hera.run_ranking(cfg['userInput'])`).
 
 > [!IMPORTANT]
 > **Use Default Parameters:** It is strongly recommended to use the provided
