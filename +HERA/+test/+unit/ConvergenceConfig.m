@@ -97,6 +97,29 @@ classdef ConvergenceConfig
             HERA.analysis.convergence.calc_pooled_csv(r_un, {'Default'}, fixture.Folder, 'Unequal');
             T_pool = readtable(fullfile(fixture.Folder, 'Pooled_Results_Unequal.csv'), 'VariableNamingRule', 'preserve');
             testCase.verifyEqual(T_pool.Failure_Rate_Percent, round(2 / 6 * 100, 1), 'AbsTol', 1e-9);
+
+            %% 5. High n_sims collision-free seed spacing & plot palette/safe-name collision safety
+            [~, ~, ~, ~, ~, ~, cfg_hi] = HERA.test.TestHelper.runQuiet(@() config(2001));
+            testCase.verifyGreaterThan(cfg_hi.reference_step_offset, 2001, ...
+                'reference_step_offset must exceed n_sims_per_cond to prevent cross-reference seed collisions');
+            testCase.verifyGreaterThanOrEqual(cfg_hi.scenario_seed_offset, ...
+                2001 + cfg_hi.reference_seed_offset + 4 * cfg_hi.reference_step_offset, ...
+                'scenario_seed_offset must stay disjoint from all reference simulation seeds');
+
+            % Colliding sanitized scenario names & 2 custom modes must render without overwrite or CData mismatch
+            res_p = repmat(struct('name', '', 'safe_name', '', ...
+                'thr', struct('err', [0.01, 0.02; 0.015, 0.025], 'cost', [100, 120; 100, 120], 'fail', [false, false; false, true]), ...
+                'bca', struct('err', [], 'cost', [], 'fail', []), ...
+                'rnk', struct('err', [], 'cost', [], 'fail', [])), 1, 2);
+            res_p(1).name = 'n = 10';
+            res_p(2).name = 'n / 10';
+            HERA.test.TestHelper.runQuiet(@() HERA.analysis.convergence.plot( ...
+                'scientific_reports', res_p, {'CustomA', 'CustomB'}, struct(), ...
+                struct('thr', 500, 'bca', NaN, 'rnk', NaN), struct('thr', 200, 'bca', NaN, 'rnk', NaN), ...
+                struct(), fixture.Folder, 'TestConv', '20260101_000000'));
+            conv_gfx = fullfile(fixture.Folder, 'TestConv_20260101_000000', 'Graphics');
+            testCase.verifyTrue(isfile(fullfile(conv_gfx, 'n_10_Thresholds_20260101_000000.png')));
+            testCase.verifyTrue(isfile(fullfile(conv_gfx, 'n_10_2_Thresholds_20260101_000000.png')));
         end
 
         function test_convergence_config_fail_fast_guards(testCase)
@@ -141,6 +164,14 @@ classdef ConvergenceConfig
             testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_modes', {{}}))), 'HERA:Analysis:InvalidConfig');
             testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_scenarios', [1, 1]))), 'HERA:Analysis:InvalidConfig');
             testCase.verifyError(@() HERA.test.TestHelper.runQuiet(@() config(2, struct('selected_scenarios', 1, 'scenarios', struct('Dist', 'Bogus')))), 'HERA:Analysis:InvalidConfig');
+
+            % JSON n_sims_per_cond = 0 must preserve HERA:Convergence:InvalidSimCount (not wrap into ConfigReadError)
+            fixture = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            bad_conv_json = fullfile(fixture.Folder, 'bad_sims.json');
+            writelines(string(jsonencode(struct('n_sims_per_cond', 0))), bad_conv_json);
+            testCase.verifyError(@() HERA.test.TestHelper.runQuietPreserveDiary( ...
+                @() HERA.analysis.convergence_analysis(bad_conv_json)), ...
+                'HERA:Convergence:InvalidSimCount');
         end
 
     end

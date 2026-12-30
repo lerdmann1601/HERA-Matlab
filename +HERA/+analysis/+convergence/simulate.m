@@ -134,10 +134,27 @@ function results = simulate(scenarios, params, n_sims_per_cond, refs, cfg_base, 
     method_seed_stride = max(100000, ...
         max_sc_id * scenario_seed_offset + n_sims_per_cond + reference_seed_offset + 4 * reference_step_offset + 1000);
 
+    % Precompute unique sanitized scenario filenames once so incremental per-scenario CSV/PDF exports
+    % never overwrite colliding or punctuation-only scenario names across loop iterations.
+    n_sc = length(scenarios);
+    used_safe_names = repmat({''}, 1, n_sc);
+    for sc_i = 1:n_sc
+        sn = regexprep(char(string(scenarios(sc_i).name)), '[^a-zA-Z0-9]+', '_');
+        sn = regexprep(sn, '^_|_$', '');
+        if isempty(sn)
+            sn = sprintf('Scenario_%d', sc_i);
+        end
+        if ismember(sn, used_safe_names(1:sc_i-1))
+            sn = sprintf('%s_%d', sn, sc_i);
+        end
+        used_safe_names{sc_i} = sn;
+    end
+
     % Loop over Scenarios
     for sc_idx = 1:length(scenarios)
         sc = scenarios(sc_idx);
-        scenario_res(sc_idx).name = sc.name; 
+        scenario_res(sc_idx).name = sc.name;
+        scenario_res(sc_idx).safe_name = used_safe_names{sc_idx};
         scenario_res(sc_idx).n = sc.n; 
         scenario_res(sc_idx).Dist = sc.Dist; 
         scenario_res(sc_idx).DataSummary = sc.DataSummary;
@@ -458,20 +475,19 @@ function [s_idx, m_idx, method_id, res_val, res_cost, res_fail] = run_single_tes
     % Runs a single convergence test and returns ID + Results
     % method_id: 1=Thr, 2=BCa, 3=Rnk
     
-    % Generate independent streams for the simulations to avoid correlating
-    % their internal paths directly with the reference computations.
-    % method_id * method_seed_stride keeps Thr/BCa/Rnk disjoint from sim_seed and ref_seed; m_idx is intentionally
-    % OMITTED so Relaxed/Default/Strict share the exact same stream (Common Random Numbers variance reduction).
-    % 'mlfg6331_64' matches HERA core's parallel-safe substream-capable generator.
-    worker_sim_seed = sd.sim_seed + method_id * method_seed_stride;
-    stream = RandStream('mlfg6331_64', 'Seed', worker_sim_seed);
-    
-    % Create isolated temporary directories for file I/O safety across parallel workers (only if reports or CSVs enabled)
-    worker_tmp = ensure_worker_temp_dir(cfg, tmp);
-
     res_val = 0; res_cost = 0; res_fail = false;
-    
+
     try
+        % Generate independent streams for the simulations to avoid correlating
+        % their internal paths directly with the reference computations.
+        % method_id * method_seed_stride keeps Thr/BCa/Rnk disjoint from sim_seed and ref_seed; m_idx is intentionally
+        % OMITTED so Relaxed/Default/Strict share the exact same stream (Common Random Numbers variance reduction).
+        % Wrap derived seeds into [0, 2^32 - 1] (bit-identical for normal seeds, prevents BadSeed overflow crashes).
+        worker_sim_seed = mod(sd.sim_seed + method_id * method_seed_stride, 4294967296);
+        stream = RandStream('mlfg6331_64', 'Seed', worker_sim_seed);
+
+        % Create isolated temporary directories for file I/O safety across parallel workers (only if reports or CSVs enabled)
+        worker_tmp = ensure_worker_temp_dir(cfg, tmp);
         if method_id == 1
             % Thresholds
             c = cfg; c.bootstrap_thresholds = param;
@@ -692,8 +708,10 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
     if isfield(sc, 'id') && ~isempty(sc.id) && isnumeric(sc.id)
         sc_seed_idx = sc.id;
     end
-    sim_seed = base_seed + (sc_seed_idx - 1) * scenario_seed_offset + s_idx;
-    ref_seed = sim_seed + reference_seed_offset;
+    % Wrap derived seeds modulo 2^32 so large valid uint32 JSON seeds/offsets never exceed RandStream's limit
+    % while remaining 100% bit-identical for all standard seeds below 2^32.
+    sim_seed = mod(base_seed + (sc_seed_idx - 1) * scenario_seed_offset + s_idx, 4294967296);
+    ref_seed = mod(sim_seed + reference_seed_offset, 4294967296);
     
     % Generate Data
     dataStream = RandStream('mlfg6331_64', 'Seed', sim_seed);
@@ -707,7 +725,7 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
     % Ref: Thresholds (also computes exact d_vals_all and rel_vals_all without +test coupling)
     % Fixed 1x/2x/3x reference_step_offset multipliers keep each reference stream independent of selected_methods;
     % Thresholds runs unconditionally because BCa, Ranking, and eff_median all depend on its outputs.
-    ref_seed_thr = ref_seed + 1 * reference_step_offset;
+    ref_seed_thr = mod(ref_seed + 1 * reference_step_offset, 4294967296);
     refStream = RandStream('mlfg6331_64', 'Seed', ref_seed_thr);
     if isstruct(refs.thr)
         c_ref_thr = cfg_base; c_ref_thr.bootstrap_thresholds = map_params(refs.thr);
@@ -725,7 +743,7 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
     close(to_close(isgraphics(to_close)));
     
     % Ref: BCa (Internal parfor activates if called from client thread)
-    ref_seed_bca = ref_seed + 2 * reference_step_offset;
+    ref_seed_bca = mod(ref_seed + 2 * reference_step_offset, 4294967296);
     if isfield(cfg_base.system, 'selected_methods') && ismember('bca', cfg_base.system.selected_methods)
         refStream = RandStream('mlfg6331_64', 'Seed', ref_seed_bca);
         if isstruct(refs.bca)
@@ -746,7 +764,7 @@ function sim_entry = prepare_simulation(i, batch_sims, sc, sc_idx, base_seed, sc
 
     % Ref: Ranking
     [~, base_rank] = HERA.calculate_ranking(all_data, eff, ref_thr_struct, cfg_base, ds_names, p_idx_sim, lang);
-    ref_seed_rnk = ref_seed + 3 * reference_step_offset;
+    ref_seed_rnk = mod(ref_seed + 3 * reference_step_offset, 4294967296);
     if isfield(cfg_base.system, 'selected_methods') && ismember('rnk', cfg_base.system.selected_methods)
         refStream = RandStream('mlfg6331_64', 'Seed', ref_seed_rnk);
         if isstruct(refs.rnk)

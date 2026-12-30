@@ -90,6 +90,10 @@ if ischar(n_sims_per_cond) || isstring(n_sims_per_cond)
                     log_path_or_mode = strtrim(string(customConfig.output_dir));
                 end
             catch ME
+                % Preserve explicit InvalidSimCount validation errors instead of wrapping them as ConfigReadError.
+                if strcmp(ME.identifier, 'HERA:Convergence:InvalidSimCount')
+                    rethrow(ME);
+                end
                 error('HERA:Convergence:ConfigReadError', 'Error reading configuration file: %s', ME.message);
             end
         else
@@ -201,9 +205,9 @@ else
 end
 % Fallback seed-offset defaults mirror config.m's collision-free partitioning if cfg_base omits custom fields.
 if isfield(cfg_base, 'simulation_seed'), sseed = cfg_base.simulation_seed; else, sseed = 123; end
-if isfield(cfg_base, 'scenario_seed_offset'), sce_o = cfg_base.scenario_seed_offset; else, sce_o = max(10000, n_sims_per_cond * 3); end
-if isfield(cfg_base, 'reference_seed_offset'), ref_o = cfg_base.reference_seed_offset; else, ref_o = 5000; end
-if isfield(cfg_base, 'reference_step_offset'), ref_s_o = cfg_base.reference_step_offset; else, ref_s_o = 1000; end
+if isfield(cfg_base, 'reference_step_offset'), ref_s_o = cfg_base.reference_step_offset; else, ref_s_o = max(1000, round(n_sims_per_cond) + 1); end
+if isfield(cfg_base, 'reference_seed_offset'), ref_o = cfg_base.reference_seed_offset; else, ref_o = max(5000, round(n_sims_per_cond) + 1); end
+if isfield(cfg_base, 'scenario_seed_offset'), sce_o = cfg_base.scenario_seed_offset; else, sce_o = max([10000, round(n_sims_per_cond) * 3, round(n_sims_per_cond) + ref_o + 4 * ref_s_o]); end
 fprintf(' Simulation Base Seed:  %d\n', sseed);
 fprintf(' Bootstrap Offset:      %d\n', cfg_base.bootstrap_seed_offset);
 fprintf(' Scenario Offset:       %d\n', sce_o);
@@ -243,30 +247,11 @@ try
     % cfg_out.system.target_memory = cfg_base.system.target_memory;
 
     % Ensure we save the effective configuration applied
-    if isfield(cfg_base, 'simulation_seed')
-        cfg_out.simulation_seed = cfg_base.simulation_seed;
-    else
-        cfg_out.simulation_seed = 123;
-    end
+    cfg_out.simulation_seed = sseed;
     cfg_out.bootstrap_seed_offset = cfg_base.bootstrap_seed_offset;
-
-    if isfield(cfg_base, 'scenario_seed_offset')
-        cfg_out.scenario_seed_offset = cfg_base.scenario_seed_offset;
-    else
-        cfg_out.scenario_seed_offset = max(10000, n_sims_per_cond * 3);
-    end
-
-    if isfield(cfg_base, 'reference_seed_offset')
-        cfg_out.reference_seed_offset = cfg_base.reference_seed_offset;
-    else
-        cfg_out.reference_seed_offset = 5000;
-    end
-
-    if isfield(cfg_base, 'reference_step_offset')
-        cfg_out.reference_step_offset = cfg_base.reference_step_offset;
-    else
-        cfg_out.reference_step_offset = 1000;
-    end
+    cfg_out.scenario_seed_offset = sce_o;
+    cfg_out.reference_seed_offset = ref_o;
+    cfg_out.reference_step_offset = ref_s_o;
 
     % Scientific Parameters (Data Scenarios & Methods)
     cfg_out.N = N;
@@ -335,11 +320,17 @@ try
     % Parallel Pool
     pool = gcp('nocreate');
 
-    % Determine target workers from config
+    % Determine target workers from config and clamp to local cluster capacity (mirrors setup_environment.m).
+    max_local_workers = max(1, parcluster('local').NumWorkers);
     target_workers = cfg_base.num_workers;
     if (ischar(target_workers) && strcmp(target_workers, 'auto')) || ...
             (isstring(target_workers) && target_workers == "auto")
-        target_workers = parcluster('local').NumWorkers;
+        target_workers = max_local_workers;
+    elseif target_workers > max_local_workers
+        warning('HERA:Convergence:WorkersClamped', ...
+            'Requested num_workers (%d) exceeds local cluster limit (%d); clamping to %d.', ...
+            target_workers, max_local_workers, max_local_workers);
+        target_workers = max_local_workers;
     end
 
     % SpmdEnabled=false avoids SPMD coupling overhead for pure parfor/parfeval workloads;
@@ -360,7 +351,9 @@ try
     if ~isdeployed
         try
             packageParentDir = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-            parfevalOnAll(pool, @addpath, 0, packageParentDir);
+            F_path = parfevalOnAll(pool, @addpath, 0, packageParentDir);
+            % Wait for every worker to register +HERA before dispatching parfeval tasks (prevents path race).
+            wait(F_path);
         catch
         end
     end

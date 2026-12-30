@@ -64,7 +64,9 @@ function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_
         if length(mode_indices) == length(modes)
             colors = full_colors(mode_indices, :);
         else
-            colors = full_colors;
+            % Cycle palette to match numel(modes) so bar.CData never fails on non-canonical mode counts.
+            color_idx = mod(0:(numel(modes) - 1), size(full_colors, 1)) + 1;
+            colors = full_colors(color_idx, :);
         end
     end 
     
@@ -115,10 +117,23 @@ function generate_scientific_reports(res_struct, modes, ~, refs, limits, ~, out_
         plot_single_report(glob, 'Pooled_Results', modes, colors, refs, limits, dir_graphics, char(ts_str), target_pdfs);
     end
     
-    % Create Per-Scenario Reports
+    % Create Per-Scenario Reports (reuse unique safe_name from simulate.m or sanitize/deduplicate locally)
+    used_safe_names = repmat({''}, 1, length(res_struct));
     for i = 1:length(res_struct)
         sc = res_struct(i);
-        safe_name = regexprep(sc.name, '[^a-zA-Z0-9]+', '_'); safe_name = regexprep(safe_name, '_$', ''); 
+        if isfield(sc, 'safe_name') && ~isempty(sc.safe_name)
+            safe_name = char(string(sc.safe_name));
+        else
+            safe_name = regexprep(char(string(sc.name)), '[^a-zA-Z0-9]+', '_');
+            safe_name = regexprep(safe_name, '^_|_$', '');
+            if isempty(safe_name)
+                safe_name = sprintf('Scenario_%d', i);
+            end
+        end
+        if ismember(safe_name, used_safe_names(1:i-1))
+            safe_name = sprintf('%s_%d', safe_name, i);
+        end
+        used_safe_names{i} = safe_name;
         pdf_sc = fullfile(dirty_pdfs, sprintf('%s_%s.pdf', safe_name, char(ts_str)));
         dat.thr = sc.thr; dat.bca = sc.bca; dat.rnk = sc.rnk;
         if isfield(sc, 'eff_median'), dat.eff_median = sc.eff_median; end

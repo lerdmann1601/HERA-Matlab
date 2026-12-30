@@ -456,7 +456,8 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
         cfg_base.bootstrap_seed_offset = validate_seed_uint32(customConfig.bootstrap_seed_offset, 'bootstrap_seed_offset');
     end
     
-    cfg_base.reference_step_offset = 1000; % Default gap between ref components (Thr, BCa, Rnk)
+    % Scale reference_step_offset with n_sims_per_cond so Thr/BCa/Rnk reference streams never overlap at n_sims >= 1001.
+    cfg_base.reference_step_offset = max(1000, round(n_sims_per_cond) + 1);
     if isfield(customConfig, 'reference_step_offset')
         cfg_base.reference_step_offset = validate_seed_uint32(customConfig.reference_step_offset, 'reference_step_offset');
     end
@@ -466,11 +467,11 @@ function [N, modes, scenarios, params, refs, limits, cfg_base, colors, ram_gb] =
         cfg_base.reference_seed_offset = validate_seed_uint32(customConfig.reference_seed_offset, 'reference_seed_offset');
     end
     
-    % Scale scenario seed offset dynamically for large simulation counts to avoid collisions
-    % Seed partitioning hierarchy: base + (id-1)*scenario_offset + s_idx, + ref_offset, + method*ref_step_offset;
-    % keeping scenario_offset >= max(10000, 3*n_sims, ref_offset + 4*ref_step_offset) prevents stream overlaps.
+    % Scale scenario seed offset dynamically for large simulation counts to avoid collisions:
+    % max seed in scenario k is base + (k-1)*scenario_offset + n_sims + ref_offset + 3*ref_step_offset,
+    % so scenario_offset >= n_sims + ref_offset + 4*ref_step_offset prevents cross-scenario overlaps for all n_sims.
     cfg_base.scenario_seed_offset = max([10000, round(n_sims_per_cond) * 3, ...
-        cfg_base.reference_seed_offset + 4 * cfg_base.reference_step_offset]);
+        round(n_sims_per_cond) + cfg_base.reference_seed_offset + 4 * cfg_base.reference_step_offset]);
     if isfield(customConfig, 'scenario_seed_offset')
         cfg_base.scenario_seed_offset = validate_seed_uint32(customConfig.scenario_seed_offset, 'scenario_seed_offset');
     end

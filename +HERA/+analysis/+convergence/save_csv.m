@@ -173,11 +173,16 @@ function save_results_csv(results, modes, out_dir, ts_str)
         for s = 1:length(results)
             sc = results(s);
             
-            % Generate Safe Scenario Name (disambiguate empty or colliding sanitized names)
-            safe_name = regexprep(sc.name, '[^a-zA-Z0-9]+', '_'); 
-            safe_name = regexprep(safe_name, '^_|_$', '');
-            if isempty(safe_name)
-                safe_name = sprintf('Scenario_%d', s);
+            % Reuse precomputed unique safe_name when available (preserves collision disambiguation across
+            % incremental per-scenario calls), falling back to local sanitization for direct callers.
+            if isfield(sc, 'safe_name') && ~isempty(sc.safe_name)
+                safe_name = char(string(sc.safe_name));
+            else
+                safe_name = regexprep(char(string(sc.name)), '[^a-zA-Z0-9]+', '_');
+                safe_name = regexprep(safe_name, '^_|_$', '');
+                if isempty(safe_name)
+                    safe_name = sprintf('Scenario_%d', s);
+                end
             end
             if ismember(safe_name, used_safe_names(1:s-1))
                 safe_name = sprintf('%s_%d', safe_name, s);
