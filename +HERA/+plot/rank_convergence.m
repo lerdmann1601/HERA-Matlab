@@ -85,11 +85,14 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
     set(ax, 'FontSize', styles.font.tick, 'XColor', styles.colors.text, 'YColor', styles.colors.text);
 
     %% 3. Annotate Elbow, Optimal B & Legend
-    % Plot the LOCAL elbow (if convergence failed and elbow index is valid)
+    % Plot the LOCAL elbow (if convergence failed and elbow index is in bounds with a finite y value,
+    % matching plot_convergence_pair.m's guard against all-NaN stability curves).
     if ~converged && ~isempty(elbow_idx)
-        local_elbow_idx = elbow_idx; 
-        
-        if local_elbow_idx <= numel(stability_vector)
+        local_elbow_idx = elbow_idx;
+
+        if isnumeric(local_elbow_idx) && isscalar(local_elbow_idx) && isfinite(local_elbow_idx) && ...
+                local_elbow_idx >= 1 && local_elbow_idx <= min(numel(B_vector), numel(stability_vector)) && ...
+                isfinite(stability_vector(local_elbow_idx))
             x_local = B_vector(local_elbow_idx);
             y_local = stability_vector(local_elbow_idx);
             
@@ -113,9 +116,9 @@ function h_fig_rank = rank_convergence(B_vector, stability_vector, selected_B, c
         end
     end
 
-    % Add a marker and text to indicate the finally selected optimal B-value.
+    % Add a marker and text to indicate the finally selected optimal B-value (guarded for bounds & finiteness).
     selected_B_idx = find(B_vector == selected_B, 1);
-    if ~isempty(selected_B_idx)
+    if ~isempty(selected_B_idx) && selected_B_idx <= numel(stability_vector) && isfinite(stability_vector(selected_B_idx))
         x_pos = selected_B;
         y_pos = stability_vector(selected_B_idx);
         

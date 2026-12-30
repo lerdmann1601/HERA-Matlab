@@ -303,7 +303,7 @@ function print_logic_steps(results, thresholds, config, shared_info)
         fprintf(['\n' lang.output.metric3.logic2_3b_m1 '\n'], metric_names{1}, metric_names{2});
         fprintf([lang.output.metric3.criteria '\n'], ...
             d_thresh(2), rel_thresh(2)); % Use Metric 2 thresholds
-        fprintf(['\n' lang.output.metric3.swaps_header_3a_2m '\n\n'], metric_names{2});
+        fprintf(['\n' lang.output.metric3.swaps_header_3b_2m '\n\n'], metric_names{2});
 
         pairwise_swaps_metric3_logicB = swap_details.pairwise_swaps_metric2; % Data comes from M2
         swaps_to_print = zeros(0, 5);

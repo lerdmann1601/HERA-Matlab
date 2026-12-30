@@ -80,6 +80,11 @@ classdef OutputReporting
                 'M1_M3A console output must report both M1 and M3 stages');
             testCase.verifySubstring(out2, sprintf(lang.output.metric3.swaps_header_3a_2m, 'M3'), ...
                 'M1_M3A console output must print Logic 3(1) header, not Logic 3B');
+            cfg2b = cfg2; cfg2b.ranking_mode = 'M1_M3B';
+            shared2b = shared2; shared2b.config = cfg2b;
+            out2b = HERA.test.TestHelper.captureOutput(@() HERA.output.print_logic_steps(res2, thr2, cfg2b, shared2b));
+            testCase.verifySubstring(out2b, sprintf(lang.output.metric3.swaps_header_3b_2m, 'M3'), ...
+                'M1_M3B console output must print Logic 3(2) header, not Logic 3(1)');
             testCase.verifyEqual(HERA.output.format_text("MethodA", 12, 'l'), 'MethodA     ');
             testCase.verifyEqual(HERA.output.format_text("LongMethod", 4, 'c'), 'LongMethod');
             HERA.test.TestHelper.runQuiet(@() HERA.output.save_log(res2, thr2, cfg2, shared2));

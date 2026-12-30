@@ -223,6 +223,12 @@ classdef PlotThresholdAndConvergence
             ax_rk2 = findall(h_rk2, 'Type', 'axes');
             testCase.verifyEmpty(findall(ax_rk2, 'Type', 'ConstantLine'), ...
                 'Converged rank_convergence without elbow_idx must not draw an elbow guide line');
+
+            %% 3. All-NaN Stability Vector with Elbow Index (No NaN-YLim / Out-of-Bounds Crash)
+            h_rk3 = HERA.test.TestHelper.runQuiet(@() HERA.plot.rank_convergence( ...
+                B_vec, NaN(size(B_vec)), 150, false, 3, cfg, styles_light, lang));
+            testCase.addTeardown(@() close(h_rk3(isgraphics(h_rk3))));
+            testCase.verifyTrue(isgraphics(h_rk3), 'rank_convergence must handle all-NaN stability vectors with elbow_idx cleanly');
         end
 
         function test_threshold_convergence_and_bca_distributions_contracts(testCase, lang)
