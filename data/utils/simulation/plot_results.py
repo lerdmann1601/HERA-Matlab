@@ -267,20 +267,35 @@ def generate_all_plots(
     else:
         run_dir = DATA_DIR
 
-    # Search for candidate ranks DataFrame
-    df_ranks = None
-    for s_dir in [res_path.parent, res_path.parent.parent / "CSVs", run_dir / "CSVs", run_dir]:
-        if s_dir.exists():
-            cands = sorted(s_dir.glob("candidate_ranks*.csv"))
-            for c in reversed(cands):
-                if c.exists() and os.path.getsize(c) > 0:
-                    try:
-                        df_ranks = pd.read_csv(c)
-                        break
-                    except Exception:
-                        pass
-            if df_ranks is not None:
+    # Detect or extract timestamp BEFORE resolving candidate_ranks so matched timestamps stay paired.
+    if timestamp is None:
+        ts_match = re.search(r"(\d{8}_\d{6})", res_path.name)
+        if not ts_match and hasattr(run_dir, "name"):
+            ts_match = re.search(r"(\d{8}_\d{6})", run_dir.name)
+        timestamp = ts_match.group(1) if ts_match else datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    # Resolve candidate_ranks once using consistent priority (timestamp-matched first, then latest non-empty).
+    cand_csv = None
+    for s_dir in [res_path.parent, run_dir / "CSVs", res_path.parent.parent / "CSVs", run_dir]:
+        if not s_dir.exists():
+            continue
+        ts_cand = s_dir / f"candidate_ranks_{timestamp}.csv"
+        if ts_cand.exists() and os.path.getsize(ts_cand) > 0:
+            cand_csv = ts_cand
+            break
+        for c in reversed(sorted(s_dir.glob("candidate_ranks*.csv"))):
+            if c.exists() and os.path.getsize(c) > 0:
+                cand_csv = c
                 break
+        if cand_csv is not None:
+            break
+
+    df_ranks = None
+    if cand_csv is not None:
+        try:
+            df_ranks = pd.read_csv(cand_csv)
+        except Exception:
+            df_ranks = None
 
     # Resolve graphics_dir (default: run_dir / "Graphics")
     if graphics_dir is None:
@@ -294,13 +309,6 @@ def generate_all_plots(
     if reports_dir is None:
         reports_dir = run_dir / "Reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
-
-    # Detect or extract timestamp
-    if timestamp is None:
-        ts_match = re.search(r"(\d{8}_\d{6})", res_path.name)
-        if not ts_match and hasattr(run_dir, "name"):
-            ts_match = re.search(r"(\d{8}_\d{6})", run_dir.name)
-        timestamp = ts_match.group(1) if ts_match else datetime.now().strftime("%Y%m%d_%H%M%S")
 
     # --- Generate Publication Figures (PNG only, 300 DPI, with timestamp suffix) ---
     print(" -> Generating: Validation Overview 8-Panel Benchmark...")
@@ -327,18 +335,6 @@ def generate_all_plots(
     f6_path = graphics_dir / f"rank_correlation_vs_sample_{timestamp}.png"
     plot_faceted_rank_correlation(df_raw, f6_path)
 
-    # Search for candidate_ranks*.csv for candidate-level plots
-    cand_csv = None
-    for s_dir in [run_dir / "CSVs", run_dir, res_path.parent, res_path.parent.parent / "CSVs"]:
-        if s_dir.exists():
-            cands = sorted(s_dir.glob("candidate_ranks*.csv"))
-            for c in reversed(cands):
-                if c.exists() and os.path.getsize(c) > 0:
-                    cand_csv = c
-                    break
-            if cand_csv:
-                break
-
     print(" -> Generating: Effect Size Sensitivity Benchmark...")
     f7_path = graphics_dir / f"effect_magnitude_sensitivity_{timestamp}.png"
     plot_effect_sensitivity(df_raw, f7_path, rank_data_path=cand_csv)
@@ -362,19 +358,23 @@ def generate_all_plots(
     plot_pooled_core_distributions(df_raw, f11_path, df_ranks=df_ranks)
 
     # --- Compile Consolidated Multi-Page PDF Reports ---
+    pdf_master: Optional[Path] = None
+    pdf_ok = False
     try:
-        generate_consolidated_pdf_reports(
+        pdf_master, _ = generate_consolidated_pdf_reports(
             run_dir=run_dir,
             graphics_dir=graphics_dir,
             reports_dir=reports_dir,
             timestamp=timestamp
         )
+        pdf_ok = True
     except Exception as e:
         print(f"    [Warning] Could not compile consolidated summary PDF: {e}")
 
     print(f"[Success] All publication figures generated in: {graphics_dir}")
-    print(f"[Success] Master global summary PDF generated in: {run_dir / f'Global_Summary_{timestamp}.pdf'}")
-    print(f"[Success] Focused executive summary PDF generated in: {reports_dir}")
+    if pdf_ok and pdf_master is not None:
+        print(f"[Success] Master global summary PDF generated in: {pdf_master}")
+        print(f"[Success] Focused executive summary PDF generated in: {reports_dir}")
     return graphics_dir, reports_dir
 
 
@@ -428,8 +428,11 @@ def main() -> None:
         elif target_path.is_file():
             latest_res = target_path
             run_dir = latest_res.parent.parent if latest_res.parent.name == "CSVs" else latest_res.parent
+        # Fail fast when an explicit target was provided but contains no results CSV (never silently plot an unrelated run).
+        if not latest_res:
+            raise FileNotFoundError(f"No simulation_results*.csv found for explicit target: {args.target}")
 
-    # If not provided or not resolved, detect latest Simulation_Output_* directory in CSVs/ or root
+    # Auto-discover latest Simulation_Output_* directory only when no explicit target was supplied
     if not latest_res:
         candidates = sorted(DATA_DIR.glob("Simulation_Output_*/CSVs/simulation_results*.csv"))
         if not candidates:
@@ -469,7 +472,9 @@ def main() -> None:
             timestamp=timestamp
         )
     else:
-        generate_all_plots()
+        graphics_dir = Path(args.graphics_dir).expanduser().resolve() if args.graphics_dir else None
+        reports_dir = Path(args.reports_dir).expanduser().resolve() if args.reports_dir else None
+        generate_all_plots(graphics_dir=graphics_dir, reports_dir=reports_dir)
 
 
 if __name__ == "__main__":

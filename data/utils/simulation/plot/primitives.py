@@ -125,8 +125,17 @@ def add_external_legend(
         Lukas von Erdmannsdorff
     """
     handles, labels = ax_source.get_legend_handles_labels()
+    # Fall back across all figure axes if ax_source is empty (e.g., partial --suite runs where Panel A has no data).
+    if not handles:
+        for ax in fig.axes:
+            h, lbl = ax.get_legend_handles_labels()
+            if h:
+                handles.extend(h)
+                labels.extend(lbl)
     # Filter to unique labels preserving order
     by_label = dict(zip(labels, handles))
+    if not by_label:
+        return None
     leg = fig.legend(
         by_label.values(),
         by_label.keys(),
@@ -165,9 +174,11 @@ def annotate_percentage_bars(ax: plt.Axes) -> None:
         Lukas von Erdmannsdorff
     """
     for p in ax.patches:
-        x = p.get_x() + p.get_width() / 2.
+        w = p.get_width()
+        x = p.get_x() + w / 2.
         h = p.get_height()
-        if pd.notna(h) and h > 0:
+        # Check w > 0 and h >= 0 so genuine 0.0% bars (e.g., 0.0% Compensatory Error) still receive labels.
+        if w > 0 and pd.notna(h) and h >= 0:
             y_top = h
             for line in ax.lines:
                 xs = line.get_xdata()
@@ -223,8 +234,12 @@ def plot_candidate_iqr_panel(
         Lukas von Erdmannsdorff
     """
     candidates = [f"C{i}" for i in range(1, num_candidates + 1)]
+    present_methods = set(sub_ranks["Method"].dropna().unique()) if "Method" in sub_ranks.columns else set()
+    active_methods = [m for m in TARGET_METHODS_WITH_ALIAS if m in present_methods] if methods is TARGET_METHODS else list(methods)
+    if not active_methods:
+        active_methods = list(methods)
     iqr_records = []
-    for m in methods:
+    for m in active_methods:
         sub_m = sub_ranks[sub_ranks["Method"] == m]
         for c_idx, c in enumerate(candidates, start=1):
             c_vals = sub_m[sub_m["Candidate"] == c]["PredictedRank"].dropna().values
@@ -301,7 +316,9 @@ def plot_assigned_vs_true_rank_panel(
         diag_kws["label"] = diagonal_label
     ax.plot([1, num_candidates], [1, num_candidates], **diag_kws)
 
-    for m in methods:
+    present_methods = set(sub_ranks["Method"].dropna().unique()) if "Method" in sub_ranks.columns else set()
+    active_methods = [m for m in TARGET_METHODS_WITH_ALIAS if m in present_methods] if methods is TARGET_METHODS else list(methods)
+    for m in active_methods:
         sub_m = sub_ranks[sub_ranks["Method"] == m]
         if sub_m.empty:
             continue
@@ -316,7 +333,7 @@ def plot_assigned_vs_true_rank_panel(
                 q75 = float(np.percentile(vals, 75))
             else:
                 med, q25, q75 = np.nan, np.nan, np.nan
-            x_vals.append(c_idx + dodge[m])
+            x_vals.append(c_idx + dodge.get(m, 0.23))
             medians.append(med)
             yerr_l.append(med - q25)
             yerr_u.append(q75 - med)

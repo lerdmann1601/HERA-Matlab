@@ -68,38 +68,37 @@ def plot_superordinate_table_figure(
         "False Sup. (%)", "Rank Displ. (Ranks)", "Comp. Error (%)"
     ]
 
+    def _fmt_med_iqr(r: pd.Series, med_col: str, iqr_col: str, fmt: str) -> str:
+        """Formats 'Median [IQR]' safely when IQR is absent or NaN."""
+        if med_col not in r or pd.isna(r[med_col]):
+            return "N/A"
+        med_s = format(float(r[med_col]), fmt)
+        if iqr_col in r and pd.notna(r[iqr_col]):
+            return f"{med_s} [{format(float(r[iqr_col]), fmt)}]"
+        return med_s
+
     for _, row in df_super.iterrows():
         # TopChoice: Rate (%) or Median [IQR]
         if "TopChoice_Rate (%)" in row and pd.notna(row["TopChoice_Rate (%)"]):
             tc_str = f"{row['TopChoice_Rate (%)']:.1f}%"
-        elif "TopChoice_Median (%)" in row and pd.notna(row["TopChoice_Median (%)"]):
-            tc_str = f"{row['TopChoice_Median (%)']:.1f} [{row['TopChoice_IQR (%)']:.1f}]"
         else:
-            tc_str = "N/A"
+            tc_str = _fmt_med_iqr(row, "TopChoice_Median (%)", "TopChoice_IQR (%)", ".1f")
 
         # CompleteRank: Rate (%) or Median [IQR]
         if "CompleteRank_Rate (%)" in row and pd.notna(row["CompleteRank_Rate (%)"]):
             cr_str = f"{row['CompleteRank_Rate (%)']:.1f}%"
-        elif "CompleteRank_Median (%)" in row and pd.notna(row["CompleteRank_Median (%)"]):
-            cr_str = f"{row['CompleteRank_Median (%)']:.1f} [{row['CompleteRank_IQR (%)']:.1f}]"
         else:
-            cr_str = "N/A"
+            cr_str = _fmt_med_iqr(row, "CompleteRank_Median (%)", "CompleteRank_IQR (%)", ".1f")
 
-        tau_str = f"{row['KendallTau_Median']:.3f} [{row['KendallTau_IQR']:.3f}]" if "KendallTau_Median" in row and pd.notna(row["KendallTau_Median"]) else "N/A"
-        fsr_str = f"{row['FalseSuperiority_Median (%)']:.2f} [{row['FalseSuperiority_IQR (%)']:.2f}]" if "FalseSuperiority_Median (%)" in row and pd.notna(row["FalseSuperiority_Median (%)"]) else "N/A"
-        disp_str = (
-            f"{row['RankDisplacement_Median (Ranks)']:.2f} [{row['RankDisplacement_IQR (Ranks)']:.2f}]"
-            if "RankDisplacement_Median (Ranks)" in row and pd.notna(row["RankDisplacement_Median (Ranks)"])
-            else "N/A"
-        )
+        tau_str = _fmt_med_iqr(row, "KendallTau_Median", "KendallTau_IQR", ".3f")
+        fsr_str = _fmt_med_iqr(row, "FalseSuperiority_Median (%)", "FalseSuperiority_IQR (%)", ".2f")
+        disp_str = _fmt_med_iqr(row, "RankDisplacement_Median (Ranks)", "RankDisplacement_IQR (Ranks)", ".2f")
 
         # CompensatoryError: Rate (%) or Median [IQR]
         if "CompensatoryError_Rate (%)" in row and pd.notna(row["CompensatoryError_Rate (%)"]):
             cer_str = f"{row['CompensatoryError_Rate (%)']:.1f}%"
-        elif "CompensatoryError_Median (%)" in row and pd.notna(row["CompensatoryError_Median (%)"]):
-            cer_str = f"{row['CompensatoryError_Median (%)']:.1f} [{row['CompensatoryError_IQR (%)']:.1f}]"
         else:
-            cer_str = "N/A"
+            cer_str = _fmt_med_iqr(row, "CompensatoryError_Median (%)", "CompensatoryError_IQR (%)", ".1f")
 
         scen_name = row.get("Benchmark_Suite", row.get("Superordinate_Scenario", "Grand Pooled"))
         n_trials_val = row.get("N_Trials")

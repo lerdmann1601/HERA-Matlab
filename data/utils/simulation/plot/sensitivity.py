@@ -17,7 +17,6 @@ from matplotlib.ticker import MultipleLocator, PercentFormatter
 import pandas as pd
 import seaborn as sns
 
-from . import config as _plot_config
 from .config import (
     DEFAULT_CANDIDATES,
     DEFAULT_CORRELATION,
@@ -35,15 +34,12 @@ from .styles import COLORS
 
 
 def _candidate_rank_search_bases(output_path: Path) -> List[Path]:
-    """Returns canonical base directories searched for candidate_ranks CSVs."""
+    """Returns run-local base directories searched for candidate_ranks CSVs (avoids cross-run DATA_DIR leakage)."""
     return [
         output_path.parent,
         output_path.parent.parent,
         output_path.parent.parent / "CSVs",
         output_path.parent / "CSVs",
-        _plot_config.DATA_DIR,
-        _plot_config.DATA_DIR / "Simulation_Output",
-        _plot_config.DATA_DIR / "Simulation_Output" / "CSVs",
     ]
 
 
@@ -79,9 +75,19 @@ def plot_effect_sensitivity(
     Author:
         Lukas von Erdmannsdorff
     """
-    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df["Candidates"].values else df["Candidates"].iloc[0]
+    if df.empty or "Candidates" not in df.columns or df["Candidates"].dropna().empty:
+        print("    [Notice] Empty dataset or missing 'Candidates' column. Skipped Effect Sensitivity plot.")
+        return
+    df_noncomp = (
+        df[~df["Suite"].astype(str).str.contains("Compensatory", case=False)]
+        if "Suite" in df.columns else df
+    )
+    if df_noncomp.empty:
+        print("    [Notice] No non-Compensatory data for Effect Sensitivity. Skipped.")
+        return
+    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df_noncomp["Candidates"].values else df_noncomp["Candidates"].dropna().iloc[0]
 
-    # Search for latest candidate_ranks.csv / candidate_ranks_<timestamp>.csv
+    # Search for latest candidate_ranks.csv / candidate_ranks_<timestamp>.csv within run directories only
     target_csv = find_candidate_ranks_csv(
         explicit_candidates=[rank_data_path] if rank_data_path else None,
         search_bases=_candidate_rank_search_bases(output_path),
@@ -91,13 +97,16 @@ def plot_effect_sensitivity(
 
     if target_csv:
         df_ranks = pd.read_csv(target_csv)
+        if "Suite" in df_ranks.columns:
+            df_ranks = df_ranks[~df_ranks["Suite"].astype(str).str.contains("Compensatory", case=False)]
         sub = df_ranks[
             (df_ranks["Candidates"] == ref_N) &
             (df_ranks["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
             (df_ranks["Noise"] == DEFAULT_NOISE) &
             (df_ranks["Correlation"] == DEFAULT_CORRELATION)
         ]
-        if not sub.empty:
+        # Require > 1 distinct effect magnitude tier (mirrors plot_correlation_sensitivity) to avoid blank panels.
+        if not sub.empty and len(sub["EffectMagnitude"].dropna().unique()) > 1:
             effects = [
                 ("Small", "Small", "2.5", "0.25"),
                 ("Medium", "Medium", "5.0", "0.50"),
@@ -144,11 +153,11 @@ def plot_effect_sensitivity(
             return
 
     # Fallback: TopChoice and RankDisplacement barplots if candidate_ranks.csv unavailable
-    sub_df = df[
-        (df["Candidates"] == ref_N) &
-        (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
-        (df["Noise"] == DEFAULT_NOISE) &
-        (df["Correlation"] == DEFAULT_CORRELATION)
+    sub_df = df_noncomp[
+        (df_noncomp["Candidates"] == ref_N) &
+        (df_noncomp["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
+        (df_noncomp["Noise"] == DEFAULT_NOISE) &
+        (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
     ]
     if sub_df.empty:
         print(f"    [Notice] Dataset subset for Effect Sensitivity (N={ref_N}, n={DEFAULT_SAMPLE_SIZE}, sigma={DEFAULT_NOISE}) not present. Skipped.")
@@ -242,9 +251,19 @@ def plot_correlation_sensitivity(
     Author:
         Lukas von Erdmannsdorff
     """
-    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df["Candidates"].values else df["Candidates"].iloc[0]
+    if df.empty or "Candidates" not in df.columns or df["Candidates"].dropna().empty:
+        print("    [Notice] Empty dataset or missing 'Candidates' column. Skipped Correlation Sensitivity plot.")
+        return
+    df_noncomp = (
+        df[~df["Suite"].astype(str).str.contains("Compensatory", case=False)]
+        if "Suite" in df.columns else df
+    )
+    if df_noncomp.empty:
+        print("    [Notice] No non-Compensatory data for Correlation Sensitivity. Skipped.")
+        return
+    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df_noncomp["Candidates"].values else df_noncomp["Candidates"].dropna().iloc[0]
 
-    # Search for latest candidate_ranks.csv / candidate_ranks_<timestamp>.csv
+    # Search for latest candidate_ranks.csv / candidate_ranks_<timestamp>.csv within run directories only
     target_csv = find_candidate_ranks_csv(
         explicit_candidates=[rank_data_path] if rank_data_path else None,
         search_bases=_candidate_rank_search_bases(output_path),
@@ -254,6 +273,8 @@ def plot_correlation_sensitivity(
 
     if target_csv:
         df_ranks = pd.read_csv(target_csv)
+        if "Suite" in df_ranks.columns:
+            df_ranks = df_ranks[~df_ranks["Suite"].astype(str).str.contains("Compensatory", case=False)]
         sub = df_ranks[
             (df_ranks["Candidates"] == ref_N) &
             (df_ranks["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
@@ -306,11 +327,11 @@ def plot_correlation_sensitivity(
             return
 
     # Fallback: TopChoice barplot if candidate_ranks.csv unavailable
-    sub = df[
-        (df["Candidates"] == ref_N) &
-        (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
-        (df["Noise"] == DEFAULT_NOISE) &
-        (df["EffectMagnitude"] == DEFAULT_EFFECT)
+    sub = df_noncomp[
+        (df_noncomp["Candidates"] == ref_N) &
+        (df_noncomp["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
+        (df_noncomp["Noise"] == DEFAULT_NOISE) &
+        (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT)
     ]
     if sub.empty or "Correlation" not in sub.columns:
         print(f"    [Notice] Dataset subset for Correlation Sensitivity (N={ref_N}, n={DEFAULT_SAMPLE_SIZE}, sigma={DEFAULT_NOISE}) not present. Skipped.")

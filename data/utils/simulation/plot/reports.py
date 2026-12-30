@@ -40,6 +40,7 @@ def _append_image_to_pdf(pdf: PdfPages, img_path: Path) -> None:
     """
     if not img_path.exists() or os.path.getsize(img_path) == 0:
         return
+    fig: Optional[plt.Figure] = None
     try:
         img = mpimg.imread(str(img_path))
         h, w = img.shape[0], img.shape[1]
@@ -51,9 +52,11 @@ def _append_image_to_pdf(pdf: PdfPages, img_path: Path) -> None:
         ax.axis("off")
         plt.tight_layout(pad=0.15)
         pdf.savefig(fig, dpi=300, bbox_inches="tight")
-        plt.close(fig)
     except Exception as e:
         print(f"    [Warning] Could not append image {img_path.name} to PDF: {e}")
+    finally:
+        if fig is not None:
+            plt.close(fig)
 
 
 def _find_figure_image(
@@ -89,9 +92,11 @@ def _find_figure_image(
             direct = search_folder / f"{name_pattern}_{timestamp}.png"
             if direct.exists() and os.path.getsize(direct) > 0:
                 return direct
-            cands = sorted(search_folder.glob(f"{name_pattern}_*.png"))
-            if cands and os.path.getsize(cands[-1]) > 0:
-                return cands[-1]
+            # Only fall back to untimestamped PNGs when timestamp is provided (avoid pulling stale figures from other runs).
+            if not timestamp:
+                for cand in reversed(sorted(search_folder.glob(f"{name_pattern}_*.png"))):
+                    if cand.exists() and os.path.getsize(cand) > 0:
+                        return cand
             simple = search_folder / f"{name_pattern}.png"
             if simple.exists() and os.path.getsize(simple) > 0:
                 return simple
@@ -131,12 +136,14 @@ def generate_consolidated_pdf_reports(
         Lukas von Erdmannsdorff
     """
     reports_dir.mkdir(parents=True, exist_ok=True)
-    pdf_master = run_dir / f"Global_Summary_{timestamp}.pdf"
+    # Mirror Global_Summary into run_dir only for the default Reports/ layout; respect custom -r/--reports-dir without mutating run_dir.
+    is_default_reports = reports_dir.resolve() == (run_dir / "Reports").resolve()
+    pdf_master = (run_dir if is_default_reports else reports_dir) / f"Global_Summary_{timestamp}.pdf"
     pdf_executive = reports_dir / f"Executive_Summary_{timestamp}.pdf"
 
     # Remove any stale redundant duplicate in reports_dir if present
     stale_reports_pdf = reports_dir / f"Global_Summary_{timestamp}.pdf"
-    if stale_reports_pdf.exists() and stale_reports_pdf != pdf_master:
+    if is_default_reports and stale_reports_pdf.exists() and stale_reports_pdf != pdf_master:
         try:
             stale_reports_pdf.unlink()
         except Exception:
@@ -168,14 +175,15 @@ def generate_consolidated_pdf_reports(
         find_fig("candidate_rank_stability"),
     ])
 
-    # --- 1. Compile Master Global Summary Report directly in run_dir ---
-    print(f" -> Compiling Master Global Summary PDF (Root): {pdf_master.name}...")
-    with PdfPages(pdf_master) as pdf_m:
-        for img_path in master_figure_sequence:
-            if img_path and Path(img_path).exists():
-                _append_image_to_pdf(pdf_m, Path(img_path))
+    # --- 1. Compile Master Global Summary Report (skip empty 0-page PDFs) ---
+    master_imgs = [Path(p) for p in master_figure_sequence if p and Path(p).exists()]
+    if master_imgs:
+        print(f" -> Compiling Master Global Summary PDF: {pdf_master.name}...")
+        with PdfPages(pdf_master) as pdf_m:
+            for img_path in master_imgs:
+                _append_image_to_pdf(pdf_m, img_path)
 
-    # --- 2. Compile Focused Executive Summary Report in reports_dir ---
+    # --- 2. Compile Focused Executive Summary Report in reports_dir (skip empty 0-page PDFs) ---
     executive_sequence = [
         find_fig("validation_overview"),
         find_fig("pooled_core_distributions"),
@@ -185,11 +193,12 @@ def generate_consolidated_pdf_reports(
     ]
     if comp_img:
         executive_sequence.insert(3, comp_img)
-    print(f" -> Compiling Focused Executive Summary PDF: {pdf_executive.name}...")
-    with PdfPages(pdf_executive) as pdf_e:
-        for img_path in executive_sequence:
-            if img_path and Path(img_path).exists():
-                _append_image_to_pdf(pdf_e, Path(img_path))
+    exec_imgs = [Path(p) for p in executive_sequence if p and Path(p).exists()]
+    if exec_imgs:
+        print(f" -> Compiling Focused Executive Summary PDF: {pdf_executive.name}...")
+        with PdfPages(pdf_executive) as pdf_e:
+            for img_path in exec_imgs:
+                _append_image_to_pdf(pdf_e, img_path)
 
     return pdf_master, pdf_executive
 

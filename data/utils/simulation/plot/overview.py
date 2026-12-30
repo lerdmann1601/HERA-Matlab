@@ -25,7 +25,7 @@ from .config import (
 )
 from .io import get_runs_per_point, save_figure_dual
 from .primitives import add_external_legend, plot_method_lines
-from .styles import METHOD_SPECS, TARGET_METHODS
+from .styles import METHOD_SPECS, TARGET_METHODS_WITH_ALIAS
 
 
 def plot_master_overview(
@@ -67,28 +67,48 @@ def plot_master_overview(
     Author:
         Lukas von Erdmannsdorff
     """
-    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df["Candidates"].values else df["Candidates"].iloc[0]
+    if df.empty or "Candidates" not in df.columns or df["Candidates"].dropna().empty:
+        print("    [Notice] Empty dataset or missing 'Candidates' column. Skipped Master Overview plot.")
+        return
+
+    # Exclude Compensatory stress-test rows from Core/sensitivity overview panels to prevent trial contamination.
+    df_noncomp = (
+        df[~df["Suite"].astype(str).str.contains("Compensatory", case=False)]
+        if "Suite" in df.columns else df
+    )
+    if df_noncomp.empty:
+        df_noncomp = df
+    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df_noncomp["Candidates"].values else df_noncomp["Candidates"].dropna().iloc[0]
+
+    # Filter to reference condition for panels A, B, C, D (varying noise at standard n=50, d=0.50, rho=0.0)
+    df_core = df_noncomp[
+        (df_noncomp["Candidates"] == ref_N) &
+        (df_noncomp["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
+        (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT) &
+        (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
+    ]
+    if df_core.empty:
+        df_core = df_noncomp[
+            (df_noncomp["Candidates"] == ref_N) &
+            (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT) &
+            (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
+        ]
 
     fig, axes = plt.subplots(2, 4, figsize=(18.5, 9.6))
     title_fontsize = 13.5
     subplot_title_fontsize = 11.5
     fig.suptitle("Benchmark Validation Overview", fontweight="bold", fontsize=title_fontsize, y=0.985)
-    K_overview = get_runs_per_point(df)
+    K_overview = get_runs_per_point(df_noncomp)
+    core_n_vals = sorted(df_core["SampleSize"].dropna().unique()) if not df_core.empty and "SampleSize" in df_core.columns else [DEFAULT_SAMPLE_SIZE]
+    if len(core_n_vals) == 1:
+        n_label = rf"\mathbf{{n = {int(core_n_vals[0])}}}"
+    else:
+        n_label = rf"\mathbf{{n \in \{{{', '.join(str(int(v)) for v in core_n_vals)}\}}}}"
     fig.text(
         0.5, 0.948,
-        rf"Default parameters (unless otherwise specified): $\mathbf{{N = {ref_N}}}$, $\mathbf{{n = 50}}$, Cliff's $\mathbf{{d \approx 0.50}}$, $\boldsymbol{{\rho = 0.0}}$, $\mathbf{{K = {K_overview}}}$ runs per point",
+        rf"Default parameters (unless otherwise specified): $\mathbf{{N = {int(ref_N)}}}$, ${n_label}$, Cliff's $\mathbf{{d \approx 0.50}}$, $\boldsymbol{{\rho = 0.0}}$, $\mathbf{{K = {K_overview}}}$ runs per point",
         ha="center", va="top", fontsize=subplot_title_fontsize, fontweight="bold", color="#222222"
     )
-
-    # Filter to reference condition for panels A, B, C, D (varying noise at standard n=50, d=0.50, rho=0.0)
-    df_core = df[
-        (df["Candidates"] == ref_N) &
-        (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
-        (df["EffectMagnitude"] == DEFAULT_EFFECT) &
-        (df["Correlation"] == DEFAULT_CORRELATION)
-    ]
-    if df_core.empty:
-        df_core = df[(df["Candidates"] == ref_N) & (df["EffectMagnitude"] == DEFAULT_EFFECT) & (df["Correlation"] == DEFAULT_CORRELATION)]
 
     # (A) Top-Choice Recovery vs Noise
     ax = axes[0, 0]
@@ -135,11 +155,11 @@ def plot_master_overview(
 
     # (E) Kendall Tau vs Sample Size (n = 25, 50, 100)
     ax = axes[1, 0]
-    df_sample = df[
-        (df["Candidates"] == ref_N) &
-        (df["Noise"] == DEFAULT_NOISE) &
-        (df["EffectMagnitude"] == DEFAULT_EFFECT) &
-        (df["Correlation"] == DEFAULT_CORRELATION)
+    df_sample = df_noncomp[
+        (df_noncomp["Candidates"] == ref_N) &
+        (df_noncomp["Noise"] == DEFAULT_NOISE) &
+        (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT) &
+        (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
     ]
     if df_sample.empty:
         df_sample = df_core
@@ -156,12 +176,18 @@ def plot_master_overview(
 
     # (F) Candidate Scalability across Candidates N (N = 10, 12, 14)
     ax = axes[1, 1]
-    df_cands = df[
-        (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
-        (df["Noise"] == DEFAULT_NOISE) &
-        (df["EffectMagnitude"] == DEFAULT_EFFECT) &
-        (df["Correlation"] == DEFAULT_CORRELATION)
+    df_cands = df_noncomp[
+        (df_noncomp["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
+        (df_noncomp["Noise"] == DEFAULT_NOISE) &
+        (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT) &
+        (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
     ]
+    if df_cands.empty:
+        df_cands = df_noncomp[
+            (df_noncomp["Noise"] == DEFAULT_NOISE) &
+            (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT) &
+            (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
+        ]
     if df_cands.empty:
         df_cands = df_core
     plot_method_lines(ax, df_cands, "Candidates", "KendallTau", estimator=np.median, errorbar=("pi", 50))
@@ -177,11 +203,11 @@ def plot_master_overview(
 
     # (G) Effect Magnitude Sensitivity (Small, Medium, Large)
     ax = axes[1, 2]
-    df_eff = df[
-        (df["Candidates"] == ref_N) &
-        (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
-        (df["Noise"] == DEFAULT_NOISE) &
-        (df["Correlation"] == DEFAULT_CORRELATION)
+    df_eff = df_noncomp[
+        (df_noncomp["Candidates"] == ref_N) &
+        (df_noncomp["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
+        (df_noncomp["Noise"] == DEFAULT_NOISE) &
+        (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
     ].copy()
     eff_labels = {
         "Small": "Small\n(d ≈ 0.25)",
@@ -190,7 +216,7 @@ def plot_master_overview(
     }
     df_eff["EffDisp"] = df_eff["EffectMagnitude"].map(eff_labels)
     eff_order = [eff_labels["Small"], eff_labels["Medium"], eff_labels["Large"]]
-    for m in TARGET_METHODS:
+    for m in TARGET_METHODS_WITH_ALIAS:
         sub_m = df_eff[df_eff["Method"] == m]
         if sub_m.empty:
             continue
@@ -211,16 +237,16 @@ def plot_master_overview(
 
     # (H) Correlation Sensitivity (rho = 0.0 vs 0.5)
     ax = axes[1, 3]
-    df_corr = df[
-        (df["Candidates"] == ref_N) &
-        (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
-        (df["Noise"] == DEFAULT_NOISE) &
-        (df["EffectMagnitude"] == DEFAULT_EFFECT)
+    df_corr = df_noncomp[
+        (df_noncomp["Candidates"] == ref_N) &
+        (df_noncomp["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
+        (df_noncomp["Noise"] == DEFAULT_NOISE) &
+        (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT)
     ].copy()
     corr_labels = {0.0: "Independent\n(" + r"$\rho = 0.0$" + ")", 0.5: "Correlated\n(" + r"$\rho = 0.5$" + ")"}
     df_corr["CorrDisp"] = df_corr["Correlation"].map(corr_labels)
     corr_order = [corr_labels[0.0], corr_labels[0.5]]
-    for m in TARGET_METHODS:
+    for m in TARGET_METHODS_WITH_ALIAS:
         sub_m = df_corr[df_corr["Method"] == m]
         if sub_m.empty:
             continue

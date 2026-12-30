@@ -107,6 +107,7 @@ DODGE_OFFSETS: Dict[str, float] = {
     "TOPSIS": -0.07,
     "Borda": 0.08,
     "Wilcoxon-Copeland": 0.23,
+    "Copeland": 0.23,
 }
 
 # Standardized publication boxplot styling shared across pooled distribution panels

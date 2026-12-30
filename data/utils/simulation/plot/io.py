@@ -9,6 +9,7 @@ Author: Lukas von Erdmannsdorff
 """
 
 import os
+import re
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
@@ -166,11 +167,14 @@ def load_data(
     Author:
         Lukas von Erdmannsdorff
     """
-    res_path = Path(results_file) if results_file is not None else _plot_config.RESULTS_FILE
-    sum_path = Path(summary_file) if summary_file is not None else _plot_config.SUMMARY_FILE
+    explicit_results = results_file is not None
+    res_path = Path(results_file) if explicit_results else _plot_config.RESULTS_FILE
+    sum_path = Path(summary_file) if summary_file is not None else (None if explicit_results else _plot_config.SUMMARY_FILE)
 
     if not res_path.exists():
-        # Fallback: search for latest Simulation_Output_* directory in CSVs/ or root
+        if explicit_results:
+            raise FileNotFoundError(f"Explicit results file not found: {res_path}")
+        # Auto-discovery fallback only when no explicit results_file was passed
         candidates = sorted(_plot_config.DATA_DIR.glob("Simulation_Output_*/CSVs/simulation_results*.csv"))
         if not candidates:
             candidates = sorted(_plot_config.DATA_DIR.glob("Simulation_Output_*/simulation_results*.csv"))
@@ -180,37 +184,64 @@ def load_data(
         else:
             raise FileNotFoundError(f"Results file not found: {res_path}\nPlease run run_simulation.py first.")
 
-    # Search for matching summary CSV if not found directly
+    ts_match = re.search(r"(\d{8}_\d{6})", res_path.name)
+    res_ts = ts_match.group(1) if ts_match else None
+
+    # Search for timestamp-matched summary CSV first, then latest non-empty fallback
     if sum_path is None or not sum_path.exists():
+        sum_path = None
         for s_dir in [res_path.parent, res_path.parent.parent / "CSVs", res_path.parent / "CSVs"]:
-            if s_dir.exists():
-                cands = sorted(s_dir.glob("global_summary*.csv"))
-                if cands and os.path.getsize(cands[-1]) > 0:
-                    sum_path = cands[-1]
+            if not s_dir.exists():
+                continue
+            if res_ts:
+                ts_sum = s_dir / f"global_summary_{res_ts}.csv"
+                if ts_sum.exists() and os.path.getsize(ts_sum) > 0:
+                    sum_path = ts_sum
                     break
+            for cand in reversed(sorted(s_dir.glob("global_summary*.csv"))):
+                if cand.exists() and os.path.getsize(cand) > 0:
+                    sum_path = cand
+                    break
+            if sum_path is not None:
+                break
 
     df_raw = pd.read_csv(res_path)
     if "TopChoiceRankRegret" not in df_raw.columns:
         cr_path = None
         search_dirs = [res_path.parent, res_path.parent.parent / "CSVs", res_path.parent / "CSVs", res_path.parent.parent]
         for s_dir in search_dirs:
-            if s_dir.exists():
-                cands = sorted(s_dir.glob("candidate_ranks*.csv"))
-                if cands and os.path.getsize(cands[-1]) > 0:
-                    cr_path = cands[-1]
+            if not s_dir.exists():
+                continue
+            if res_ts:
+                ts_cr = s_dir / f"candidate_ranks_{res_ts}.csv"
+                if ts_cr.exists() and os.path.getsize(ts_cr) > 0:
+                    cr_path = ts_cr
                     break
+            for cand in reversed(sorted(s_dir.glob("candidate_ranks*.csv"))):
+                if cand.exists() and os.path.getsize(cand) > 0:
+                    cr_path = cand
+                    break
+            if cr_path is not None:
+                break
         if cr_path and cr_path.exists():
             df_cr = pd.read_csv(cr_path)
             top_picks = df_cr[df_cr["PredictedRank"] == 1].copy()
-            top_picks["TopChoiceRankRegret"] = (top_picks["TrueRank"] - 1).astype(float)
-            df_raw = pd.merge(
-                df_raw,
-                top_picks[["ScenarioID", "Iteration", "Method", "TopChoiceRankRegret"]],
-                on=["ScenarioID", "Iteration", "Method"],
-                how="left",
-            )
+            if not top_picks.empty:
+                top_picks["TopChoiceRankRegret"] = (top_picks["TrueRank"] - 1).astype(float)
+                # Deduplicate per (ScenarioID, Iteration, Method) so tied/multi-noise rank rows never cause 1-to-N row duplication.
+                top_picks_agg = (
+                    top_picks.groupby(["ScenarioID", "Iteration", "Method"], as_index=False)["TopChoiceRankRegret"]
+                    .first()
+                )
+                df_raw = pd.merge(
+                    df_raw,
+                    top_picks_agg,
+                    on=["ScenarioID", "Iteration", "Method"],
+                    how="left",
+                    validate="many_to_one",
+                )
 
-    df_summary = pd.read_csv(sum_path) if (sum_path and sum_path.exists()) else None
+    df_summary = pd.read_csv(sum_path) if (sum_path and sum_path.exists() and os.path.getsize(sum_path) > 0) else None
     return df_raw, df_summary
 
 

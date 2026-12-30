@@ -8,7 +8,6 @@ pooled non-compensatory diagnostic stress summaries, and pooled sensitivity pane
 Author: Lukas von Erdmannsdorff
 """
 
-import os
 from pathlib import Path
 from typing import Optional
 
@@ -18,7 +17,6 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from . import config as _plot_config
 from .config import (
     DEFAULT_CANDIDATES,
     DEFAULT_NOISE,
@@ -28,7 +26,7 @@ from .config import (
     SUITE_EFFECT,
     SUITE_SAMPLE_SIZE,
 )
-from .io import get_runs_per_point, save_figure_dual
+from .io import find_candidate_ranks_csv, get_runs_per_point, save_figure_dual
 from .primitives import add_external_legend, annotate_percentage_bars, plot_method_lines
 from .styles import BOXPLOT_STYLE, COLORS, TARGET_METHODS_WITH_ALIAS
 
@@ -75,29 +73,24 @@ def plot_pooled_core_distributions(
 
     methods = [m for m in TARGET_METHODS_WITH_ALIAS if m in df_core["Method"].unique()]
 
-    # Resolve candidate ranks if needed for Panel (E) Candidate-IQR
+    # Resolve candidate ranks within run-local directories only (newest first; avoids cross-run DATA_DIR leakage).
     if df_ranks is None or df_ranks.empty:
-        data_dir = _plot_config.DATA_DIR
-        cand_files = []
-        for base in [
-            output_path.parent,
-            output_path.parent.parent,
-            output_path.parent.parent / "CSVs",
-            output_path.parent / "CSVs",
-            data_dir,
-            data_dir / "Simulation_Output",
-            data_dir / "Simulation_Output" / "CSVs",
-        ]:
-            if base.exists():
-                cand_files.extend(sorted(base.glob("candidate_ranks*.csv")))
-                cand_files.extend(sorted(base.glob("CSVs/candidate_ranks*.csv")))
-        for p_cand in cand_files:
-            if p_cand.exists() and os.path.getsize(p_cand) > 0:
-                try:
-                    df_ranks = pd.read_csv(p_cand)
-                    break
-                except Exception:
-                    pass
+        target_csv = find_candidate_ranks_csv(
+            explicit_candidates=None,
+            search_bases=[
+                output_path.parent,
+                output_path.parent.parent,
+                output_path.parent.parent / "CSVs",
+                output_path.parent / "CSVs",
+            ],
+            glob_patterns=("candidate_ranks*.csv", "CSVs/candidate_ranks*.csv"),
+            reverse=True,
+        )
+        if target_csv is not None:
+            try:
+                df_ranks = pd.read_csv(target_csv)
+            except Exception:
+                df_ranks = None
 
     df_iqr = None
     if df_ranks is not None and not df_ranks.empty and "PredictedRank" in df_ranks.columns:
@@ -106,13 +99,14 @@ def plot_pooled_core_distributions(
             sub_ranks = df_ranks
         group_cols = [c for c in ["ScenarioID", "Scenario", "Candidates", "Noise", "Method", "Candidate"] if c in sub_ranks.columns]
         if "Method" in group_cols and "Candidate" in group_cols:
-            df_iqr = sub_ranks.groupby(group_cols)["PredictedRank"].apply(
-                lambda x: float(np.percentile(x, 75) - np.percentile(x, 25))
-            ).reset_index(name="CandidateIQR")
+            def _safe_iqr(series: pd.Series) -> float:
+                vals = series.dropna().values
+                return float(np.percentile(vals, 75) - np.percentile(vals, 25)) if len(vals) > 0 else np.nan
+            df_iqr = sub_ranks.groupby(group_cols)["PredictedRank"].apply(_safe_iqr).reset_index(name="CandidateIQR")
 
-    cands = sorted(df_core["Candidates"].unique())
+    cands = sorted(int(c) for c in df_core["Candidates"].dropna().unique())
     cand_str = ", ".join(map(str, cands)) if cands else "10, 12, 14"
-    noises = sorted(df_core["Noise"].unique())
+    noises = sorted(df_core["Noise"].dropna().unique())
     noise_str = ", ".join([f"{int(x) if x == int(x) else x}\\%" for x in noises]) if noises else r"2\%, 4\%, 6\%, 8\%, 10\%"
 
     fig, axes = plt.subplots(2, 3, figsize=(16, 9.6))
@@ -126,11 +120,14 @@ def plot_pooled_core_distributions(
     )
 
     # (A) Top-Choice Recovery Rate (Binary Success Rate: Mean with 95% CI)
+    # Use dodge=False + manual legend removal instead of Seaborn 0.13-only legend=False (keeps seaborn>=0.12.0 compat).
     ax = axes[0, 0]
     sns.barplot(
-        data=df_core, x="Method", y="TopChoice", order=methods, palette=COLORS, hue="Method", legend=False,
+        data=df_core, x="Method", y="TopChoice", order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, errorbar=("ci", 95), capsize=0.08, edgecolor="#333333", linewidth=1.1
     )
+    if ax.get_legend():
+        ax.get_legend().remove()
     annotate_percentage_bars(ax)
     ax.set_title("(A) Top-Choice Recovery Rate", fontweight="bold", loc="left")
     ax.set_xlabel("")
@@ -143,9 +140,11 @@ def plot_pooled_core_distributions(
     # (B) Complete-Rank Recovery Rate (Binary Success Rate: Mean with 95% CI)
     ax = axes[0, 1]
     sns.barplot(
-        data=df_core, x="Method", y="CompleteRank", order=methods, palette=COLORS, hue="Method", legend=False,
+        data=df_core, x="Method", y="CompleteRank", order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, errorbar=("ci", 95), capsize=0.08, edgecolor="#333333", linewidth=1.1
     )
+    if ax.get_legend():
+        ax.get_legend().remove()
     annotate_percentage_bars(ax)
     ax.set_title("(B) Total Rank Recovery", fontweight="bold", loc="left")
     ax.set_xlabel("")
@@ -160,9 +159,11 @@ def plot_pooled_core_distributions(
     # (C) Pairwise Inversion Rate (False Superiority Rate, %)
     ax = axes[0, 2]
     sns.boxplot(
-        data=df_core, x="Method", y="FalseSuperiority", order=methods, palette=COLORS, hue="Method", legend=False,
+        data=df_core, x="Method", y="FalseSuperiority", order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, **BOXPLOT_STYLE
     )
+    if ax.get_legend():
+        ax.get_legend().remove()
     ax.set_title("(C) Pairwise Inversion Rate (False Superiority)", fontweight="bold", loc="left")
     ax.set_xlabel("")
     ax.set_ylabel("False Superiority (Median [IQR], %)")
@@ -187,9 +188,11 @@ def plot_pooled_core_distributions(
     # (D) Kendall's Tau
     ax = axes[1, 0]
     sns.boxplot(
-        data=df_core, x="Method", y="KendallTau", order=methods, palette=COLORS, hue="Method", legend=False,
+        data=df_core, x="Method", y="KendallTau", order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, **BOXPLOT_STYLE
     )
+    if ax.get_legend():
+        ax.get_legend().remove()
     ax.set_title(r"(D) Rank Correlation Fidelity (Kendall's $\boldsymbol{\tau}$)", fontweight="bold", loc="left")
     ax.set_xlabel("")
     ax.set_ylabel(r"Kendall's $\tau$ (Median [IQR])")
@@ -199,23 +202,27 @@ def plot_pooled_core_distributions(
 
     # (E) Empirical Rank Stability across Repeated Runs (Candidate-IQR)
     ax = axes[1, 1]
-    if df_iqr is not None and not df_iqr.empty and "CandidateIQR" in df_iqr.columns:
+    if df_iqr is not None and not df_iqr.empty and "CandidateIQR" in df_iqr.columns and not df_iqr["CandidateIQR"].dropna().empty:
         sns.boxplot(
-            data=df_iqr, x="Method", y="CandidateIQR", order=methods, palette=COLORS, hue="Method", legend=False,
+            data=df_iqr, x="Method", y="CandidateIQR", order=methods, palette=COLORS, hue="Method", dodge=False,
             ax=ax, **BOXPLOT_STYLE
         )
+        if ax.get_legend():
+            ax.get_legend().remove()
         ax.set_title(r"(E) Empirical Rank Stability (Candidate-IQR)", fontweight="bold", loc="left")
         ax.set_xlabel("")
         ax.set_ylabel("Rank Dispersion (IQR)")
-        max_iqr = float(df_iqr["CandidateIQR"].max())
+        max_iqr = float(df_iqr["CandidateIQR"].dropna().max())
         ax.set_ylim(-0.2, max(4.0, max_iqr + 0.5))
         ax.yaxis.set_major_locator(MultipleLocator(1.0))
         ax.tick_params(labelleft=True)
     else:
         sns.boxplot(
-            data=df_core, x="Method", y="RankDisplacement", order=methods, palette=COLORS, hue="Method", legend=False,
+            data=df_core, x="Method", y="RankDisplacement", order=methods, palette=COLORS, hue="Method", dodge=False,
             ax=ax, **BOXPLOT_STYLE
         )
+        if ax.get_legend():
+            ax.get_legend().remove()
         ax.set_title(r"(E) Mean Rank Displacement ($\mathbf{|Rank - TrueRank|}$)", fontweight="bold", loc="left")
         ax.set_xlabel("")
         ax.set_ylabel("Rank Displacement (Median [IQR])")
@@ -223,16 +230,23 @@ def plot_pooled_core_distributions(
         ax.yaxis.set_major_locator(MultipleLocator(0.5))
         ax.tick_params(labelleft=True)
 
-    # (F) Spearman's Rho
+    # (F) Spearman's Rho (with accurate title/ylabel when falling back to KendallTau on legacy CSVs)
     ax = axes[1, 2]
-    rho_col = "SpearmanRho" if "SpearmanRho" in df_core.columns else "KendallTau"
+    has_spearman = "SpearmanRho" in df_core.columns
+    rho_col = "SpearmanRho" if has_spearman else "KendallTau"
     sns.boxplot(
-        data=df_core, x="Method", y=rho_col, order=methods, palette=COLORS, hue="Method", legend=False,
+        data=df_core, x="Method", y=rho_col, order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, **BOXPLOT_STYLE
     )
-    ax.set_title(r"(F) Monotonic Alignment (Spearman's $\boldsymbol{\rho}$)", fontweight="bold", loc="left")
+    if ax.get_legend():
+        ax.get_legend().remove()
+    if has_spearman:
+        ax.set_title(r"(F) Monotonic Alignment (Spearman's $\boldsymbol{\rho}$)", fontweight="bold", loc="left")
+        ax.set_ylabel(r"Spearman's $\rho$ (Median [IQR])")
+    else:
+        ax.set_title(r"(F) Rank Correlation Fidelity (Kendall's $\boldsymbol{\tau}$)", fontweight="bold", loc="left")
+        ax.set_ylabel(r"Kendall's $\tau$ (Median [IQR])")
     ax.set_xlabel("")
-    ax.set_ylabel(r"Spearman's $\rho$ (Median [IQR])")
     ax.set_ylim(-0.05, 1.05)
     ax.yaxis.set_major_locator(MultipleLocator(0.20))
     ax.tick_params(labelleft=True)
@@ -411,9 +425,11 @@ def plot_pooled_compensatory_stress(
     # (A) Safe Model Recovery Rate (Binary Rate: Mean with 95% CI)
     ax = axes[0]
     sns.barplot(
-        data=sub, x="Method", y="TopChoice", order=methods, palette=COLORS, hue="Method", legend=False,
+        data=sub, x="Method", y="TopChoice", order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, errorbar=("ci", 95), capsize=0.08, edgecolor="#333333", linewidth=1.1
     )
+    if ax.get_legend():
+        ax.get_legend().remove()
     annotate_percentage_bars(ax)
     ax.set_title(r"(A) Safe Model Recovery ($\mathbf{C_1}$ as Rank 1)", fontweight="bold", loc="left")
     ax.set_xlabel("")
@@ -426,9 +442,11 @@ def plot_pooled_compensatory_stress(
     # (B) Compensatory Failure Rate (Binary Rate: Mean with 95% CI)
     ax = axes[1]
     sns.barplot(
-        data=sub, x="Method", y="CompensatoryError", order=methods, palette=COLORS, hue="Method", legend=False,
+        data=sub, x="Method", y="CompensatoryError", order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, errorbar=("ci", 95), capsize=0.08, edgecolor="#333333", linewidth=1.1
     )
+    if ax.get_legend():
+        ax.get_legend().remove()
     annotate_percentage_bars(ax)
     ax.set_title(r"(B) Compensatory Failure Rate ($\mathbf{C}_{\mathbf{flawed}}$ in Top Ranks)", fontweight="bold", loc="left")
     ax.set_xlabel("")
@@ -441,9 +459,11 @@ def plot_pooled_compensatory_stress(
     # (C) Mean Rank Displacement
     ax = axes[2]
     sns.boxplot(
-        data=sub, x="Method", y="RankDisplacement", order=methods, palette=COLORS, hue="Method", legend=False,
+        data=sub, x="Method", y="RankDisplacement", order=methods, palette=COLORS, hue="Method", dodge=False,
         ax=ax, **BOXPLOT_STYLE
     )
+    if ax.get_legend():
+        ax.get_legend().remove()
     ax.set_title(r"(C) Mean Rank Displacement ($\mathbf{|Rank - TrueRank|}$)", fontweight="bold", loc="left")
     ax.set_xlabel("")
     ax.set_ylabel("Rank Displacement (Median [IQR])")
@@ -493,15 +513,18 @@ def plot_pooled_sensitivity_summary(
         ha="center", va="top", fontsize=11.5, fontweight="bold", color="#222222"
     )
 
-    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df["Candidates"].values else (
-        df["Candidates"].iloc[0] if "Candidates" in df.columns and not df.empty else 12
+    has_cands = "Candidates" in df.columns and not df["Candidates"].dropna().empty
+    ref_N = (
+        DEFAULT_CANDIDATES if (has_cands and DEFAULT_CANDIDATES in df["Candidates"].values)
+        else (df["Candidates"].dropna().iloc[0] if has_cands else DEFAULT_CANDIDATES)
     )
+    cand_mask = (df["Candidates"] == ref_N) if has_cands else True
 
     # Panel 1: Effect Magnitude (Small, Medium, Large)
     order_eff = ["Small", "Medium", "Large"]
     sub_eff = df[
         (df["Suite"].isin(["EffectSensitivity", SUITE_EFFECT]) & (df["EffectMagnitude"].isin(order_eff))) |
-        ((df["Suite"] == SUITE_CORE) & (df["Candidates"] == ref_N) & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) & (df["Noise"] == DEFAULT_NOISE))
+        ((df["Suite"] == SUITE_CORE) & cand_mask & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) & (df["Noise"] == DEFAULT_NOISE))
     ]
     if not sub_eff.empty:
         sns.barplot(
@@ -520,7 +543,7 @@ def plot_pooled_sensitivity_summary(
     # Panel 2: Correlation Sensitivity (rho = 0.0 vs rho = 0.5)
     sub_corr = df[
         (df["Suite"].isin(["CorrelationSensitivity", SUITE_CORRELATION]) & (df["Correlation"].isin([0.0, 0.5]))) |
-        ((df["Suite"] == SUITE_CORE) & (df["Candidates"] == ref_N) & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) & (df["Noise"] == DEFAULT_NOISE))
+        ((df["Suite"] == SUITE_CORE) & cand_mask & (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) & (df["Noise"] == DEFAULT_NOISE))
     ].copy()
     if not sub_corr.empty:
         sub_corr["CorrelationLabel"] = sub_corr["Correlation"].map({0.0: r"Independent ($\rho = 0.0$)", 0.5: r"Correlated ($\rho = 0.5$)"})

@@ -14,7 +14,6 @@ from typing import Optional
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from . import config as _plot_config
 from .config import (
     DEFAULT_CORRELATION,
     DEFAULT_EFFECT,
@@ -27,7 +26,7 @@ from .primitives import (
     plot_assigned_vs_true_rank_panel,
     plot_candidate_iqr_panel,
 )
-from .styles import TARGET_METHODS
+from .styles import TARGET_METHODS_WITH_ALIAS
 
 
 def plot_candidate_rank_stability(
@@ -62,7 +61,7 @@ def plot_candidate_rank_stability(
     Author:
         Lukas von Erdmannsdorff
     """
-    data_dir = _plot_config.DATA_DIR
+    # Search only explicit path and run-local directories (never pull unrelated DATA_DIR/Simulation_Output runs).
     explicit_candidates = [
         rank_data_path,
         output_path.parent / "candidate_ranks.csv",
@@ -71,10 +70,6 @@ def plot_candidate_rank_stability(
         output_path.parent.parent / "candidate_ranks.csv",
         output_path.parent / "candidate_rank_stability.csv",
         output_path.parent.parent / "candidate_rank_stability.csv",
-        data_dir / "candidate_ranks.csv",
-        data_dir / "CSVs" / "candidate_ranks.csv",
-        data_dir / "Simulation_Output" / "candidate_ranks.csv",
-        data_dir / "Simulation_Output" / "CSVs" / "candidate_ranks.csv",
     ]
     target_csv = find_candidate_ranks_csv(
         explicit_candidates=explicit_candidates,
@@ -92,7 +87,12 @@ def plot_candidate_rank_stability(
         print("    [Notice] candidate_ranks.csv contains no valid rank data. Skipped Figure 10.")
         return
 
-    df_ranks = df_ranks[df_ranks["Method"].isin(TARGET_METHODS)]
+    if "Suite" in df_ranks.columns:
+        df_noncomp = df_ranks[~df_ranks["Suite"].astype(str).str.contains("Compensatory", case=False)]
+        if not df_noncomp.empty:
+            df_ranks = df_noncomp
+
+    df_ranks = df_ranks[df_ranks["Method"].isin(TARGET_METHODS_WITH_ALIAS)]
     if df_ranks.empty:
         print("    [Notice] candidate_ranks.csv contains none of the target methods. Skipped Figure 10.")
         return
@@ -111,10 +111,13 @@ def plot_candidate_rank_stability(
         if not df_base.empty:
             df_ranks = df_base
 
-    # Detect candidate scales present in dataset
-    scales = sorted(df_ranks["Candidates"].unique()) if "Candidates" in df_ranks.columns else []
+    # Detect candidate scales present in dataset (cast cleanly to int so float64 NaN columns never break range())
+    scales = (
+        sorted(int(c) for c in df_ranks["Candidates"].dropna().unique())
+        if "Candidates" in df_ranks.columns else []
+    )
     if not scales:
-        max_rank = int(df_ranks["TrueRank"].max())
+        max_rank = int(df_ranks["TrueRank"].dropna().max())
         scales = [max_rank]
 
     # Display target scales (10, 12, 14 if available, otherwise existing scales)
@@ -156,21 +159,32 @@ def plot_candidate_rank_stability(
         K = int(round(float(df_ranks.groupby(["Candidates", "Method", "Candidate"]).size().median())))
     else:
         K = get_runs_per_point(df_ranks)
-    if noise_filter is not None:
-        sigma_str = rf"\boldsymbol{{\sigma = {noise_filter:g}\%}}"
-    elif "Noise" in df_ranks.columns and not df_ranks["Noise"].dropna().empty:
+    # Derive subtitle metadata from the actually plotted df_ranks so fallback subsets (e.g., HERA_SMOKE_TEST) are labeled accurately.
+    if "SampleSize" in df_ranks.columns and not df_ranks["SampleSize"].dropna().empty:
+        u_n = sorted(int(v) for v in df_ranks["SampleSize"].dropna().unique())
+        n_str = rf"\mathbf{{n = {u_n[0]}}}" if len(u_n) == 1 else rf"\mathbf{{n \in \{{{', '.join(map(str, u_n))}\}}}}"
+    else:
+        n_str = r"\mathbf{n = 50}"
+    if "Noise" in df_ranks.columns and not df_ranks["Noise"].dropna().empty:
         unique_noises = sorted(df_ranks["Noise"].dropna().unique())
         if len(unique_noises) == 1:
             sigma_str = rf"\boldsymbol{{\sigma = {unique_noises[0]:g}\%}}"
         else:
             noise_vals = ", ".join(f"{n:g}" for n in unique_noises)
             sigma_str = rf"\boldsymbol{{\sigma \in \{{{noise_vals}\}}\%}}"
+    elif noise_filter is not None:
+        sigma_str = rf"\boldsymbol{{\sigma = {noise_filter:g}\%}}"
     else:
         sigma_str = r"\boldsymbol{\sigma = \mathrm{pooled}}"
+    if "Correlation" in df_ranks.columns and not df_ranks["Correlation"].dropna().empty:
+        u_rho = sorted(df_ranks["Correlation"].dropna().unique())
+        rho_str = rf"\boldsymbol{{\rho = {u_rho[0]:g}}}" if len(u_rho) == 1 else rf"\boldsymbol{{\rho \in \{{{', '.join(f'{r:g}' for r in u_rho)}\}}}}"
+    else:
+        rho_str = r"\boldsymbol{\rho = 0.0}"
     fig.suptitle("Candidate-Level Rank Stability Across Scales", fontweight="bold", fontsize=13.5, y=0.985)
     fig.text(
         0.5, 0.950,
-        rf"$\mathbf{{N \in \{{{cand_str}\}}}}$, $\mathbf{{n = 50}}$, ${sigma_str}$, $\boldsymbol{{\rho = 0.0}}$, $\mathbf{{K = {K}}}$ runs per point",
+        rf"$\mathbf{{N \in \{{{cand_str}\}}}}$, ${n_str}$, ${sigma_str}$, ${rho_str}$, $\mathbf{{K = {K}}}$ runs per point",
         ha="center", va="top", fontsize=11.5, fontweight="bold", color="#222222"
     )
     plt.tight_layout(rect=[0, 0.05, 1, 0.91])

@@ -50,12 +50,16 @@ def _filter_noise_sweep_baseline(df: pd.DataFrame) -> pd.DataFrame:
     Author:
         Lukas von Erdmannsdorff
     """
-    base_mask = (df["EffectMagnitude"] == DEFAULT_EFFECT) & (df["Correlation"] == DEFAULT_CORRELATION)
-    if "SampleSize" in df.columns:
-        sub = df[(df["SampleSize"] == DEFAULT_SAMPLE_SIZE) & base_mask]
+    df_noncomp = (
+        df[~df["Suite"].astype(str).str.contains("Compensatory", case=False)]
+        if "Suite" in df.columns else df
+    )
+    base_mask = (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT) & (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
+    if "SampleSize" in df_noncomp.columns:
+        sub = df_noncomp[(df_noncomp["SampleSize"] == DEFAULT_SAMPLE_SIZE) & base_mask]
         if not sub.empty:
             return sub
-    return df[base_mask]
+    return df_noncomp[base_mask]
 
 
 def _plot_faceted_noise_sweep(
@@ -106,9 +110,12 @@ def _plot_faceted_noise_sweep(
         Lukas von Erdmannsdorff
     """
     df_core = _filter_noise_sweep_baseline(df)
-    candidates = sorted(df_core["Candidates"].unique())
+    if df_core.empty:
+        print(f"    [Notice] No baseline noise-sweep data present for '{suptitle}'. Skipped.")
+        return
+    candidates = sorted(int(c) for c in df_core["Candidates"].dropna().unique())
     if not candidates:
-        candidates = [10, 12, 14]
+        return
 
     num_cols = len(candidates)
     fig, axes = plt.subplots(1, num_cols, figsize=(4.8 * num_cols, 5.0), sharey=False)
@@ -143,10 +150,12 @@ def _plot_faceted_noise_sweep(
     add_external_legend(fig, axes[0], ncol=4, y_pos=-0.06)
     cand_str = ", ".join(map(str, candidates))
     K = get_runs_per_point(df_core)
+    sample_vals = sorted(int(v) for v in df_core["SampleSize"].dropna().unique()) if "SampleSize" in df_core.columns else [DEFAULT_SAMPLE_SIZE]
+    n_str = rf"\mathbf{{n = {sample_vals[0]}}}" if len(sample_vals) == 1 else rf"\mathbf{{n \in \{{{', '.join(map(str, sample_vals))}\}}}}"
     fig.suptitle(suptitle, fontweight="bold", fontsize=13.0, y=0.985)
     fig.text(
         0.5, 0.925,
-        rf"$\mathbf{{N \in \{{{cand_str}\}}}}$, $\mathbf{{n = 50}}$, $\boldsymbol{{\rho = 0.0}}$, $\mathbf{{K = {K}}}$ runs per point",
+        rf"$\mathbf{{N \in \{{{cand_str}\}}}}$, ${n_str}$, $\boldsymbol{{\rho = 0.0}}$, $\mathbf{{K = {K}}}$ runs per point",
         ha="center", va="top", fontsize=11.5, fontweight="bold", color="#222222"
     )
     plt.tight_layout(rect=[0, 0.06, 1, 0.86])
@@ -370,14 +379,21 @@ def plot_faceted_rank_correlation(
     Author:
         Lukas von Erdmannsdorff
     """
-    df_sample = df[
-        (df["Noise"] == DEFAULT_NOISE) &
-        (df["EffectMagnitude"] == DEFAULT_EFFECT) &
-        (df["Correlation"] == DEFAULT_CORRELATION)
+    df_noncomp = (
+        df[~df["Suite"].astype(str).str.contains("Compensatory", case=False)]
+        if "Suite" in df.columns else df
+    )
+    df_sample = df_noncomp[
+        (df_noncomp["Noise"] == DEFAULT_NOISE) &
+        (df_noncomp["EffectMagnitude"] == DEFAULT_EFFECT) &
+        (df_noncomp["Correlation"] == DEFAULT_CORRELATION)
     ]
-    candidates = sorted(df_sample["Candidates"].unique())
+    if df_sample.empty:
+        print("    [Notice] No sample-size sweep data at baseline noise/effect/correlation. Skipped Figure 6.")
+        return
+    candidates = sorted(int(c) for c in df_sample["Candidates"].dropna().unique())
     if not candidates:
-        candidates = NUM_CANDIDATES_LIST
+        return
 
     num_cols = len(candidates)
     fig, axes = plt.subplots(1, num_cols, figsize=(4.8 * num_cols, 5.0), sharey=False)

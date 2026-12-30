@@ -56,19 +56,27 @@ def plot_compensatory_failure(
         print("    [Notice] No Compensatory suite present in dataset. Skipped Compensatory plot.")
         return
 
-    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df["Candidates"].values else df["Candidates"].iloc[0]
-    sub = df[
-        (df["Suite"].astype(str).str.contains("Compensatory", case=False)) &
-        (df["Candidates"] == ref_N) &
-        (df["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
-        (df["EffectMagnitude"] == DEFAULT_EFFECT) &
-        (df["Correlation"] == DEFAULT_CORRELATION)
+    # Subset to Compensatory suite first so ref_N and EffectMagnitude (e.g., N=11 or "Fixed") are resolved within it.
+    df_comp = df[df["Suite"].astype(str).str.contains("Compensatory", case=False)]
+    if df_comp.empty or "Candidates" not in df_comp.columns or df_comp["Candidates"].dropna().empty:
+        print("    [Notice] Compensatory data subset not present. Skipped Compensatory plot.")
+        return
+
+    ref_N = DEFAULT_CANDIDATES if DEFAULT_CANDIDATES in df_comp["Candidates"].values else df_comp["Candidates"].dropna().iloc[0]
+    sub = df_comp[
+        (df_comp["Candidates"] == ref_N) &
+        (df_comp["SampleSize"] == DEFAULT_SAMPLE_SIZE) &
+        (df_comp["Correlation"] == DEFAULT_CORRELATION)
     ]
+    if DEFAULT_EFFECT in sub["EffectMagnitude"].values:
+        sub = sub[sub["EffectMagnitude"] == DEFAULT_EFFECT]
+    if sub.empty:
+        sub = df_comp[df_comp["Candidates"] == ref_N]
     if sub.empty:
         print("    [Notice] Compensatory data subset not present. Skipped Compensatory plot.")
         return
 
-    ref_N = sub["Candidates"].iloc[0] if "Candidates" in sub.columns else 11
+    ref_N = int(sub["Candidates"].dropna().iloc[0]) if "Candidates" in sub.columns else 11
 
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 5.0))
 
