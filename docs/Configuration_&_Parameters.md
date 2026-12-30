@@ -226,7 +226,7 @@ Use `fixed_d_thresh` and/or `fixed_rel_thresh` whenever domain-specific minimum 
 | :--- | :---: | :---: | :---: | :--- |
 | **Full Suite (Default)** | `true` | `true` *(auto)* | `false` | All **4 PDF reports**, high-res **PNGs**, all **CSVs**, `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` |
 | **Data-Only (Fast)** | `false` | `true` *(auto)* | `false` | All **CSVs**, `Output/data_*.json`, `configuration.json`, `Ranking_*.txt` (no PDFs/PNGs) |
-| **Minimal In-Memory** | `false` | `false` | `true` | `Output/results_*.csv`, `Output/log_*.csv`, `Output/sensitivity_details_*.csv` (if active), `Output/data_*.json`, `configuration.json`, `Ranking_*.txt`. Omits intermediate BCa/bootstrap CSVs, PNGs, and PDFs (returned struct/dict stays complete). |
+| **Minimal Pipeline Output** | `false` | `false` | `true` | `Output/results_*.csv`, `Output/log_*.csv`, `Output/sensitivity_details_*.csv` (if active), `Output/data_*.json`, `configuration.json`, `Ranking_*.txt`. Omits intermediate BCa/bootstrap CSVs, PNGs, and PDFs (returned struct/dict stays complete; point `output_dir` to a temporary directory if you want zero persistent files). |
 
 *(Additional toggles: `run_sensitivity_analysis: false` skips permutation sensitivity & `Borda_Plot.png`; `run_power_analysis: false` skips empirical power resampling.)*
 

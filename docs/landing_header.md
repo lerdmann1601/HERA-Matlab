@@ -22,7 +22,7 @@ You can download the latest version of the toolbox directly:
 
 <div class="grid cards" markdown>
 
--   **Standalone App (macOS)**
+* **Standalone App (macOS)**
 
     ---
 
@@ -30,7 +30,7 @@ You can download the latest version of the toolbox directly:
 
     [:octicons-arrow-right-24: Standalone Runtime Guide](Standalone_Runtime.md)
 
--   **Python & Jupyter (`hera-matlab`)**
+* **Python & Jupyter (`hera-matlab`)**
 
     ---
 
@@ -38,7 +38,7 @@ You can download the latest version of the toolbox directly:
 
     [:octicons-arrow-right-24: Python & Jupyter Guide](Python_Integration.md)
 
--   **MATLAB Toolbox (`.mltbx`)**
+* **MATLAB Toolbox (`.mltbx`)**
 
     ---
 
@@ -55,38 +55,50 @@ The **same `.json` configuration file** works across MATLAB, the Standalone Runt
 | Goal | Simple (Defaults) | Detailed / Automated |
 | :--- | :--- | :--- |
 | **Run a ranking** | `HERA.start_ranking()` (guided CLI) or double-click `HERA_Launcher.command` | `configFile` JSON, `HERA.run_ranking(struct)`, or Python `hera.run_ranking(dict)` with NumPy/Pandas |
-| **Get all reports** | Enabled by default (`create_reports: true` → 4 PDFs, PNGs, CSVs, `data_*.json`) | Set `create_reports: false` for fast data-only mode, or `create_csvs: false` + `quiet_mode: true` in memory |
+| **Control outputs** | Full reports by default (`create_reports: true` → 4 PDFs, PNGs, CSVs, `data_*.json`) | Set `create_reports: false` for fast data-only mode, or add `create_csvs: false` + `quiet_mode: true` for minimal pipeline output |
 | **Handle > 3 metrics** | Run `HERA.prepare_data()` wizard → Stage 1 (`'M1'`) | Pass a `prepare_config.json` or `custom_data` dict in MATLAB, Standalone, or Python |
 | **Customize thresholds** | Automatic data-driven Percentile Bootstrap + SEM floor (default) | Optional fixed or mixed per-metric cutoffs (`fixed_d_thresh`, `fixed_rel_thresh`, `fixed_rel_sem_cap`) |
-| **Understand & extend** | Read [Ranking Modes](Ranking_Modes_Explained.md) & [Example Analyses](Example_Analysis.md) | Inspect [Repository & Architecture](Repository_Structure.md) & [Automated Build](Automated_Build.md) |
+| **Walkthrough & codebase** | Follow the [Example Analyses](Example_Analysis.md) step by step | Explore [Convergence Validation](Convergence_Analysis.md) & [Repository Structure](Repository_Structure.md) |
 
 ## Explore the Documentation
 
 <div class="grid cards" markdown>
 
--   **Input Data & Preparation**
+* **Methodology**
+
+    Formal statistical specification of HERA's hierarchical-compensatory framework, data-driven thresholds, and bootstrap validation.
+
+    [:octicons-arrow-right-24: Read the Paper](Methodology.md)
+
+* **Ranking Modes Explained**
+
+    Core hierarchical-compensatory logic plus optional classical modes (lexicographic semiorder, pooled Copeland) and when to use each.
+
+    [:octicons-arrow-right-24: Ranking Modes](Ranking_Modes_Explained.md)
+
+* **Input Data & Preparation**
 
     CSV/XLSX format example, polarity rules, and weight-free `HERA.prepare_data` for $M \ge 2$ metrics.
 
     [:octicons-arrow-right-24: Input Specification](Input_Data_Specification.md)
 
--   **Configuration & Parameters**
+* **Configuration & Parameters**
 
-    Minimal, full, and fixed-threshold JSON templates plus report/output control matrix.
+    Minimal, full, and fixed-threshold JSON templates plus the output/report control matrix.
 
     [:octicons-arrow-right-24: Configuration Reference](Configuration_&_Parameters.md)
 
--   **Results, JSON & Reports**
+* **Results, JSON & Reports**
 
-    Output folder guide, all 4 PDF reports, returned struct fields, and reading `data_*.json` in Python/MATLAB.
+    Output folder guide, all 4 PDF reports, returned struct/dict fields, and reading `data_*.json` in Python/MATLAB.
 
     [:octicons-arrow-right-24: Results Reference](Results_Structure_Reference.md)
 
--   **Methodology & Modes**
+* **Guidelines & Limitations**
 
-    HERA's core hierarchical-compensatory logic, optional classical modes (lexicographic semiorder, pooled Copeland), and bootstrap validation.
+    Practical recommendations, sample-size and collinearity caveats, and scope boundaries for applied benchmarking.
 
-    [:octicons-arrow-right-24: Ranking Modes Explained](Ranking_Modes_Explained.md)
+    [:octicons-arrow-right-24: Guidelines & Limitations](Methodological_Guidelines_&_Limitations.md)
 
 </div>
 

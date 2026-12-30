@@ -199,7 +199,24 @@ Just like MATLAB and the Standalone App, `hera.run_ranking(...)` and `hera.start
 
 * **Full Reports (Default)**: `'create_reports': True`. Writes all 4 PDF reports (`Final_Report_*.pdf`, `Ranking_Report_*.pdf`, `Bootstrap_Report_*.pdf`, `Convergence_Report_*.pdf`), 300 DPI PNGs, all CSVs, `data_*.json`, `configuration.json`, and `Ranking_*.txt`. Choose `'plot_theme'` from `'light'`, `'dark'`, `'colourblind light'`, or `'colourblind dark'`.
 * **Data-Only (Faster, no PDFs/PNGs)**: `'create_reports': False`. Skips plotting and PDF rendering while returning the full Python `results` dictionary and saving CSVs, `data_*.json`, `configuration.json`, and the log file.
-* **Minimal In-Memory Speed Mode**: `'create_reports': False, 'quiet_mode': True, 'create_csvs': False`. Skips intermediate BCa/bootstrap CSVs, PNGs, and PDFs (core summary CSVs, `data_*.json`, `configuration.json`, and the log file are still written) and returns the complete Python dictionary. See the [Output & Report Control Matrix](Configuration_&_Parameters.md#output-report-control-matrix) for details.
+* **Minimal Output / Pipeline Speed Mode**: `'create_reports': False, 'quiet_mode': True, 'create_csvs': False`. Skips intermediate BCa/bootstrap CSVs, PNGs, PDFs, and verbose bootstrap logs while returning the complete Python `results` dictionary. For auditability, `hera.run_ranking` still writes the compact run folder (`results_*.csv`, `log_*.csv`, `data_*.json`, `configuration.json`, `Ranking_*.txt`) into `output_dir`. To keep your working directory completely clean with **zero persistent files on disk**, point `output_dir` to a `tempfile.TemporaryDirectory()`:
+
+    ```python
+    import tempfile, hera_matlab
+
+    with tempfile.TemporaryDirectory() as tmp_dir, hera_matlab.initialize() as hera:
+        results = hera.run_ranking({
+            'custom_data': [data_m1, data_m2],
+            'metric_names': ['Throughput', 'Accuracy'],
+            'ranking_mode': 'M1_M2',
+            'output_dir': tmp_dir,          # Automatically cleaned up on exit
+            'create_reports': False,        # No PDFs or PNGs
+            'create_csvs': False,           # No intermediate BCa/bootstrap CSVs
+            'quiet_mode': True,             # Minimal console output
+        }, nargout=1)
+    ```
+
+    See the [Output & Report Control Matrix](Configuration_&_Parameters.md#output-report-control-matrix) for the exact file breakdown.
 
 Console output and MATLAB warnings (`stdout`/`stderr`) are automatically streamed into your terminal or Jupyter notebook cell and backfilled into `Ranking_*.txt`.
 
@@ -267,6 +284,7 @@ import numpy as np
 
 with hera_matlab.initialize() as hera:
     # Prepare M = 4 metrics (mixed polarities, customizable diagnostic thresholds)
+    # Omit 'output_dir' (or set '') for pure in-memory execution with zero files written to disk
     prepared = hera.prepare_data({
         'custom_data': [acc, f1, latency_ms, memory_mb],
         'metric_names': ['Accuracy', 'F1', 'Latency', 'Memory'],
@@ -274,7 +292,7 @@ with hera_matlab.initialize() as hera:
         'directions': [1, 1, -1, -1],
         'nan_policy': 'strict',
         'collinearity_threshold': 0.85,
-        'output_dir': 'hera_prepared_data',
+        'output_dir': 'hera_prepared_data',  # Optional: omit for pure in-memory mode
     })
 
     # Pass the prepared composite directly into HERA Stage 1 ('M1')
