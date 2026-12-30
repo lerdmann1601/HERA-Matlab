@@ -139,6 +139,10 @@ end
 % Determine user-configured confidence interval bounds (default: 0.95 -> [0.025, 0.975]).
 if isfield(config, 'ci_level') && ~isempty(config.ci_level)
     target_ci = config.ci_level;
+    if ~isnumeric(target_ci) || ~isscalar(target_ci) || ~isreal(target_ci) || ~isfinite(target_ci) || target_ci <= 0 || target_ci >= 1
+        error('HERA:BootstrapRanking:InvalidCILevel', '%s', lang.errors.invalid_ci_level);
+    end
+    target_ci = double(target_ci);
 else
     target_ci = 0.95;
 end
@@ -158,8 +162,12 @@ else
 end
 
 if ~isempty(manual_B)
-    % If so, use the provided value (normalized to positive integer) and skip the dynamic search.
-    selected_B_final = max(1, round(double(manual_B)));
+    % Validate manual B fail-fast (prevents max(1, NaN) -> 1 silent fallback or Inf crashes).
+    if ~isnumeric(manual_B) || ~isscalar(manual_B) || ~isreal(manual_B) || ~isfinite(manual_B) || ...
+            manual_B < 1 || manual_B ~= floor(manual_B)
+        error('HERA:BootstrapRanking:InvalidManualB', '%s', lang.errors.invalid_manual_b);
+    end
+    selected_B_final = double(manual_B);
     stability_data_rank = []; % No stability analysis performed
     if ~quiet_mode
         fprintf(['\n' lang.ranking.manual_b_info '\n'], selected_B_final);
@@ -173,12 +181,21 @@ else
         fprintf(['\n' lang.ranking.searching_optimal_b '\n']);
     end
 
-    % Initialize vectors for the stability analysis.
-    B_vector_b = cfg_rank.B_start:cfg_rank.B_step:cfg_rank.B_end;
-    if isempty(B_vector_b)
-        error('HERA:BootstrapRanking:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, ...
-            cfg_rank.B_start, cfg_rank.B_step, cfg_rank.B_end);
+    % Initialize vectors for the stability analysis (fail fast on non-positive, descending, or invalid grid/trials).
+    b_s = NaN; b_st = NaN; b_e = NaN;
+    if isnumeric(cfg_rank.B_start) && isscalar(cfg_rank.B_start) && isreal(cfg_rank.B_start), b_s = double(cfg_rank.B_start); end
+    if isnumeric(cfg_rank.B_step) && isscalar(cfg_rank.B_step) && isreal(cfg_rank.B_step), b_st = double(cfg_rank.B_step); end
+    if isnumeric(cfg_rank.B_end) && isscalar(cfg_rank.B_end) && isreal(cfg_rank.B_end), b_e = double(cfg_rank.B_end); end
+    if ~isfinite(b_s) || b_s < 1 || b_s ~= floor(b_s) || ...
+            ~isfinite(b_st) || b_st <= 0 || b_st ~= floor(b_st) || ...
+            ~isfinite(b_e) || b_e < b_s || b_e ~= floor(b_e)
+        error('HERA:BootstrapRanking:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, b_s, b_st, b_e);
     end
+    if ~isnumeric(cfg_rank.n_trials) || ~isscalar(cfg_rank.n_trials) || ~isreal(cfg_rank.n_trials) || ...
+            ~isfinite(cfg_rank.n_trials) || cfg_rank.n_trials < 1 || cfg_rank.n_trials ~= floor(cfg_rank.n_trials)
+        error('HERA:BootstrapRanking:InvalidBootstrapTrials', '%s', lang.errors.invalid_bootstrap_trials);
+    end
+    B_vector_b = b_s:b_st:b_e;
     stability_vector_b = NaN(1, numel(B_vector_b));
     final_b_idx = 0;
     converged = false;
@@ -275,7 +292,12 @@ else
 
         % Log details from the check (match check_convergence: Robust Mode requires both smoothing_window and streak > 0)
         use_robust_rank = isfield(cfg_rank, 'smoothing_window') && ~isempty(cfg_rank.smoothing_window) && ...
+            isnumeric(cfg_rank.smoothing_window) && isscalar(cfg_rank.smoothing_window) && ...
+            isreal(cfg_rank.smoothing_window) && isfinite(cfg_rank.smoothing_window) && ...
+            cfg_rank.smoothing_window > 0 && ...
             isfield(cfg_rank, 'convergence_streak_needed') && ~isempty(cfg_rank.convergence_streak_needed) && ...
+            isnumeric(cfg_rank.convergence_streak_needed) && isscalar(cfg_rank.convergence_streak_needed) && ...
+            isreal(cfg_rank.convergence_streak_needed) && isfinite(cfg_rank.convergence_streak_needed) && ...
             cfg_rank.convergence_streak_needed > 0;
         if ~quiet_mode
             if ~isnan(results.improvement)

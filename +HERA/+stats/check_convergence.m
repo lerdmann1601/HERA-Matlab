@@ -52,14 +52,22 @@ function [is_converged, stats] = check_convergence(stability_history, config)
 
     n = length(stability_history);
     
-    % Determine if robust convergence logic (w/ smoothing) is requested based on config fields
+    % Determine if robust convergence logic (w/ smoothing) is requested based on config fields.
+    % Require finite positive scalars (> 0) so smoothing_window <= 0 never crashes movmean and
+    % convergence_streak_needed <= 0 falls back cleanly to Simple Mode (matching bootstrap_ranking.m).
     use_robust = isfield(config, 'smoothing_window') && ~isempty(config.smoothing_window) && ...
-                 isfield(config, 'convergence_streak_needed') && ~isempty(config.convergence_streak_needed);
+                 isnumeric(config.smoothing_window) && isscalar(config.smoothing_window) && ...
+                 isreal(config.smoothing_window) && isfinite(config.smoothing_window) && ...
+                 config.smoothing_window > 0 && ...
+                 isfield(config, 'convergence_streak_needed') && ~isempty(config.convergence_streak_needed) && ...
+                 isnumeric(config.convergence_streak_needed) && isscalar(config.convergence_streak_needed) && ...
+                 isreal(config.convergence_streak_needed) && isfinite(config.convergence_streak_needed) && ...
+                 config.convergence_streak_needed > 0;
 
     if use_robust
         warmup = config.min_steps_for_convergence_check;
-        window = config.smoothing_window;
-        streak_needed = config.convergence_streak_needed;
+        window = max(1, round(double(config.smoothing_window)));
+        streak_needed = max(1, round(double(config.convergence_streak_needed)));
         
         % Only proceed if enough data points exist (at least 2 points and Warmup + Window)
         % warmup + window ensures the entire trailing movmean window sits past the warmup transient;
@@ -100,9 +108,10 @@ function [is_converged, stats] = check_convergence(stability_history, config)
                 return;
             end
             
-            % Vectorized extraction of smoothed values
+            % Vectorized extraction of smoothed values and raw current steps
             curr_vals = smoothed_full(check_indices);
             prev_vals = smoothed_full(check_indices - 1);
+            raw_curr_vals = stability_history(check_indices);
             
             % 3. Calculate Relative Improvements (Vectorized)
             %    Handle zeros, NaNs, and infinities element-wise.
@@ -128,7 +137,9 @@ function [is_converged, stats] = check_convergence(stability_history, config)
             rel_imps(prev_vals == 0 & curr_vals ~= 0) = -1.0; % High change
             rel_imps(isinf(prev_vals)) = 1.0; % Inf -> finite: 100% improvement (matches simple mode)
             rel_imps(isinf(curr_vals)) = -1.0; % Finite/Inf -> Inf: unstable/worsened (matches simple mode)
-            rel_imps(isnan(curr_vals) | isnan(prev_vals)) = 1.0; % Missing data -> unstable (matches simple mode)
+            % Missing raw or smoothed data -> unstable (matches Simple Mode; prevents movmean 'omitnan'
+            % from reusing earlier valid values to declare false convergence on trailing NaN steps).
+            rel_imps(isnan(curr_vals) | isnan(prev_vals) | isnan(raw_curr_vals)) = 1.0;
             
             % 4. Check Tolerance
             is_stable = abs(rel_imps) < config.convergence_tolerance;

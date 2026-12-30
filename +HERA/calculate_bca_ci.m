@@ -141,7 +141,11 @@ if ~isfield(config, 'create_csvs'), write_csv = ~quiet_mode; end % Default for b
 %   - Ensures reproducibility at the trial level independent of parallel execution order.
 %
 % Initialization of parameters from the configuration structure.
-alpha_level = 1 - config.ci_level;
+ci_level = config.ci_level;
+if ~isnumeric(ci_level) || ~isscalar(ci_level) || ~isreal(ci_level) || ~isfinite(ci_level) || ci_level <= 0 || ci_level >= 1
+    error('HERA:BCa:InvalidCILevel', '%s', lang.errors.invalid_ci_level);
+end
+alpha_level = 1 - double(ci_level);
 num_pairs = size(pair_idx_all, 1);
 num_metrics = numel(metric_names); % Get dynamic number of metrics
 % Fall back to current timestamp when called directly without setup_environment.
@@ -160,8 +164,12 @@ has_precalc_a = false;
 precalc_a = [];
 
 if ~isempty(manual_B)
-    % Clamp/round manual B so direct programmatic calls never pass 0 or fractional counts to parfor/resampling.
-    B_ci = max(1, round(double(manual_B)));
+    % Validate manual B fail-fast (prevents max(1, NaN) -> 1 silent fallback or Inf crashes).
+    if ~isnumeric(manual_B) || ~isscalar(manual_B) || ~isreal(manual_B) || ~isfinite(manual_B) || ...
+            manual_B < 1 || manual_B ~= floor(manual_B)
+        error('HERA:BCa:InvalidManualB', '%s', lang.errors.invalid_manual_b);
+    end
+    B_ci = double(manual_B);
     % Assign empty handles for the plot outputs that are skipped
     h_fig_bca_global = gobjects(0);
     h_fig_bca_detailed = gobjects(0);
@@ -173,9 +181,14 @@ if ~isempty(manual_B)
 else
     % Extracts the configuration for this analysis step.
     cfg_ci = config.bootstrap_ci;
-    % Checks if the robust convergence check (with smoothing) should be used.
-    use_robust_convergence_ci = isfield(cfg_ci, 'smoothing_window') && ~isempty(cfg_ci.smoothing_window) ...
-        && isfield(cfg_ci, 'convergence_streak_needed') && ~isempty(cfg_ci.convergence_streak_needed);
+    % Checks if the robust convergence check (with smoothing) should be used (matches check_convergence).
+    use_robust_convergence_ci = isfield(cfg_ci, 'smoothing_window') && ~isempty(cfg_ci.smoothing_window) && ...
+        isnumeric(cfg_ci.smoothing_window) && isscalar(cfg_ci.smoothing_window) && ...
+        isreal(cfg_ci.smoothing_window) && isfinite(cfg_ci.smoothing_window) && cfg_ci.smoothing_window > 0 && ...
+        isfield(cfg_ci, 'convergence_streak_needed') && ~isempty(cfg_ci.convergence_streak_needed) && ...
+        isnumeric(cfg_ci.convergence_streak_needed) && isscalar(cfg_ci.convergence_streak_needed) && ...
+        isreal(cfg_ci.convergence_streak_needed) && isfinite(cfg_ci.convergence_streak_needed) && ...
+        cfg_ci.convergence_streak_needed > 0;
 
     % Console output to inform the user about the process.
     if ~quiet_mode
@@ -200,12 +213,21 @@ else
     end
 
     % Preparation of variables for the parfor loop and stability analysis.
-    B_vector_ci = cfg_ci.B_start:cfg_ci.B_step:cfg_ci.B_end;
-    % Fail fast before allocating stability matrices or indexing B_tested_vector_ci(end) on an empty grid.
-    if isempty(B_vector_ci)
-        error('HERA:BCa:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, ...
-            cfg_ci.B_start, cfg_ci.B_step, cfg_ci.B_end);
+    % Fail fast on invalid, non-positive, descending, or non-integer bootstrap grid / trial settings.
+    b_s = NaN; b_st = NaN; b_e = NaN;
+    if isnumeric(cfg_ci.B_start) && isscalar(cfg_ci.B_start) && isreal(cfg_ci.B_start), b_s = double(cfg_ci.B_start); end
+    if isnumeric(cfg_ci.B_step) && isscalar(cfg_ci.B_step) && isreal(cfg_ci.B_step), b_st = double(cfg_ci.B_step); end
+    if isnumeric(cfg_ci.B_end) && isscalar(cfg_ci.B_end) && isreal(cfg_ci.B_end), b_e = double(cfg_ci.B_end); end
+    if ~isfinite(b_s) || b_s < 1 || b_s ~= floor(b_s) || ...
+            ~isfinite(b_st) || b_st <= 0 || b_st ~= floor(b_st) || ...
+            ~isfinite(b_e) || b_e < b_s || b_e ~= floor(b_e)
+        error('HERA:BCa:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, b_s, b_st, b_e);
     end
+    if ~isnumeric(cfg_ci.n_trials) || ~isscalar(cfg_ci.n_trials) || ~isreal(cfg_ci.n_trials) || ...
+            ~isfinite(cfg_ci.n_trials) || cfg_ci.n_trials < 1 || cfg_ci.n_trials ~= floor(cfg_ci.n_trials)
+        error('HERA:BCa:InvalidBootstrapTrials', '%s', lang.errors.invalid_bootstrap_trials);
+    end
+    B_vector_ci = b_s:b_st:b_e;
     % Stability matrix is dynamically sized based on num_metrics
     stability_matrix_ci = NaN(2, num_metrics, numel(B_vector_ci));
     final_i_ci = 0;
@@ -401,15 +423,18 @@ else
                 end
 
                 % Calculate stability as a relative dispersion measure (IQR / Median) of the CI widths.
+                % Guard 1-ULP IEEE-754 dust on degenerate constant-ratio CIs (mirroring jackknife.m)
+                % so ~1e-16 width jitter never blows up iqr_w / abs(med_w) and prevents auto-B convergence.
                 ci_widths_trial = ci_widths_3d(k, :, metric_idx)';
                 med_w = median(ci_widths_trial);
                 iqr_w = iqr(ci_widths_trial);
-                if med_w == 0
-                    if iqr_w == 0
-                        % Zero median width with zero spread indicates perfectly stable degenerate CIs across trials.
+                width_tol = 1e-12 * max(1, abs(p1_theta_hat(k, metric_idx)));
+                if med_w <= width_tol
+                    if iqr_w <= width_tol
+                        % Zero (or 1-ULP dust) median width and spread indicates perfectly stable degenerate CIs.
                         stability_all_pairs(k) = 0;
                     else
-                        % Zero median width with positive spread implies unbounded relative dispersion (avoids 0/0 NaN).
+                        % Zero median width with meaningful positive spread implies unbounded relative dispersion.
                         stability_all_pairs(k) = Inf;
                     end
                 else
@@ -1088,12 +1113,19 @@ function [ci_lo, ci_hi, z0] = compute_bca_interval(boot_stats, theta_hat, a, B_c
 % Outputs:
 %   ci_lo, ci_hi - (double) Lower and upper BCa confidence bounds.
 %   z0           - (double) Bias-correction factor (0 if non-finite).
-    % If z0 is non-finite (e.g., all samples on one side of theta_hat),
-    % set z0 = 0 to disable bias correction while retaining acceleration (a).
-    % Efron & Tibshirani (1993) bias correction z0 = Phi^-1(#{theta*_b < theta_hat} / B) using
-    % strict '<'; proportions of 0 or 1 yield norminv(0) = -Inf or norminv(1) = +Inf.
-    z0 = norminv(sum(boot_stats < theta_hat) / B_ci);
-    if ~isfinite(z0), z0 = 0; end
+    % Guard 1-ULP IEEE-754 noise on constant bootstrap distributions (e.g., exact constant-ratio y = c*x)
+    % so strict '<' never turns ~1e-16 rounding dust into spurious z0 bias (mirrors jackknife.m var_tol).
+    spread_tol = 1e-12 * max(1, abs(theta_hat));
+    if (max(boot_stats) - min(boot_stats)) <= spread_tol
+        z0 = 0;
+    else
+        % If z0 is non-finite (e.g., all samples on one side of theta_hat),
+        % set z0 = 0 to disable bias correction while retaining acceleration (a).
+        % Efron & Tibshirani (1993) bias correction z0 = Phi^-1(#{theta*_b < theta_hat} / B) using
+        % strict '<'; proportions of 0 or 1 yield norminv(0) = -Inf or norminv(1) = +Inf.
+        z0 = norminv(sum(boot_stats < theta_hat) / B_ci);
+        if ~isfinite(z0), z0 = 0; end
+    end
 
     % Guard against pole crossings (1 - a*(z0 + z_k) <= 0), non-finite values, or inverted quantiles
     % by falling back BOTH tails symmetrically to standard percentile bounds (avoiding mixed-tail coverage distortion).

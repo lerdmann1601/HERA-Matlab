@@ -83,6 +83,16 @@ classdef NumericalEdgeCases
             [conv_r_ok, st_r_ok] = HERA.stats.check_convergence([1.0, 1.0, 1.0, 1.0, 1.0], cfg);
             testCase.verifyTrue(conv_r_ok);
             testCase.verifyGreaterThanOrEqual(st_r_ok.streak, cfg.convergence_streak_needed);
+
+            % Trailing NaN steps in Robust Mode must never declare false convergence from movmean omitnan
+            [conv_r_trail_nan, st_r_trail_nan] = HERA.stats.check_convergence([0.10, 0.10, 0.10, 0.10, NaN, NaN], cfg);
+            testCase.verifyFalse(conv_r_trail_nan, 'Trailing NaN steps must never trigger Robust convergence');
+            testCase.verifyEqual(st_r_trail_nan.improvement, 1.0, 'AbsTol', 1e-12);
+
+            % Non-positive smoothing_window / convergence_streak_needed must fall back cleanly to Simple Mode
+            cfg_zero = cfg; cfg_zero.smoothing_window = 0; cfg_zero.convergence_streak_needed = 0;
+            [conv_r_zero, ~] = HERA.stats.check_convergence([1.0, 1.0, 1.0], cfg_zero);
+            testCase.verifyTrue(conv_r_zero, 'Non-positive Robust parameters must fall back safely to Simple Mode');
         end
 
         function test_jackknife_n2(testCase)
@@ -315,6 +325,62 @@ classdef NumericalEdgeCases
             testCase.verifyError(@() HERA.power_analysis( ...
                 all_data, cfg, struct('d_thresh', 0.2, 'rel_thresh', 0.05), numel(x), 0, pair_idx, s, lang), ...
                 'HERA:PowerAnalysis:InvalidSimulations');
+
+            % Constant-ratio pair (y = 1.3 * x) must yield exact z0_r == 0 and finite 0 stability (no 1-ULP blow-up)
+            x_cr = (1:12)';
+            y_cr = 1.3 * x_cr;
+            mat_cr = [x_cr, y_cr];
+            d_cr = HERA.stats.cliffs_delta(x_cr, y_cr);
+            r_cr = HERA.stats.relative_difference(x_cr, y_cr);
+            [~, ~, ci_r_cr, ~, ~, z0_r_cr, ~, stab_cr] = HERA.test.TestHelper.runQuiet(@() HERA.calculate_bca_ci( ...
+                {mat_cr}, d_cr, r_cr, [1, 2], numel(x_cr), ...
+                cfg, {'M1'}, tempDir, tempDir, [], s, styles, lang, 'ConstRatio'));
+            testCase.verifyEqual(z0_r_cr(1, 1), 0, 'AbsTol', 1e-12, 'Constant-ratio BCa z0 must not drift from 1-ULP jitter');
+            testCase.verifyEqual(ci_r_cr(1, :, 1), [r_cr, r_cr], 'AbsTol', 1e-12);
+            testCase.verifyEqual(squeeze(stab_cr.detailed_stability(2, 1, :))', [0, 0], 'AbsTol', 1e-12);
+
+            % Fail-fast domain guards for ci_level, manual_B, bootstrap grid, and n_trials across bootstrap stages
+            cfg_bad_ci = cfg; cfg_bad_ci.ci_level = 95;
+            testCase.verifyError(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals, r_vals, pair_idx, numel(x), cfg_bad_ci, {'M1'}, tempDir, tempDir, 20, s, styles, lang, ''), ...
+                'HERA:BCa:InvalidCILevel');
+            testCase.verifyError(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals, r_vals, pair_idx, numel(x), cfg, {'M1'}, tempDir, tempDir, NaN, s, styles, lang, ''), ...
+                'HERA:BCa:InvalidManualB');
+            cfg_bad_grid = cfg; cfg_bad_grid.bootstrap_ci.B_start = 0;
+            testCase.verifyError(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals, r_vals, pair_idx, numel(x), cfg_bad_grid, {'M1'}, tempDir, tempDir, [], s, styles, lang, ''), ...
+                'HERA:BCa:InvalidBootstrapGrid');
+            cfg_bad_tr = cfg; cfg_bad_tr.bootstrap_ci.n_trials = 0;
+            testCase.verifyError(@() HERA.calculate_bca_ci( ...
+                all_data, d_vals, r_vals, pair_idx, numel(x), cfg_bad_tr, {'M1'}, tempDir, tempDir, [], s, styles, lang, ''), ...
+                'HERA:BCa:InvalidBootstrapTrials');
+
+            cfg_sem_bad = cfg_sem; cfg_sem_bad.ci_level = 1;
+            testCase.verifyError(@() HERA.calculate_thresholds( ...
+                {sem_mat}, size(sem_mat, 1), cfg_sem_bad, string(tempDir), 10, s, styles, lang), ...
+                'HERA:Thresholds:InvalidCILevel');
+            testCase.verifyError(@() HERA.calculate_thresholds( ...
+                {sem_mat}, size(sem_mat, 1), cfg_sem, string(tempDir), NaN, s, styles, lang), ...
+                'HERA:Thresholds:InvalidManualB');
+            cfg_sem_grid = cfg_sem; cfg_sem_grid.bootstrap_thresholds.B_step = -10;
+            testCase.verifyError(@() HERA.calculate_thresholds( ...
+                {sem_mat}, size(sem_mat, 1), cfg_sem_grid, string(tempDir), [], s, styles, lang), ...
+                'HERA:Thresholds:InvalidBootstrapGrid');
+
+            cfg_rk_bad = cfg; cfg_rk_bad.ci_level = 0; cfg_rk_bad.ranking_mode = 'M1'; cfg_rk_bad.alphas = 0.05;
+            thr_rk = struct('d_thresh', 0.2, 'rel_thresh', 0.05);
+            testCase.verifyError(@() HERA.bootstrap_ranking( ...
+                {mat_cr}, thr_rk, cfg_rk_bad, {'A', 'B'}, [1; 2], [1, 2], numel(x_cr), tempDir, tempDir, 10, s, styles, lang, ''), ...
+                'HERA:BootstrapRanking:InvalidCILevel');
+            cfg_rk_ok = cfg_rk_bad; cfg_rk_ok.ci_level = 0.95;
+            testCase.verifyError(@() HERA.bootstrap_ranking( ...
+                {mat_cr}, thr_rk, cfg_rk_ok, {'A', 'B'}, [1; 2], [1, 2], numel(x_cr), tempDir, tempDir, NaN, s, styles, lang, ''), ...
+                'HERA:BootstrapRanking:InvalidManualB');
+            cfg_rk_tr = cfg_rk_ok; cfg_rk_tr.bootstrap_ranks.n_trials = 0;
+            testCase.verifyError(@() HERA.bootstrap_ranking( ...
+                {mat_cr}, thr_rk, cfg_rk_tr, {'A', 'B'}, [1; 2], [1, 2], numel(x_cr), tempDir, tempDir, [], s, styles, lang, ''), ...
+                'HERA:BootstrapRanking:InvalidBootstrapTrials');
         end
 
     end

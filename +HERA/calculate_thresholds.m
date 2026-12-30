@@ -80,7 +80,10 @@ metric_names = config.metric_names;
 num_metrics = numel(all_data); % Get dynamic metric count
 num_datasets = size(all_data{1}, 2);
 ci_level = config.ci_level;
-alpha_level = 1 - ci_level;
+if ~isnumeric(ci_level) || ~isscalar(ci_level) || ~isreal(ci_level) || ~isfinite(ci_level) || ci_level <= 0 || ci_level >= 1
+    error('HERA:Thresholds:InvalidCILevel', '%s', lang.errors.invalid_ci_level);
+end
+alpha_level = 1 - double(ci_level);
 
 % Resolve and validate optional user-defined fixed thresholds (scalar, [1 x M], or mixed with NaN).
 thr_spec = HERA.run.resolve_fixed_thresholds(config, num_metrics, lang);
@@ -194,7 +197,12 @@ if thr_spec.all_fixed
         fprintf(['\n' lang.thresholds.fixed_all_info '\n']);
     end
 elseif ~isempty(manual_B)
-    selected_B = max(1, round(double(manual_B)));
+    % Validate manual B fail-fast (prevents max(1, NaN) -> 1 silent fallback or Inf crashes).
+    if ~isnumeric(manual_B) || ~isscalar(manual_B) || ~isreal(manual_B) || ~isfinite(manual_B) || ...
+            manual_B < 1 || manual_B ~= floor(manual_B)
+        error('HERA:Thresholds:InvalidManualB', '%s', lang.errors.invalid_manual_b);
+    end
+    selected_B = double(manual_B);
     % Assign empty handles for the plot outputs that are skipped
     h_fig_thr_global = gobjects(0); 
     h_fig_thr_detailed = gobjects(0);
@@ -212,9 +220,14 @@ else
     end
     % Extracts the configuration for this analysis step.
     cfg_thr = config.bootstrap_thresholds;
-    % Checks if the robust convergence check (with smoothing) should be used.
-    use_robust_convergence_thr = isfield(cfg_thr, 'smoothing_window') && ~isempty(cfg_thr.smoothing_window) ...
-                               && isfield(cfg_thr, 'convergence_streak_needed') && ~isempty(cfg_thr.convergence_streak_needed);
+    % Checks if the robust convergence check (with smoothing) should be used (matches check_convergence).
+    use_robust_convergence_thr = isfield(cfg_thr, 'smoothing_window') && ~isempty(cfg_thr.smoothing_window) && ...
+        isnumeric(cfg_thr.smoothing_window) && isscalar(cfg_thr.smoothing_window) && ...
+        isreal(cfg_thr.smoothing_window) && isfinite(cfg_thr.smoothing_window) && cfg_thr.smoothing_window > 0 && ...
+        isfield(cfg_thr, 'convergence_streak_needed') && ~isempty(cfg_thr.convergence_streak_needed) && ...
+        isnumeric(cfg_thr.convergence_streak_needed) && isscalar(cfg_thr.convergence_streak_needed) && ...
+        isreal(cfg_thr.convergence_streak_needed) && isfinite(cfg_thr.convergence_streak_needed) && ...
+        cfg_thr.convergence_streak_needed > 0;
     
     if ~quiet_mode
         fprintf(['\n' lang.thresholds.searching_optimal_b '\n']);
@@ -236,11 +249,21 @@ else
     end
     
     % Initializes vectors and matrices for the stability analysis.
-    B_vector = cfg_thr.B_start:cfg_thr.B_step:cfg_thr.B_end;
-    if isempty(B_vector)
-        error('HERA:Thresholds:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, ...
-            cfg_thr.B_start, cfg_thr.B_step, cfg_thr.B_end);
+    % Fail fast on invalid, non-positive, descending, or non-integer bootstrap grid / trial settings.
+    b_s = NaN; b_st = NaN; b_e = NaN;
+    if isnumeric(cfg_thr.B_start) && isscalar(cfg_thr.B_start) && isreal(cfg_thr.B_start), b_s = double(cfg_thr.B_start); end
+    if isnumeric(cfg_thr.B_step) && isscalar(cfg_thr.B_step) && isreal(cfg_thr.B_step), b_st = double(cfg_thr.B_step); end
+    if isnumeric(cfg_thr.B_end) && isscalar(cfg_thr.B_end) && isreal(cfg_thr.B_end), b_e = double(cfg_thr.B_end); end
+    if ~isfinite(b_s) || b_s < 1 || b_s ~= floor(b_s) || ...
+            ~isfinite(b_st) || b_st <= 0 || b_st ~= floor(b_st) || ...
+            ~isfinite(b_e) || b_e < b_s || b_e ~= floor(b_e)
+        error('HERA:Thresholds:InvalidBootstrapGrid', lang.errors.invalid_bootstrap_grid, b_s, b_st, b_e);
     end
+    if ~isnumeric(cfg_thr.n_trials) || ~isscalar(cfg_thr.n_trials) || ~isreal(cfg_thr.n_trials) || ...
+            ~isfinite(cfg_thr.n_trials) || cfg_thr.n_trials < 1 || cfg_thr.n_trials ~= floor(cfg_thr.n_trials)
+        error('HERA:Thresholds:InvalidBootstrapTrials', '%s', lang.errors.invalid_bootstrap_trials);
+    end
+    B_vector = b_s:b_st:b_e;
     % Dynamic matrix size based on num_metrics
     stability_matrix = NaN(2, num_metrics, numel(B_vector)); % Dimensions: [d/r, metric, B_value]
     final_i = 0;
