@@ -64,11 +64,11 @@ The **same `.json` configuration file** works across MATLAB, the Standalone Runt
 
 <div class="grid cards" markdown>
 
-* **Methodology**
+* **Theoretical Background**
 
     Formal statistical specification of HERA's hierarchical-compensatory framework, data-driven thresholds, and bootstrap validation.
 
-    [:octicons-arrow-right-24: Read the Paper](Methodology.md)
+    [:octicons-arrow-right-24: Theoretical Foundation](Methodology.md)
 
 * **Ranking Modes Explained**
 
