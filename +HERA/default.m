@@ -138,6 +138,42 @@ cfg_prep.metric_names = {};                             % Input metric filenames
 cfg_prep.output_dir = '';                               % Output folder for prepared composite file & reports
 defaults.prepare = cfg_prep;
 
+%% Multi-Task Aggregation Defaults (HERA.aggregate_tasks)
+% Single Source of Truth for interactive CLI, JSON batch configs, and programmatic
+% weight-free multi-task aggregation across T >= 2 independent tasks (fixed_tasks scope).
+cfg_mt = struct();
+cfg_mt.mode = 'additive';                         % 'additive' or 'soft_veto' (shadow mode always computed)
+cfg_mt.rank_source = 'auto';                      % 'auto' (prefers weak_rank with raw fallback), 'weak', or 'raw'
+cfg_mt.B_agg = 10000;                             % Fixed stratified recombination bootstrap draws (>= 100)
+cfg_mt.ci_level = defaults.ci_level;              % Confidence level in (0, 1) for BC Score-CI, Rank-CI, and CLD
+cfg_mt.missing_models = 'strict';                 % 'strict' (abort) or 'common_subset' (intersection + re-rank)
+cfg_mt.collapse_rank_drop = 2;                    % Min rank drop (rank_sv - rank_add >= drop) for Collapse_Flag (>= 1)
+cfg_mt.low_resolution_threshold = 0.15;           % Threshold for HERA win-resolution rate rho_t^win in [0, 1]
+cfg_mt.min_task_B_warning = 500;                  % Warning threshold for input tasks with B_t < min_task_B_warning
+cfg_mt.large_T_notice_threshold = 20;             % fixed_tasks scope notice threshold for large benchmarks (T >= 20)
+cfg_mt.reproducible = defaults.reproducible;      % Deterministic seeding for Layer 1 & Layer 2
+cfg_mt.seed = defaults.seed;                      % Base RNG seed in [0, 2^32 - 1]
+cfg_mt.task_seed_stride = 1000;                   % Deterministic seed spacing between tasks in Layer 1
+cfg_mt.rng_chunk_size = 500;                      % Fixed logical RNG chunk size for hardware-independent Layer 2
+cfg_mt.num_workers = defaults.num_workers;        % Parallel worker count or 'auto' (preserves active cluster pools)
+cfg_mt.scheduling_mode = 'auto';                  % 'auto', 'parallel_tasks', 'parallel_within_task', or 'serial'
+cfg_mt.create_reports = defaults.create_reports;  % Generate Layer-2 PNGs & MultiTask_Report_<ts>.pdf
+cfg_mt.plot_theme = defaults.plot_theme;          % 'light', 'dark', 'colourblind light', or 'colourblind dark'
+cfg_mt.quiet_mode = false;                        % Suppress verbose console summaries and pauses
+cfg_mt.output_dir = '';                           % Target directory ('' = pwd in file/batch mode; optional in-memory)
+
+cfg_mt_task = struct();
+cfg_mt_task.manual_B_thr = 2000;                  % Fixed Layer-1 bootstrap for effect-size thresholds
+cfg_mt_task.manual_B_ci = 2000;                   % Fixed Layer-1 bootstrap for per-task BCa CIs
+cfg_mt_task.manual_B_rank = 1000;                 % Fixed Layer-1 bootstrap for per-task rank distribution
+cfg_mt_task.create_reports = false;               % Per-task plots/PDFs (false = CSVs + data_*.json in Tasks/<id>/)
+cfg_mt_task.create_csvs = true;                   % Per-task CSV exports (false + quiet_mode=true for minimal mode)
+cfg_mt_task.quiet_mode = false;                   % Per-task console verbosity
+cfg_mt_task.run_sensitivity_analysis = false;     % Optional per-task metric-permutation sensitivity analysis
+cfg_mt_task.run_power_analysis = false;           % Optional per-task post-hoc power analysis
+cfg_mt.task_defaults = cfg_mt_task;
+defaults.multitask = cfg_mt;
+
 %% Placeholders for Input Data
 % These fields are initialized empty and must be filled by the user/loader
 defaults.folderPath = '';

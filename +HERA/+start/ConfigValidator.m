@@ -905,8 +905,425 @@ classdef ConfigValidator
 
             isValid = true;
         end
+
+        %% Multi-Task Aggregation Validators (HERA.aggregate_tasks)
+
+        function [isValid, error_msg, value] = validate_multitask_mode(user_input, default_mode, lang)
+            % validate_multitask_mode - Validates multi-task aggregation mode ('additive' or 'soft_veto').
+            %
+            % Inputs:
+            %   user_input   - (char/string) Mode token ('additive'/'a' or 'soft_veto'/'sv'/'s').
+            %   default_mode - (char/string) Fallback mode returned when user_input is empty.
+            %   lang         - (struct) Localized language pack.
+            isValid = false;
+            error_msg = '';
+            value = '';
+
+            if ~(ischar(user_input) || (isstring(user_input) && isscalar(user_input)))
+                error_msg = sprintf(lang.multitask.err_invalid_mode, lang.errors.non_string_token);
+                return;
+            end
+            clean_str = lower(strtrim(char(user_input)));
+            if isempty(clean_str)
+                value = lower(strtrim(char(default_mode)));
+                isValid = true;
+                return;
+            end
+            if any(strcmp(clean_str, {'additive', 'a'}))
+                value = 'additive';
+                isValid = true;
+            elseif any(strcmp(clean_str, {'soft_veto', 'soft-veto', 'softveto', 'sv', 's'}))
+                value = 'soft_veto';
+                isValid = true;
+            else
+                error_msg = sprintf(lang.multitask.err_invalid_mode, clean_str);
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_rank_source(user_input, default_src, lang)
+            % validate_rank_source - Validates rank_source ('auto', 'weak', or 'raw').
+            %
+            % Inputs:
+            %   user_input  - (char/string) Source token ('auto'/'a', 'weak'/'w', 'raw'/'r').
+            %   default_src - (char/string) Fallback source returned when user_input is empty.
+            %   lang        - (struct) Localized language pack.
+            isValid = false;
+            error_msg = '';
+            value = '';
+
+            if ~(ischar(user_input) || (isstring(user_input) && isscalar(user_input)))
+                error_msg = sprintf(lang.multitask.err_invalid_rank_source, lang.errors.non_string_token);
+                return;
+            end
+            clean_str = lower(strtrim(char(user_input)));
+            if isempty(clean_str)
+                value = lower(strtrim(char(default_src)));
+                isValid = true;
+                return;
+            end
+            if any(strcmp(clean_str, {'auto', 'a'}))
+                value = 'auto';
+                isValid = true;
+            elseif any(strcmp(clean_str, {'weak', 'w'}))
+                value = 'weak';
+                isValid = true;
+            elseif any(strcmp(clean_str, {'raw', 'r'}))
+                value = 'raw';
+                isValid = true;
+            else
+                error_msg = sprintf(lang.multitask.err_invalid_rank_source, clean_str);
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_missing_models(user_input, default_policy, lang)
+            % validate_missing_models - Validates missing_models policy ('strict' or 'common_subset').
+            %
+            % Inputs:
+            %   user_input     - (char/string) Policy token ('strict'/'s' or 'common_subset'/'c'/'subset').
+            %   default_policy - (char/string) Fallback policy returned when user_input is empty.
+            %   lang           - (struct) Localized language pack.
+            isValid = false;
+            error_msg = '';
+            value = '';
+
+            if ~(ischar(user_input) || (isstring(user_input) && isscalar(user_input)))
+                error_msg = sprintf(lang.multitask.err_invalid_missing_models, lang.errors.non_string_token);
+                return;
+            end
+            clean_str = lower(strtrim(char(user_input)));
+            if isempty(clean_str)
+                value = lower(strtrim(char(default_policy)));
+                isValid = true;
+                return;
+            end
+            if any(strcmp(clean_str, {'strict', 's'}))
+                value = 'strict';
+                isValid = true;
+            elseif any(strcmp(clean_str, {'common_subset', 'common-subset', 'subset', 'c'}))
+                value = 'common_subset';
+                isValid = true;
+            else
+                error_msg = sprintf(lang.multitask.err_invalid_missing_models, clean_str);
+            end
+        end
+
+        function [isValid, error_msg, value] = validate_scheduling_mode(user_input, default_sched, lang)
+            % validate_scheduling_mode - Validates Layer-1 scheduling_mode.
+            %
+            % Inputs:
+            %   user_input    - (char/string) Mode ('auto', 'parallel_tasks', 'parallel_within_task', 'serial').
+            %   default_sched - (char/string) Fallback scheduling mode returned when user_input is empty.
+            %   lang          - (struct) Localized language pack.
+            isValid = false;
+            error_msg = '';
+            value = '';
+
+            if ~(ischar(user_input) || (isstring(user_input) && isscalar(user_input)))
+                error_msg = sprintf(lang.multitask.err_invalid_scheduling_mode, lang.errors.non_string_token);
+                return;
+            end
+            clean_str = lower(strtrim(char(user_input)));
+            if isempty(clean_str)
+                value = lower(strtrim(char(default_sched)));
+                isValid = true;
+                return;
+            end
+            valid_modes = {'auto', 'parallel_tasks', 'parallel_within_task', 'serial'};
+            if any(strcmp(clean_str, valid_modes))
+                value = clean_str;
+                isValid = true;
+            else
+                error_msg = sprintf(lang.multitask.err_invalid_scheduling_mode, clean_str);
+            end
+        end
+
+        function [display_names, safe_ids] = sanitize_task_names(raw_names)
+            % sanitize_task_names - Produces unique display labels and cross-platform safe folder IDs.
+            %
+            % Syntax:
+            %   [display_names, safe_ids] = HERA.start.ConfigValidator.sanitize_task_names(raw_names)
+            %
+            % Description:
+            %   Normalizes raw task names into collision-free display labels and filesystem-safe
+            %   folder identifiers (stripping path separators, control chars, leading dots, and
+            %   OS reserved names, and appending deterministic _2, _3 suffixes on case-insensitive
+            %   collisions so macOS/Windows/Linux directories never overwrite each other).
+            %
+            % Inputs:
+            %   raw_names     - {1 x T} cell array or string array of candidate task names.
+            %
+            % Outputs:
+            %   display_names - {1 x T} unique trimmed display labels for CSV/JSON/plots.
+            %   safe_ids      - {1 x T} unique case-insensitive filesystem-safe folder names.
+
+            if isstring(raw_names)
+                raw_cell = cellstr(raw_names(:)');
+            elseif iscell(raw_names)
+                raw_cell = reshape(raw_names, 1, []);
+            else
+                raw_cell = {};
+            end
+            T = numel(raw_cell);
+            display_names = cell(1, T);
+            safe_ids = cell(1, T);
+
+            reserved_win = {'CON', 'PRN', 'AUX', 'NUL', ...
+                'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9', ...
+                'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'};
+
+            for t = 1:T
+                entry = raw_cell{t};
+                if ischar(entry) || (isstring(entry) && isscalar(entry))
+                    lbl = strtrim(char(entry));
+                elseif isnumeric(entry) && isscalar(entry) && isreal(entry) && isfinite(entry)
+                    lbl = num2str(entry);
+                else
+                    lbl = '';
+                end
+                if isempty(lbl)
+                    lbl = sprintf('Task_%d', t);
+                end
+
+                % Deduplicate display names deterministically (_2, _3, ...).
+                disp_cand = lbl;
+                if t > 1 && any(strcmp(disp_cand, display_names(1:(t - 1))))
+                    suf = 2;
+                    while any(strcmp(sprintf('%s_%d', lbl, suf), display_names(1:(t - 1))))
+                        suf = suf + 1;
+                    end
+                    disp_cand = sprintf('%s_%d', lbl, suf);
+                end
+                display_names{t} = disp_cand;
+
+                % Build filesystem-safe folder ID (POSIX + Windows safe, <= 64 chars).
+                safe = regexprep(lbl, '[^A-Za-z0-9_-]+', '_');
+                safe = regexprep(safe, '_+', '_');
+                safe = regexprep(safe, '^[_.\-]+|[_.\-]+$', '');
+                if isempty(safe)
+                    safe = sprintf('Task_%d', t);
+                end
+                if any(strcmpi(safe, reserved_win))
+                    safe = sprintf('Task_%s', safe);
+                end
+                if strlength(safe) > 64
+                    safe = safe(1:64);
+                    safe = regexprep(safe, '[_.\-]+$', '');
+                    if isempty(safe)
+                        safe = sprintf('Task_%d', t);
+                    end
+                end
+
+                % Case-insensitive uniqueness prevents directory collisions on macOS/Windows filesystems.
+                safe_cand = safe;
+                if t > 1 && any(strcmpi(safe_cand, safe_ids(1:(t - 1))))
+                    suf = 2;
+                    while any(strcmpi(sprintf('%s_%d', safe, suf), safe_ids(1:(t - 1))))
+                        suf = suf + 1;
+                    end
+                    safe_cand = sprintf('%s_%d', safe, suf);
+                end
+                safe_ids{t} = safe_cand;
+            end
+        end
+
+        function [isValid, error_msg, cfg] = validate_multitask_config(cfg, mt_defaults, lang)
+            % validate_multitask_config - Validates and normalizes fields of a multi-task configuration struct.
+            %
+            % Syntax:
+            %   [isValid, error_msg, cfg] = HERA.start.ConfigValidator.validate_multitask_config(cfg, mt_defaults, lang)
+            %
+            % Description:
+            %   Stateless validator checking all multi-task options (mode, rank_source, B_agg,
+            %   ci_level, missing_models, collapse_rank_drop, low_resolution_threshold,
+            %   min_task_B_warning, large_T_notice_threshold, RNG/seed parameters, num_workers,
+            %   scheduling_mode, plot_theme, boolean flags, and task_defaults).
+            %
+            % Inputs:
+            %   cfg         - (struct) Loaded multi-task config struct pre-filled via Utils.fill_defaults.
+            %   mt_defaults - (struct) Defaults from HERA.default().multitask.
+            %   lang        - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   isValid     - (logical) True if every field satisfies its contract.
+            %   error_msg   - (char) Localized validation error message when invalid.
+            %   cfg         - (struct) Normalized configuration struct.
+
+            import HERA.start.ConfigValidator
+            import HERA.start.Utils
+
+            isValid = false;
+            error_msg = '';
+
+            if ~isstruct(cfg) || ~isscalar(cfg)
+                error_msg = lang.multitask.err_invalid_config_payload;
+                return;
+            end
+
+            % 1. Enum string options (mode, rank_source, missing_models, scheduling_mode)
+            [ok_m, err_m, val_m] = ConfigValidator.validate_multitask_mode(cfg.mode, mt_defaults.mode, lang);
+            if ~ok_m, error_msg = err_m; return; end
+            cfg.mode = val_m;
+
+            [ok_rs, err_rs, val_rs] = ConfigValidator.validate_rank_source(cfg.rank_source, mt_defaults.rank_source, lang);
+            if ~ok_rs, error_msg = err_rs; return; end
+            cfg.rank_source = val_rs;
+
+            [ok_mm, err_mm, val_mm] = ConfigValidator.validate_missing_models(cfg.missing_models, mt_defaults.missing_models, lang);
+            if ~ok_mm, error_msg = err_mm; return; end
+            cfg.missing_models = val_mm;
+
+            [ok_sc, err_sc, val_sc] = ConfigValidator.validate_scheduling_mode(cfg.scheduling_mode, mt_defaults.scheduling_mode, lang);
+            if ~ok_sc, error_msg = err_sc; return; end
+            cfg.scheduling_mode = val_sc;
+
+            % 2. Numeric domain bounds (reject complex, NaN, Inf, non-integer where required)
+            if ~is_valid_int_scalar(cfg.B_agg, 100, Inf)
+                error_msg = lang.multitask.err_invalid_b_agg;
+                return;
+            end
+            cfg.B_agg = double(cfg.B_agg);
+
+            if ~isnumeric(cfg.ci_level) || ~isscalar(cfg.ci_level) || ~isreal(cfg.ci_level) || ...
+                    ~isfinite(cfg.ci_level) || cfg.ci_level <= 0 || cfg.ci_level >= 1
+                error_msg = lang.multitask.err_invalid_ci_level;
+                return;
+            end
+            cfg.ci_level = double(cfg.ci_level);
+
+            if ~is_valid_int_scalar(cfg.collapse_rank_drop, 1, Inf)
+                error_msg = lang.multitask.err_invalid_collapse_drop;
+                return;
+            end
+            cfg.collapse_rank_drop = double(cfg.collapse_rank_drop);
+
+            if ~isnumeric(cfg.low_resolution_threshold) || ~isscalar(cfg.low_resolution_threshold) || ...
+                    ~isreal(cfg.low_resolution_threshold) || ~isfinite(cfg.low_resolution_threshold) || ...
+                    cfg.low_resolution_threshold < 0 || cfg.low_resolution_threshold > 1
+                error_msg = lang.multitask.err_invalid_low_res_thr;
+                return;
+            end
+            cfg.low_resolution_threshold = double(cfg.low_resolution_threshold);
+
+            if ~is_valid_int_scalar(cfg.min_task_B_warning, 1, Inf)
+                error_msg = lang.multitask.err_invalid_min_task_b;
+                return;
+            end
+            cfg.min_task_B_warning = double(cfg.min_task_B_warning);
+
+            if ~is_valid_int_scalar(cfg.large_T_notice_threshold, 2, Inf)
+                error_msg = lang.multitask.err_invalid_large_t_thr;
+                return;
+            end
+            cfg.large_T_notice_threshold = double(cfg.large_T_notice_threshold);
+
+            if ~is_valid_int_scalar(cfg.seed, 0, 2^32 - 1)
+                error_msg = lang.multitask.err_invalid_seed;
+                return;
+            end
+            cfg.seed = double(cfg.seed);
+
+            if ~is_valid_int_scalar(cfg.task_seed_stride, 1, Inf)
+                error_msg = lang.multitask.err_invalid_seed_stride;
+                return;
+            end
+            cfg.task_seed_stride = double(cfg.task_seed_stride);
+
+            if ~is_valid_int_scalar(cfg.rng_chunk_size, 1, Inf)
+                error_msg = lang.multitask.err_invalid_rng_chunk;
+                return;
+            end
+            cfg.rng_chunk_size = double(cfg.rng_chunk_size);
+
+            % 3. Worker count ('auto' or positive finite integer)
+            is_auto_w = (ischar(cfg.num_workers) && strcmpi(strtrim(cfg.num_workers), 'auto')) || ...
+                        (isstring(cfg.num_workers) && isscalar(cfg.num_workers) && strcmpi(strtrim(cfg.num_workers), "auto"));
+            if is_auto_w
+                cfg.num_workers = 'auto';
+            elseif is_valid_int_scalar(cfg.num_workers, 1, Inf)
+                cfg.num_workers = double(cfg.num_workers);
+            else
+                error_msg = lang.multitask.err_invalid_workers;
+                return;
+            end
+
+            % 4. Plot theme & output_dir
+            if ~(ischar(cfg.plot_theme) || (isstring(cfg.plot_theme) && isscalar(cfg.plot_theme)))
+                error_msg = lang.multitask.err_invalid_plot_theme;
+                return;
+            end
+            pt_norm = lower(strtrim(strrep(char(cfg.plot_theme), '_', ' ')));
+            if ~any(strcmp(pt_norm, {'light', 'dark', 'colourblind light', 'colourblind dark'}))
+                error_msg = lang.multitask.err_invalid_plot_theme;
+                return;
+            end
+            cfg.plot_theme = pt_norm;
+
+            if ~isempty(cfg.output_dir) && ~(ischar(cfg.output_dir) || (isstring(cfg.output_dir) && isscalar(cfg.output_dir)))
+                error_msg = lang.multitask.err_invalid_config_payload;
+                return;
+            end
+            if ~isempty(cfg.output_dir)
+                cfg.output_dir = strtrim(char(cfg.output_dir));
+            else
+                cfg.output_dir = '';
+            end
+
+            % 5. Strict boolean parsing (prevents MATLAB logical('false') == true)
+            try
+                cfg.reproducible = Utils.parse_logical_flag(cfg.reproducible, 'reproducible', lang, 'HERA:MultiTask:InvalidConfig');
+                cfg.create_reports = Utils.parse_logical_flag(cfg.create_reports, 'create_reports', lang, 'HERA:MultiTask:InvalidConfig');
+                cfg.quiet_mode = Utils.parse_logical_flag(cfg.quiet_mode, 'quiet_mode', lang, 'HERA:MultiTask:InvalidConfig');
+            catch ME
+                error_msg = ME.message;
+                return;
+            end
+
+            % 6. Layer-1 task_defaults validation
+            if ~isfield(cfg, 'task_defaults') || ~isstruct(cfg.task_defaults) || ~isscalar(cfg.task_defaults)
+                error_msg = lang.multitask.err_invalid_task_defaults;
+                return;
+            end
+            td = cfg.task_defaults;
+            for bf = {'manual_B_thr', 'manual_B_ci', 'manual_B_rank'}
+                fn = bf{1};
+                if isfield(td, fn) && ~isempty(td.(fn))
+                    if ~is_valid_int_scalar(td.(fn), 1, Inf)
+                        error_msg = lang.multitask.err_invalid_task_defaults;
+                        return;
+                    end
+                    td.(fn) = double(td.(fn));
+                end
+            end
+            try
+                for lbf = {'create_reports', 'create_csvs', 'quiet_mode', 'run_sensitivity_analysis', 'run_power_analysis'}
+                    fn = lbf{1};
+                    if isfield(td, fn)
+                        td.(fn) = Utils.parse_logical_flag(td.(fn), ['task_defaults.' fn], lang, 'HERA:MultiTask:InvalidConfig');
+                    end
+                end
+            catch ME
+                error_msg = ME.message;
+                return;
+            end
+            cfg.task_defaults = td;
+
+            isValid = true;
+        end
         
     end
+end
+
+function ok = is_valid_int_scalar(val, min_v, max_v)
+% IS_VALID_INT_SCALAR - Checks whether val is a finite real integer scalar in [min_v, max_v].
+%
+% Inputs:
+%   val          - Candidate value to test.
+%   min_v, max_v - Inclusive lower and upper domain bounds.
+%
+% Outputs:
+%   ok           - (logical) True if val satisfies all scalar integer and bound constraints.
+    ok = isnumeric(val) && isscalar(val) && isreal(val) && isfinite(val) && ...
+        val == floor(val) && val >= min_v && val <= max_v;
 end
 
 function v = safe_scalar_num(x)

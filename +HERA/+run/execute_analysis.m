@@ -92,7 +92,7 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
     fprintf(['\n' lang.run_ranking.calc_ranking_permutations '\n'], num_permutations);
 
     % Pre-declare variables to avoid warnings (though not strictly necessary in MATLAB if assigned in loop p=1)
-    final_order = []; final_rank = []; all_sig_matrices = []; all_alpha_matrices = []; all_p_value_matrices = []; 
+    final_order = []; final_rank = []; weak_rank = []; all_sig_matrices = []; all_alpha_matrices = []; all_p_value_matrices = []; 
     swap_details = []; intermediate_orders = [];
 
     primary_hierarchy_indices = userInput.selected_permutations(1, :);
@@ -105,6 +105,7 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
             fprintf([' -> ' lang.run_ranking.permutation_progress '\n'], p, num_permutations, strjoin(metric_names, perm_sep));
             [final_order, final_rank, all_sig_matrices, all_alpha_matrices, all_p_value_matrices, swap_details, intermediate_orders] = ...
                 calculate_ranking(all_data, effect_sizes, thresholds, config, dataset_names, pair_idx_all, lang);
+            weak_rank = HERA.stats.compute_weak_rank(final_order, all_sig_matrices, config.ranking_mode, lang);
             all_permutation_ranks(:, p) = final_rank;
         else
             current_permutation = userInput.selected_permutations(p, :);
@@ -144,7 +145,7 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
     %% 9. Bootstrap Analysis of Ranks (for Primary Hierarchy)
     % Assess the stability of the primary ranking using a cluster bootstrap.
     fprintf(['\n' lang.run_ranking.bootstrap_ranks '\n']);
-    [final_bootstrap_ranks, selected_B_rank, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank] = ...
+    [final_bootstrap_ranks, selected_B_rank, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank, final_bootstrap_weak_ranks] = ...
         bootstrap_ranking(all_data, thresholds, config, dataset_names, final_rank, pair_idx_all, num_subjects, graphics_dir, csv_dir,...
         config.manual_B_rank, s_rank, styles, lang, base_name);
 
@@ -176,6 +177,7 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
     
     analysis_results.final_order = final_order;
     analysis_results.final_rank = final_rank;
+    analysis_results.weak_rank = weak_rank;
     analysis_results.all_sig_matrices = all_sig_matrices;
     analysis_results.all_alpha_matrices = all_alpha_matrices;
     analysis_results.all_p_value_matrices = all_p_value_matrices;
@@ -186,6 +188,7 @@ function analysis_results = execute_analysis(all_data, num_subjects, dataset_nam
     analysis_results.borda_results = borda_results;
     
     analysis_results.final_bootstrap_ranks = final_bootstrap_ranks;
+    analysis_results.final_bootstrap_weak_ranks = final_bootstrap_weak_ranks;
     analysis_results.selected_B_rank = selected_B_rank;
     analysis_results.stability_data_rank = stability_data_rank;
     analysis_results.ci_lower_rank = ci_lower_rank;

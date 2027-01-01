@@ -66,9 +66,20 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     results.dataset_names = dataset_names;
     results.thresholds = analysis_results.thresholds;
     results.final_rank = analysis_results.final_rank;
+    if isfield(analysis_results, 'weak_rank') && ~isempty(analysis_results.weak_rank)
+        results.weak_rank = analysis_results.weak_rank;
+    else
+        results.weak_rank = HERA.stats.compute_weak_rank( ...
+            analysis_results.final_order, analysis_results.all_sig_matrices, config.ranking_mode, lang);
+    end
     results.ci_lower_rank = analysis_results.ci_lower_rank;
     results.ci_upper_rank = analysis_results.ci_upper_rank;
     results.final_bootstrap_ranks = analysis_results.final_bootstrap_ranks;
+    if isfield(analysis_results, 'final_bootstrap_weak_ranks')
+        results.final_bootstrap_weak_ranks = analysis_results.final_bootstrap_weak_ranks;
+    else
+        results.final_bootstrap_weak_ranks = [];
+    end
     results.all_sig_matrices = analysis_results.all_sig_matrices;
     results.all_alpha_matrices = analysis_results.all_alpha_matrices;
     results.all_p_value_matrices = analysis_results.all_p_value_matrices;
@@ -102,6 +113,9 @@ function results = export_results(analysis_results, all_data, dataset_names, num
     end
     if isfield(tmp_config, 'prepare')
         tmp_config = rmfield(tmp_config, 'prepare');
+    end
+    if isfield(tmp_config, 'multitask')
+        tmp_config = rmfield(tmp_config, 'multitask');
     end
     if isfield(tmp_config, 'system')
         % Strip hardware/performance tuning heuristics (preserve rng_chunk_size for RNG reproducibility)
@@ -241,12 +255,14 @@ function results = export_results(analysis_results, all_data, dataset_names, num
         % results export
         results_export = struct();
         results_export.final_rank = results.final_rank;
+        results_export.weak_rank = results.weak_rank;
         results_export.ci_lower_rank = results.ci_lower_rank;
         results_export.ci_upper_rank = results.ci_upper_rank;
         results_export.final_order = results.final_order;
         results_export.intermediate_orders = results.intermediate_orders;
         results_export.swap_details = results.swap_details;
         results_export.final_bootstrap_ranks = results.final_bootstrap_ranks;
+        results_export.final_bootstrap_weak_ranks = results.final_bootstrap_weak_ranks;
         results_export.borda_results = results.borda_results;
         results_export.power_results = results.power_results;
         results_export.all_permutation_ranks = results.all_permutation_ranks;

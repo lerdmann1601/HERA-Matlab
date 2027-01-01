@@ -241,6 +241,41 @@ classdef Utils
             end
         end
 
+        function cfg = unwrap_multitask_struct(raw_cfg, lang)
+            % unwrap_multitask_struct - Extracts multi-task config from wrapped or flat JSON/struct payloads.
+            %
+            % Syntax:
+            %   cfg = HERA.start.Utils.unwrap_multitask_struct(raw_cfg, lang)
+            %
+            % Description:
+            %   Accepts flat aggregate_tasks structs as well as JSON payloads wrapped under
+            %   'multitaskConfig' or 'multitask', rejecting non-scalar or non-struct payloads
+            %   fail-fast with HERA:MultiTask:InvalidConfig.
+            %
+            % Inputs:
+            %   raw_cfg - Candidate JSON-decoded or programmatic configuration struct.
+            %   lang    - (struct) Localized language pack containing multitask error strings.
+            %
+            % Outputs:
+            %   cfg     - (struct) Unwrapped scalar multi-task configuration struct.
+            if ~isstruct(raw_cfg) || ~isscalar(raw_cfg)
+                error('HERA:MultiTask:InvalidConfig', '%s', lang.multitask.err_invalid_config_payload);
+            end
+            if isfield(raw_cfg, 'multitaskConfig')
+                if ~isstruct(raw_cfg.multitaskConfig) || ~isscalar(raw_cfg.multitaskConfig)
+                    error('HERA:MultiTask:InvalidConfig', '%s', lang.multitask.err_invalid_config_payload);
+                end
+                cfg = raw_cfg.multitaskConfig;
+            elseif isfield(raw_cfg, 'multitask') && ~isfield(raw_cfg, 'tasks')
+                if ~isstruct(raw_cfg.multitask) || ~isscalar(raw_cfg.multitask)
+                    error('HERA:MultiTask:InvalidConfig', '%s', lang.multitask.err_invalid_config_payload);
+                end
+                cfg = raw_cfg.multitask;
+            else
+                cfg = raw_cfg;
+            end
+        end
+
         function s = clean_struct(s)
             % clean_struct - Recursively sanitizes struct fields to pure doubles.
             %
@@ -275,7 +310,9 @@ classdef Utils
             text_fields = {'folderPath', 'output_dir', 'fileType', 'language', ...
                            'plot_theme', 'ranking_mode', 'metric_names', ...
                            'available_metrics', 'dataset_names', 'subject_ids', 'timestamp', ...
-                           'nan_policy', 'composite_name', 'output_file_type', 'name', 'Dist'};
+                           'nan_policy', 'composite_name', 'output_file_type', 'name', 'Dist', ...
+                           'mode', 'rank_source', 'missing_models', 'scheduling_mode', ...
+                           'result_path', 'task_names', 'method_names', 'task_name'};
 
             fields = fieldnames(s);
             for i = 1:numel(fields)

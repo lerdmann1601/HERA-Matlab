@@ -1,9 +1,9 @@
-function [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank] = bootstrap_ranking(all_data, ...
+function [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank, final_bootstrap_weak_ranks] = bootstrap_ranking(all_data, ...
     thresholds, config, dataset_names, final_rank, pair_idx_all, num_subjects, graphics_dir, csv_dir, manual_B, s, styles, lang, ~)
 % BOOTSTRAP_RANKING - Performs a cluster bootstrap analysis to determine rank confidence intervals.
 %
 % Syntax:
-%   [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank] = bootstrap_ranking(all_data, ...
+%   [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_rank, h_fig_hist_rank, ci_lower_rank, ci_upper_rank, final_bootstrap_weak_ranks] = bootstrap_ranking(all_data, ...
 %    thresholds, config, dataset_names, final_rank, pair_idx_all, num_subjects, graphics_dir, csv_dir, manual_B, s, styles, lang, base_name)
 %
 % Description:
@@ -62,8 +62,10 @@ function [final_bootstrap_ranks, selected_B_final, stability_data_rank, h_figs_r
 %   stability_data_rank   - Struct with convergence curve data for JSON export.
 %   h_figs_rank           - A vector of figure handles for the convergence graphic.
 %   h_fig_hist_rank       - The handle of the histogram graphic showing the final rank distributions.
-%   ci_lower_rank         - [num_datasets x 1] Lower bound of the 95% Confidence Interval for the rank.
-%   ci_upper_rank         - [num_datasets x 1] Upper bound of the 95% Confidence Interval for the rank.
+%   ci_lower_rank              - [num_datasets x 1] Lower bound of the 95% Confidence Interval for the rank.
+%   ci_upper_rank              - [num_datasets x 1] Upper bound of the 95% Confidence Interval for the rank.
+%   final_bootstrap_weak_ranks - (Optional, 8th output) [num_datasets x selected_B_final] matrix of
+%                                symmetric weak-order mid-ranks per bootstrap draw via HERA.stats.compute_weak_rank.
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -420,7 +422,9 @@ if num_batches <= 1
     eff_parfor_limit_final = 0;
 end
 
+compute_weak = (nargout >= 8);
 rank_batches = cell(1, num_batches);
+weak_batches = cell(1, num_batches);
 
 % Determine base offset from config or fallback to 1000
 if isfield(config, 'bootstrap_seed_offset') && ~isempty(config.bootstrap_seed_offset)
@@ -448,22 +452,40 @@ parfor (b_idx = 1:num_batches, eff_parfor_limit_final)
     [d_vals_3d, rel_vals_3d] = compute_batch_effect_sizes( ...
         all_data, boot_indices_block, pair_idx_all, num_metrics, current_batch_size, has_nans_all, delta_mat_limit);
 
-    % Calculate ranking for each bootstrap iteration.
+    % Calculate ranking (and optional weak-order mid-ranks via the fast 3-output path) for each bootstrap draw.
     batch_ranks = zeros(num_datasets_b, current_batch_size);
+    if compute_weak
+        batch_weak = zeros(num_datasets_b, current_batch_size);
+    else
+        batch_weak = zeros(0, 0);
+    end
     for k = 1:current_batch_size
         es_struct = struct('d_vals_all', d_vals_3d(:, :, k), ...
             'rel_vals_all', rel_vals_3d(:, :, k));
 
-        [~, rnk] = HERA.calculate_ranking(...
-            all_data, es_struct, thresholds, boot_config, dataset_names, pair_idx_all, lang, boot_indices_block(:, k), ~has_nans_all);
-        batch_ranks(:, k) = rnk;
+        if compute_weak
+            [ord_k, rnk, sig_mats_k] = HERA.calculate_ranking(...
+                all_data, es_struct, thresholds, boot_config, dataset_names, pair_idx_all, lang, boot_indices_block(:, k), ~has_nans_all);
+            batch_ranks(:, k) = rnk;
+            batch_weak(:, k) = HERA.stats.compute_weak_rank(ord_k, sig_mats_k, boot_config.ranking_mode, lang);
+        else
+            [~, rnk] = HERA.calculate_ranking(...
+                all_data, es_struct, thresholds, boot_config, dataset_names, pair_idx_all, lang, boot_indices_block(:, k), ~has_nans_all);
+            batch_ranks(:, k) = rnk;
+        end
     end
 
     rank_batches{b_idx} = batch_ranks;
+    weak_batches{b_idx} = batch_weak;
 end
 
 % Flatten results
 final_bootstrap_ranks = [rank_batches{:}];
+if compute_weak
+    final_bootstrap_weak_ranks = [weak_batches{:}];
+else
+    final_bootstrap_weak_ranks = [];
+end
 
 %% 4 and 5. Print & Save Bootstrap Rank Distribution
 if ~quiet_mode || write_csv

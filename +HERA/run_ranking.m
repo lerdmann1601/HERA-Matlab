@@ -81,10 +81,12 @@ function results = run_ranking(userInput)
 %
 % Outputs:
 %   results - (Optional) Struct containing detailed analysis results:
-%       .dataset_names         - {1 x N} Cell array of dataset names.
-%       .final_rank            - [N x 1] Final rank for each dataset (1 = best).
-%       .final_order           - [1 x N] Indices of datasets in ranked order.
-%       .final_bootstrap_ranks - [N x B] Bootstrapped rank distribution for stability analysis.
+%       .dataset_names              - {1 x N} Cell array of dataset names.
+%       .final_rank                 - [N x 1] Final rank for each dataset (1 = best).
+%       .weak_rank                  - [N x 1] Symmetric weak-order mid-rank for each dataset (1..N).
+%       .final_order                - [1 x N] Indices of datasets in ranked order.
+%       .final_bootstrap_ranks      - [N x B] Bootstrapped rank distribution for stability analysis.
+%       .final_bootstrap_weak_ranks - [N x B] Bootstrapped weak-order mid-rank distribution.
 %       .ci_lower_rank         - [N x 1] Lower bound of Rank CI.
 %       .ci_upper_rank         - [N x 1] Upper bound of Rank CI.
 %       .thresholds            - Struct of effect size thresholds (.d_thresh, .rel_thresh, .rel_thresh_b, .min_rel_thresh).
