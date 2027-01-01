@@ -26,17 +26,29 @@ except ImportError:
     HAS_PANDAS = False
 
 # Config keys whose top-level sequence must remain a MATLAB cell array (not collapsed into a numeric matrix).
-_CELL_LIST_KEYS = frozenset({"custom_data", "metric_names", "dataset_names", "available_metrics", "subject_ids"})
+_CELL_LIST_KEYS = frozenset({
+    "custom_data",
+    "metric_names",
+    "dataset_names",
+    "available_metrics",
+    "subject_ids",
+    "tasks",
+    "method_names",
+    "task_names",
+    "all_sig_matrices",
+})
 
-# Patterns matching HERA's console log paths in run_ranking, run_unit_test, and convergence_analysis
+# Patterns matching HERA's console log paths in run_ranking, aggregate_tasks, run_unit_test, and convergence_analysis
 _LOG_FILE_LINE_RE = re.compile(r"^\s*Log File:\s+(.+?\.txt)(?:\s+\(.*\))?\s*$", re.MULTILINE)
 _RANKING_DIR_QUOTED_RE = re.compile(r'"([^"\r\n]*Ranking_\d{8}_\d{6}(?:_\d+)?)"')
+_MULTITASK_DIR_QUOTED_RE = re.compile(r'"([^"\r\n]*MultiTask_\d{8}_\d{6}(?:_\d+)?)"')
 _SAVING_TO_DIR_RE = re.compile(
     r"^\s*(?:Auto-Log Mode|Custom Log Path)\s+enabled\.\s+Saving to:\s+(.+?)(?:\s+\((?:Documents|TempDir).*\))?\s*$",
     re.MULTILINE,
 )
 _DIARY_GLOB_PATTERNS: Tuple[str, ...] = (
     "Ranking_*/Ranking_*.txt",
+    "MultiTask_*/MultiTask_*.txt",
     "HERA_Validation_*.txt",
     "Robustness_Report_*/conv_log_*.txt",
     "conv_log_*.txt",
@@ -76,9 +88,9 @@ def _extract_output_dir_from_config_file(config_path: str) -> Optional[Path]:
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             return None
-        # Batch configs nest settings under "userInput" or "prepareConfig"/"prepare"; convergence allows top-level keys
+        # Batch configs nest settings under "userInput", "prepareConfig"/"prepare", or "multitaskConfig"/"multitask"
         section = payload
-        for wrapper_key in ("userInput", "prepareConfig", "prepare"):
+        for wrapper_key in ("userInput", "prepareConfig", "prepare", "multitaskConfig", "multitask"):
             nested = payload.get(wrapper_key)
             if isinstance(nested, dict):
                 section = nested
@@ -107,7 +119,7 @@ def _collect_base_dirs_from_start_args(args: Sequence[Any]) -> List[Path]:
                 cfg_out = _extract_output_dir_from_config_file(val_str) if val_str else None
                 if cfg_out is not None:
                     dirs.append(cfg_out)
-            elif key in ("convergence", "prepare") and isinstance(val, (str, Path)):
+            elif key in ("convergence", "prepare", "multitask") and isinstance(val, (str, Path)):
                 val_str = str(val).strip()
                 if val_str.lower().endswith(".json"):
                     cfg_out = _extract_output_dir_from_config_file(val_str)
@@ -130,7 +142,8 @@ def _backfill_empty_diary_log(
 ) -> Optional[Path]:
     """
     Writes captured MATLAB stdout into the 0-byte ``diary`` file created during a
-    Python-SDK run (``Ranking_*.txt``, ``HERA_Validation_*.txt``, or ``conv_log_*.txt``).
+    Python-SDK run (``Ranking_*.txt``, ``MultiTask_*.txt``, ``HERA_Validation_*.txt``,
+    or ``conv_log_*.txt``).
 
     Safety guarantees:
     - Never creates new files; only populates an existing 0-byte file created by MATLAB.
@@ -143,23 +156,42 @@ def _backfill_empty_diary_log(
 
     exact_candidates: List[Path] = []
 
-    # 1. Exact path from returned results.meta.timestamp + base_dirs (language-independent).
+    # 1. Exact path from returned results (output_files.log_file, meta.output_dir, or meta.timestamp + base_dirs).
     #    Note: export_results.m stores base_name (e.g. "Ranking_20261214_121245"), so avoid double-prefixing.
     if isinstance(result, dict):
+        output_files = result.get("output_files")
+        if isinstance(output_files, dict):
+            raw_log_file = output_files.get("log_file")
+            if isinstance(raw_log_file, str) and raw_log_file.strip():
+                exact_candidates.append(Path(raw_log_file.strip()))
+
         meta = result.get("meta")
-        ts = meta.get("timestamp") if isinstance(meta, dict) else None
-        if isinstance(ts, str) and ts.strip():
-            ts_clean = ts.strip()
-            folder_name = ts_clean if ts_clean.startswith("Ranking_") else f"Ranking_{ts_clean}"
-            for base in base_dirs:
-                exact_candidates.append(base / folder_name / f"{folder_name}.txt")
+        if isinstance(meta, dict):
+            raw_out_dir = meta.get("output_dir")
+            if isinstance(raw_out_dir, str) and raw_out_dir.strip():
+                run_out_dir = Path(raw_out_dir.strip())
+                exact_candidates.append(run_out_dir / f"{run_out_dir.name}.txt")
+
+            ts = meta.get("timestamp")
+            if isinstance(ts, str) and ts.strip():
+                ts_clean = ts.strip()
+                is_multitask = meta.get("scope") == "fixed_tasks" or ts_clean.startswith("MultiTask_")
+                if is_multitask:
+                    folder_name = ts_clean if ts_clean.startswith("MultiTask_") else f"MultiTask_{ts_clean}"
+                else:
+                    folder_name = ts_clean if ts_clean.startswith("Ranking_") else f"Ranking_{ts_clean}"
+                for base in base_dirs:
+                    exact_candidates.append(base / folder_name / f"{folder_name}.txt")
 
     # 2. Exact path printed by run_unit_test.m or convergence_analysis.m ("Log File: ...")
     for match in _LOG_FILE_LINE_RE.finditer(captured_text):
         exact_candidates.append(Path(match.group(1).strip()))
 
-    # 3. Exact run folder printed by run_ranking.m ('... "path/to/Ranking_<ts>"')
+    # 3. Exact run folder printed by run_ranking.m or aggregate_tasks.m ('... "path/to/Ranking_<ts>"' / 'MultiTask_<ts>')
     for match in _RANKING_DIR_QUOTED_RE.finditer(captured_text):
+        run_dir = Path(match.group(1).strip())
+        exact_candidates.append(run_dir / f"{run_dir.name}.txt")
+    for match in _MULTITASK_DIR_QUOTED_RE.finditer(captured_text):
         run_dir = Path(match.group(1).strip())
         exact_candidates.append(run_dir / f"{run_dir.name}.txt")
 
@@ -296,8 +328,8 @@ class HeraSmartWrapper:
 
         When called synchronously without an explicit ``stdout`` stream, tees MATLAB
         console output to ``sys.stdout`` and backfills the empty 0-byte MATLAB ``diary``
-        log file created under ``matlab_pysdk`` (``Ranking_*.txt``, ``HERA_Validation_*.txt``,
-        or ``conv_log_*.txt``).
+        log file created under ``matlab_pysdk`` (``Ranking_*.txt``, ``MultiTask_*.txt``,
+        ``HERA_Validation_*.txt``, or ``conv_log_*.txt``).
         """
         converted_args: List[Any] = []
         for arg in args:
@@ -426,6 +458,78 @@ class HeraSmartWrapper:
         if result is not None and HAS_NUMPY and HAS_MATLAB:
             result = self._convert_matlab_to_python(result)
         return result
+
+    def aggregate_tasks(self, inputConfig: Union[Dict[str, Any], str, Path], **kwargs: Any) -> Any:
+        """
+        Executes HERA's weight-free multi-task ranking aggregation workflow
+        (End-to-End Layer 1+2, Zero-Recompute on existing HERA runs, or In-Memory Mode)
+        under the conditional ``fixed_tasks`` inference scope.
+
+        Accepts either a configuration dictionary (with ``tasks`` containing raw metric
+        folders/NumPy/Pandas arrays, ``result_path`` entries, or in-memory rank structs)
+        or a path to a multi-task JSON configuration file. When called synchronously
+        without an explicit ``stdout`` stream, tees MATLAB console output and warnings to
+        ``sys.stdout``/``sys.stderr``, backfills the empty 0-byte ``MultiTask_*.txt``
+        diary file on disk, and converts returned MATLAB numeric arrays back to NumPy.
+
+        Args:
+            inputConfig: Multi-task configuration dictionary or path to a JSON config file.
+            **kwargs: Additional keyword arguments passed to the MATLAB Runtime call.
+
+        Returns:
+            Dictionary containing multi-task aggregation results (``summary``, ``tasks``,
+            ``dominance_matrix``, ``rank_distribution``, ``boot_scores``, ``boot_ranks``,
+            ``meta``, and ``output_files``), or ``None`` when invoked with ``nargout=0``.
+        """
+        if isinstance(inputConfig, Path):
+            converted_input: Any = str(inputConfig.expanduser())
+        elif isinstance(inputConfig, dict):
+            converted_input = self._convert_numpy_to_matlab(inputConfig)
+        else:
+            converted_input = inputConfig
+
+        call_kwargs = dict(kwargs)
+        is_async = bool(call_kwargs.get("background") or call_kwargs.get("async"))
+        tee: Optional[_TeeStringIO] = None
+        call_start = time.time()
+        base_dirs: List[Path] = []
+
+        if "stdout" not in call_kwargs and not is_async:
+            tee = _TeeStringIO("stdout")
+            call_kwargs["stdout"] = tee
+            if isinstance(inputConfig, dict):
+                section = inputConfig
+                for wrapper_key in ("multitaskConfig", "multitask"):
+                    nested = inputConfig.get(wrapper_key)
+                    if isinstance(nested, dict):
+                        section = nested
+                        break
+                raw_out = section.get("output_dir")
+                if isinstance(raw_out, (str, Path)) and str(raw_out).strip():
+                    base_dirs.append(Path(raw_out).expanduser())
+            elif isinstance(inputConfig, (str, Path)):
+                cfg_str = str(inputConfig).strip()
+                cfg_out = _extract_output_dir_from_config_file(cfg_str) if cfg_str else None
+                if cfg_out is not None:
+                    base_dirs.append(cfg_out)
+            base_dirs.append(Path.cwd())
+        if "stderr" not in call_kwargs and not is_async:
+            call_kwargs["stderr"] = _TeeStringIO("stderr")
+
+        result: Any = None
+        try:
+            result = self._hera.aggregate_tasks(converted_input, **call_kwargs)
+            if result is not None and HAS_NUMPY and HAS_MATLAB:
+                result = self._convert_matlab_to_python(result)
+            return result
+        finally:
+            if tee is not None:
+                _backfill_empty_diary_log(
+                    tee.getvalue(),
+                    call_start_ts=call_start,
+                    base_dirs=base_dirs,
+                    result=result,
+                )
 
     def _convert_matlab_to_python(self, data: Any) -> Any:
         """

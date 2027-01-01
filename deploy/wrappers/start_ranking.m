@@ -6,6 +6,7 @@ function start_ranking(varargin)
 %   start_ranking('runtest', 'true')
 %   start_ranking('convergence', 'true', 'sims', 50)
 %   start_ranking('prepare', 'path/to/prepare_config.json')
+%   start_ranking('multitask', 'path/to/multitask_config.json')
 %   start_ranking(userInputStruct)
 %
 % Description:
@@ -35,7 +36,7 @@ function start_ranking(varargin)
         end
         HERA.run_ranking(cfg);
     else
-        % Reject interactive-only 'prepare' and 'logPath' options under Python
+        % Reject interactive-only 'prepare', 'multitask', and 'logPath' options under Python
         for idx = 1:2:(nargin - 1)
             key = varargin{idx};
             if ~(ischar(key) || (isstring(key) && isscalar(key)))
@@ -49,6 +50,13 @@ function start_ranking(varargin)
                     error('HERA:PythonWrapper:InteractiveNotSupported', ...
                         ['Interactive prepare mode is not supported via the Python interface. ', ...
                          'Pass ''prepare'', ''path/to/prepare_config.json'' or use prepare_data(config_dict).']);
+                end
+            elseif strcmpi(key_str, 'multitask')
+                is_scalar_text = ischar(val) || (isstring(val) && isscalar(val));
+                if ~is_scalar_text || ~endsWith(strtrim(char(val)), '.json', 'IgnoreCase', true)
+                    error('HERA:PythonWrapper:InteractiveNotSupported', ...
+                        ['Interactive multi-task mode is not supported via the Python interface. ', ...
+                         'Pass ''multitask'', ''path/to/multitask_config.json'' or use aggregate_tasks(config_dict).']);
                 end
             elseif strcmpi(key_str, 'logPath')
                 is_scalar_text = ischar(val) || (isstring(val) && isscalar(val));

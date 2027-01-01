@@ -32,13 +32,15 @@ class HeraRuntimeHandle:
         **kwargs: Any,
     ) -> None:
         """
-        Runs HERA in batch/configFile, unit-test, convergence-analysis, or data-preparation mode.
+        Runs HERA in batch/configFile, unit-test, convergence-analysis, data-preparation,
+        or multi-task aggregation mode.
 
         MATLAB name-value pairs must be passed positionally, e.g.:
             ``hera.start_ranking('configFile', 'path/to/config.json', nargout=0)``
             ``hera.start_ranking('runtest', 'true', nargout=0)``
             ``hera.start_ranking('convergence', 'true', 'sims', 50, nargout=0)``
             ``hera.start_ranking('prepare', 'path/to/prepare_config.json', nargout=0)``
+            ``hera.start_ranking('multitask', 'path/to/multitask_config.json', nargout=0)``
         """
         ...
 
@@ -67,6 +69,20 @@ class HeraRuntimeHandle:
         """
         Prepares M >= 2 metrics into a single weight-free, ratio-calibrated composite
         matrix ready for HERA Stage 1 ('M1') ranking (File Mode, JSON Config, or In-Memory Mode).
+        """
+        ...
+
+    def aggregate_tasks(
+        self,
+        inputConfig: Union[Dict[str, Any], str, Path],
+        *,
+        nargout: int = ...,
+        **kwargs: Any,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Aggregates model rankings across T >= 2 independent tasks (End-to-End, Zero-Recompute,
+        or In-Memory Mode) using weight-free Mid-Rank Borda ('additive') and Soft-Veto geometric
+        utility ('soft_veto') with recombination bootstrap CIs, Piepho CLDs, and LOO diagnostics.
         """
         ...
 

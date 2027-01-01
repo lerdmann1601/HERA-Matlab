@@ -2,7 +2,7 @@
 Unit Tests for HERA Python ``runtime_wrapper.HeraSmartWrapper``.
 
 Covers bidirectional NumPy/Pandas/Path/None marshaling, complex-array rejection,
-``prepare_data`` conversion, and MATLAB SDK diary log backfill behavior.
+``prepare_data`` and ``aggregate_tasks`` conversion, and MATLAB SDK diary log backfill behavior.
 
 Author: Lukas von Erdmannsdorff
 """
@@ -207,6 +207,116 @@ class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
             extracted = self.rw._extract_output_dir_from_config_file(str(cfg_tilde))
             self.assertEqual(extracted, Path("~/hera_tilde_test").expanduser())
 
+    def test_aggregate_tasks_marshaling_complex_guard_and_return_conversion(self) -> None:
+        """Verifies ``aggregate_tasks`` marshals tasks/NumPy/Pandas/Path/None inputs, rejects complex, and converts outputs."""
+        captured = {}
+
+        class _MtDummy:
+            def aggregate_tasks(self, cfg, **kwargs):
+                captured["cfg"] = cfg
+                captured["kwargs"] = kwargs
+                return {
+                    "final_rank": FakeMatlabDouble([[1.0], [2.0], [3.0]]),
+                    "dominance_matrix": FakeMatlabDouble([[np.nan, 0.99, 1.0], [0.01, np.nan, 0.95], [0.0, 0.05, np.nan]]),
+                    "summary": [
+                        {"Rank": 1.0, "Model": "A", "Score": 1.0},
+                        {"Rank": 2.0, "Model": "B", "Score": 0.0},
+                        {"Rank": 3.0, "Model": "C", "Score": -1.0},
+                    ],
+                    "tasks": [
+                        {"Task_Index": 1.0, "Task_Name": "T1", "Resolution_Rate": 0.9},
+                        {"Task_Index": 2.0, "Task_Name": "T2", "Resolution_Rate": 0.8},
+                    ],
+                    "meta": {"scope": "fixed_tasks", "timestamp": "20261230_120000"},
+                    "output_files": {"summary_csv": "/tmp/mt/Output/multitask_summary_20261230_120000.csv"},
+                }
+
+        hera = self.rw.HeraSmartWrapper(_MtDummy())
+        boot_t1 = np.array([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]], dtype=np.float64)
+        sig_mat = np.array([[0, 1, 1], [0, 0, 1], [0, 0, 0]], dtype=np.float64)
+        raw_df = pd.DataFrame({"A": [1.0, 2.0], "B": [3.0, 4.0], "C": [5.0, 6.0]})
+
+        cfg = {
+            "mode": "soft_veto",
+            "B_agg": np.int64(500),
+            "output_dir": Path("/tmp/hera_mt_out"),
+            "tasks": [
+                {
+                    "name": "T1",
+                    "method_names": pd.Index(["A", "B", "C"]),
+                    "weak_rank": [1.0, 2.0, 3.0],
+                    "final_bootstrap_weak_ranks": boot_t1,
+                    "all_sig_matrices": [sig_mat],
+                },
+                {
+                    "name": "T2",
+                    "custom_data": [raw_df],
+                    "result_path": Path("/tmp/runs/T2/Ranking_20261230_110000"),
+                    "manual_B_rank": None,
+                },
+            ],
+        }
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            res = hera.aggregate_tasks(cfg, nargout=1)
+
+        sent = captured["cfg"]
+        self.assertIs(type(sent["B_agg"]), int)
+        self.assertEqual(sent["output_dir"], "/tmp/hera_mt_out")
+        self.assertIsInstance(sent["tasks"], list)
+        self.assertEqual(len(sent["tasks"]), 2)
+        self.assertEqual(sent["tasks"][0]["method_names"], ["A", "B", "C"])
+        self.assertIsInstance(sent["tasks"][0]["weak_rank"], FakeMatlabDouble)
+        self.assertIsInstance(sent["tasks"][0]["final_bootstrap_weak_ranks"], FakeMatlabDouble)
+        self.assertIsInstance(sent["tasks"][0]["all_sig_matrices"], list)
+        self.assertIsInstance(sent["tasks"][0]["all_sig_matrices"][0], FakeMatlabDouble)
+        self.assertIsInstance(sent["tasks"][1]["custom_data"][0], FakeMatlabDouble)
+        self.assertEqual(sent["tasks"][1]["result_path"], "/tmp/runs/T2/Ranking_20261230_110000")
+        self.assertIsInstance(sent["tasks"][1]["manual_B_rank"], FakeMatlabDouble)
+        self.assertEqual(np.array(sent["tasks"][1]["manual_B_rank"]).size, 0)
+        self.assertIsInstance(res["final_rank"], np.ndarray)
+        self.assertIsInstance(res["dominance_matrix"], np.ndarray)
+        self.assertEqual(res["summary"][0]["Model"], "A")
+        self.assertIsInstance(captured["kwargs"]["stdout"], io.StringIO)
+        self.assertIsInstance(captured["kwargs"]["stderr"], io.StringIO)
+
+        # JSON Path normalization + explicit stdout/stderr/background bypass
+        custom_out = io.StringIO()
+        custom_err = io.StringIO()
+        hera.aggregate_tasks(Path("~/mt_cfg.json"), nargout=0, stdout=custom_out, stderr=custom_err)
+        self.assertEqual(captured["cfg"], str(Path("~/mt_cfg.json").expanduser()))
+        self.assertIs(captured["kwargs"]["stdout"], custom_out)
+        self.assertIs(captured["kwargs"]["stderr"], custom_err)
+
+        hera.aggregate_tasks({"mode": "additive", "tasks": []}, background=True)
+        self.assertNotIn("stdout", captured["kwargs"])
+        self.assertNotIn("stderr", captured["kwargs"])
+
+        # Complex numeric inputs inside nested tasks must fail fast with TypeError
+        with self.assertRaises(TypeError):
+            hera.aggregate_tasks({"tasks": [{"weak_rank": np.array([1 + 1j, 2.0])}]})
+
+        # _extract_output_dir_from_config_file supports both "multitaskConfig" and "multitask" wrappers
+        with tempfile.TemporaryDirectory() as td:
+            for key_name in ("multitaskConfig", "multitask"):
+                p = Path(td) / f"{key_name}.json"
+                p.write_text(json.dumps({key_name: {"output_dir": f"~/mt_{key_name}"}}), encoding="utf-8")
+                self.assertEqual(
+                    self.rw._extract_output_dir_from_config_file(str(p)),
+                    Path(f"~/mt_{key_name}").expanduser(),
+                )
+
+    def test_multitask_python_wrapper_interactive_guards_declared(self) -> None:
+        """Verifies compiled MATLAB Python wrappers enforce InteractiveNotSupported for multitask."""
+        repo_root = Path(__file__).resolve().parents[2]
+        agg_wrapper = (repo_root / "deploy" / "wrappers" / "aggregate_tasks.m").read_text(encoding="utf-8")
+        start_wrapper = (repo_root / "deploy" / "wrappers" / "start_ranking.m").read_text(encoding="utf-8")
+        build_py = (repo_root / "deploy" / "build_hera_python.m").read_text(encoding="utf-8")
+        self.assertIn("HERA:PythonWrapper:InteractiveNotSupported", agg_wrapper)
+        self.assertIn("sanitize_for_python", agg_wrapper)
+        self.assertIn("strcmpi(key_str, 'multitask')", start_wrapper)
+        self.assertIn("HERA:PythonWrapper:InteractiveNotSupported", start_wrapper)
+        self.assertIn("'aggregate_tasks.m'", build_py)
+
 
 class _DiaryMockHera:
     """Mock MATLAB SDK handle simulating diary file creation and stdout streaming."""
@@ -278,6 +388,55 @@ class _DiaryMockHera:
             run_dir.mkdir(parents=True)
             (run_dir / "Ranking_20261214_120005_1.txt").touch()
             out_stream.write(f'Ranking finished.\nAll outputs successfully saved in: "{run_dir}"\n')
+        elif args and args[0] == "multitask":
+            cfg_data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+            mt_sec = cfg_data.get("multitaskConfig", cfg_data)
+            mt_dir = Path(mt_sec["output_dir"]) / "MultiTask_20261214_120010_1"
+            mt_dir.mkdir(parents=True)
+            (mt_dir / "MultiTask_20261214_120010_1.txt").touch()
+            out_stream.write(f'Multi-task aggregation finished.\nAll outputs successfully saved in: "{mt_dir}"\n')
+
+    def aggregate_tasks(self, cfg, **kwargs):
+        """Simulate ``aggregate_tasks`` under normal, non-empty, and early-abort cases."""
+        self.seen_kwargs["aggregate_tasks"] = dict(kwargs)
+        out_stream = kwargs.get("stdout")
+        if isinstance(cfg, str):
+            cfg_data = json.loads(Path(cfg).read_text(encoding="utf-8"))
+            mt_sec = cfg_data.get("multitaskConfig", cfg_data)
+            mt_dir = Path(mt_sec["output_dir"]) / "MultiTask_20261214_120011"
+            mt_dir.mkdir(parents=True)
+            log_path = mt_dir / "MultiTask_20261214_120011.txt"
+            log_path.touch()
+            out_stream.write(f'Multi-task JSON run finished.\r\nAll outputs successfully saved in: "{mt_dir}"\r\n')
+            return {"meta": {"scope": "fixed_tasks", "timestamp": "20261214_120011", "output_dir": str(mt_dir)}}
+        mode = cfg.get("test_case")
+        if mode == "normal":
+            mt_dir = Path(cfg["output_dir"]) / "MultiTask_20261214_120012"
+            mt_dir.mkdir(parents=True)
+            log_path = mt_dir / "MultiTask_20261214_120012.txt"
+            log_path.touch()
+            out_stream.write("Starting HERA Multi-Task Aggregation...\r\nTotal multi-task execution time: 0 min 1.25 s\r\n")
+            return {
+                "meta": {"scope": "fixed_tasks", "timestamp": "20261214_120012", "output_dir": str(mt_dir)},
+                "output_files": {"log_file": str(log_path)},
+            }
+        if mode == "non_empty":
+            mt_dir = Path(cfg["output_dir"]) / "MultiTask_20261214_120013"
+            mt_dir.mkdir(parents=True)
+            log_path = mt_dir / "MultiTask_20261214_120013.txt"
+            log_path.write_text("EXISTING_MT_DIARY", encoding="utf-8")
+            out_stream.write("SHOULD_NOT_OVERWRITE_MT\n")
+            return {
+                "meta": {"scope": "fixed_tasks", "timestamp": "20261214_120013", "output_dir": str(mt_dir)},
+                "output_files": {"log_file": str(log_path)},
+            }
+        if mode == "abort":
+            mt_dir = Path(cfg["output_dir"]) / "MultiTask_20261214_120014"
+            mt_dir.mkdir(parents=True)
+            (mt_dir / "MultiTask_20261214_120014.txt").touch()
+            out_stream.write("Partial multi-task log before abort\n")
+            raise RuntimeError("mock multitask abort")
+        return {"ok": True}
 
 
 class TestRuntimeWrapperDiaryBackfill(_RuntimeWrapperTestBase):
@@ -381,6 +540,53 @@ class TestRuntimeWrapperDiaryBackfill(_RuntimeWrapperTestBase):
         self.hera.start_ranking("noop", background=True)
         self.assertNotIn("stdout", self.seen_kwargs["start"])
         self.assertNotIn("stderr", self.seen_kwargs["start"])
+
+    def test_aggregate_tasks_and_start_multitask_diary_backfill(self) -> None:
+        """Verifies ``MultiTask_*.txt`` diary backfill for ``aggregate_tasks`` and ``start_ranking('multitask', ...)``."""
+        mt_cfg_json = self.base / "mt_cfg.json"
+        mt_cfg_json.write_text(json.dumps({"multitaskConfig": {"output_dir": str(self.base)}}), encoding="utf-8")
+
+        # 1. Dict call normal backfill + LF normalization
+        console_cap = io.StringIO()
+        with contextlib.redirect_stdout(console_cap):
+            self.hera.aggregate_tasks({"test_case": "normal", "output_dir": str(self.base)}, nargout=1)
+        self.assertIn("Total multi-task execution time", console_cap.getvalue())
+        self.assertEqual(
+            (self.base / "MultiTask_20261214_120012" / "MultiTask_20261214_120012.txt").read_text(encoding="utf-8"),
+            "Starting HERA Multi-Task Aggregation...\nTotal multi-task execution time: 0 min 1.25 s\n",
+        )
+
+        # 2. Existing non-empty MultiTask diary is never overwritten
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.hera.aggregate_tasks({"test_case": "non_empty", "output_dir": str(self.base)}, nargout=1)
+        self.assertEqual(
+            (self.base / "MultiTask_20261214_120013" / "MultiTask_20261214_120013.txt").read_text(encoding="utf-8"),
+            "EXISTING_MT_DIARY",
+        )
+
+        # 3. Early abort backfills newly created 0-byte MultiTask diary without touching stale logs
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "mock multitask abort"):
+                self.hera.aggregate_tasks({"test_case": "abort", "output_dir": str(self.base)}, nargout=1)
+        self.assertEqual(
+            (self.base / "MultiTask_20261214_120014" / "MultiTask_20261214_120014.txt").read_text(encoding="utf-8"),
+            "Partial multi-task log before abort\n",
+        )
+        self.assertEqual(self.stale_log.stat().st_size, 0)
+
+        # 4. JSON Path call on aggregate_tasks and start_ranking('multitask', json) both backfill cleanly
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.hera.aggregate_tasks(mt_cfg_json, nargout=1)
+            self.hera.start_ranking("multitask", mt_cfg_json, nargout=0)
+        self.assertIn(
+            "Multi-task JSON run finished.",
+            (self.base / "MultiTask_20261214_120011" / "MultiTask_20261214_120011.txt").read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            "Multi-task aggregation finished.",
+            (self.base / "MultiTask_20261214_120010_1" / "MultiTask_20261214_120010_1.txt").read_text(encoding="utf-8"),
+        )
+        self.assertIn(self.base, self.rw._collect_base_dirs_from_start_args(("multitask", f"  {mt_cfg_json}  ")))
 
 
 if __name__ == "__main__":
