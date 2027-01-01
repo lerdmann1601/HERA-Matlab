@@ -401,11 +401,11 @@ branch.
 
 ## Contributing
 
-We welcome contributions! Please see [CONTRIBUTING.md](https://github.com/lerdmann1601/HERA-Matlab/blob/main/CONTRIBUTING.md) for details.
+We welcome contributions! Please see [CONTRIBUTING.md](https://github.com/lerdmann1601/HERA-Matlab/blob/main/CONTRIBUTING.md) for guidelines, standards, and local quality gates.
 
 1. Fork the repository.
-2. Create a feature branch.
-3. Commit your changes.
+2. Create a feature or fix branch (`feat/<topic>` or `fix/<topic>`).
+3. Run the local quality gates (`check_code_issues.m`, MATLAB & Python tests) and commit using Conventional Commits.
 4. Open a Pull Request.
 
 ---

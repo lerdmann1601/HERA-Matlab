@@ -44,7 +44,7 @@ data/
 │   ├── Example_4/             % HERA_Analysis & Bayesian Wilcoxon/Borda baselines for Example 4
 │   └── Example_5/             % HERA_Analysis & official leaderboard comparison for Example 5
 └── utils/                     % Python workflow, simulation, and plotting utilities
-    ├── simulation/            % Encapsulated simulation package
+    ├── simulation/            % Modular simulation package (config, engine, mcdm, simulate, synthesis, output/, plot/)
     ├── plot_results.py        % CLI entry point for publication plotting and reporting
     ├── requirements.txt       % Python dependencies for workflow and simulation scripts
     ├── run_simulation.py      % CLI entry point for ground-truth validation simulations
@@ -60,9 +60,9 @@ You can use the datasets in `examples/` to run HERA. To reproduce the results, a
 The `utils/` folder provides automated Python tooling for running workflows, benchmarking simulations, and generating publication figures:
 
 - `run_workflow.py`: Runs the automated stability analysis workflow across decreasing contrast enhancement levels (Example 2). Expects the `Alpha_*` input folders inside `utils/data/` (which can be copied from `examples/Example_2_workflow/data/`) and writes outputs to `utils/results/`.
-- `run_simulation.py`: Runs Monte Carlo ground-truth validation simulations benchmarking HERA against standard MCDM baselines (TOPSIS, Borda Count, and Wilcoxon-Copeland). Supports optional CLI flags to customize run parameters (`-i/--iterations`, `-w/--workers`, `--seed`, `-o/--output`) as well as baseline method configurations (`--hera-mode`, `--hera-b-thr`, `--hera-b-ci`, `--hera-b-rank`, `--topsis-weights`). Reference results are stored in `results/Benchmark Simulation/`.
+- `run_simulation.py`: Runs Monte Carlo ground-truth validation simulations benchmarking HERA against standard MCDM baselines (TOPSIS, Borda Count, and Wilcoxon-Copeland). Supports optional CLI flags to customize run parameters (`-i/--iterations`, `-w/--workers`, `--seed`, `-o/--output`), subset selection (`--suite`, `--scenarios`), and baseline method configurations (`--hera-mode`, `--hera-b-thr`, `--hera-b-ci`, `--hera-b-rank`, `--topsis-weights`). Reference results are stored in `results/Benchmark Simulation/`.
 - `plot_results.py`: Generates publication-ready figures and multi-page PDF report summaries from simulation outputs (optionally accepting a target run directory or `simulation_results_*.csv` path).
-- `simulation/`: Modular package containing the core simulation runner (`engine.py`), rank stability evaluation, MCDM baselines, and data synthesis.
+- `simulation/`: Modular package containing the HERA execution wrapper (`engine.py`), sliding-window runner (`simulate.py`), MCDM baselines (`mcdm.py`), data synthesis (`synthesis.py`), candidate-level rank stability benchmark (`eval_rank_stability.py`), summary/CSV writers (`output/`), and publication plot modules (`plot/`).
 
 > [!NOTE]
 > **Platform Support for Simulations:** While `run_workflow.py` runs cross-platform on any supported operating system, the Monte Carlo simulation suite (`run_simulation.py`) currently runs reliably only on **macOS** (specifically calibrated for Apple Silicon). Spawning dozens of concurrent worker processes that invoke the underlying HERA backend across thousands of trials requires strict per-worker thread isolation (`VECLIB_MAXIMUM_THREADS=1`, `-singleCompThread`) and Dynamic Resource-Aware Scaling (DRAS) to prevent core contention and memory swapping. On Linux and Windows, multi-process concurrency with the compiled MATLAB Runtime backend is not yet fully optimized and may encounter thread oversubscription.
