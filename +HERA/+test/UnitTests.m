@@ -23,6 +23,7 @@ classdef UnitTests < matlab.unittest.TestCase
     %       * ConvergenceConfig           : +analysis/+convergence/config defaults, overrides & error guards
     %       * AggregateMetrics            : +stats/aggregate_metrics axioms, NaN policies & error guards
     %       * DataPreparationIO           : prepare_data I/O, JSON/batch round-trips, validators & en.json keys
+    %       * AggregateTasksAxioms        : compute_weak_rank & aggregate_tasks axioms, CLD, LOO & guards
     %   - Manages shared language resources via TestClassSetup
     %   - Organizes methods with TestTags for selective suite execution
     %
@@ -283,6 +284,31 @@ classdef UnitTests < matlab.unittest.TestCase
         function test_prepare_data_guards_bool_parsing_and_lang_keys(testCase)
             import HERA.test.unit.DataPreparationIO
             DataPreparationIO.test_prepare_data_guards_bool_parsing_and_lang_keys(testCase, testCase.lang);
+        end
+
+    end
+
+    methods (Test, TestTags = {'Unit', 'MultiTask'})
+
+        %% --- Multi-Task Aggregation (compute_weak_rank & aggregate_tasks) ---
+        function test_compute_weak_rank_axioms(testCase)
+            import HERA.test.unit.AggregateTasksAxioms
+            AggregateTasksAxioms.test_compute_weak_rank_axioms(testCase, testCase.lang);
+        end
+
+        function test_multitask_invariance_collapse_and_noise_immunity(testCase)
+            import HERA.test.unit.AggregateTasksAxioms
+            AggregateTasksAxioms.test_invariance_collapse_and_noise_immunity(testCase, testCase.lang);
+        end
+
+        function test_multitask_bcci_cld_kendall_resolution_and_subset(testCase)
+            import HERA.test.unit.AggregateTasksAxioms
+            AggregateTasksAxioms.test_bcci_cld_kendall_resolution_and_subset(testCase, testCase.lang);
+        end
+
+        function test_multitask_fail_fast_guards_defaults_and_validators(testCase)
+            import HERA.test.unit.AggregateTasksAxioms
+            AggregateTasksAxioms.test_fail_fast_guards_defaults_and_validators(testCase, testCase.lang);
         end
 
     end
