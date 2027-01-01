@@ -15,6 +15,7 @@ classdef SystemTests < matlab.unittest.TestCase
     %       * RankingModeWorkflows     : M1_M3B, M1_M3B_M3B & M1_POOLED full-pipeline verification
     %       * DataPreparationWorkflows : HERA.prepare_data -> Stage 1 ('M1') file/JSON & in-memory pipelines
     %       * ConvergenceWorkflows     : convergence_analysis guards, Strategy A/B & auto-B dark-theme reports
+    %       * AggregateTasksWorkflow   : HERA.aggregate_tasks End-to-End, Zero-Recompute, Legacy & Strategy A/B/Serial
     %   - Organizes methods with TestTags for selective suite execution
     %
     % Author: Lukas von Erdmannsdorff
@@ -142,6 +143,20 @@ classdef SystemTests < matlab.unittest.TestCase
         function test_AutoConvergence_WithReports(testCase)
             import HERA.test.system.ConvergenceWorkflows
             ConvergenceWorkflows.test_AutoConvergence_WithReports(testCase, testCase.tempDir);
+        end
+
+    end
+
+    methods (Test, TestTags = {'System', 'MultiTask'})
+
+        function test_MultiTask_EndToEnd_ZeroRecompute_LegacyAndReports(testCase)
+            import HERA.test.system.AggregateTasksWorkflow
+            AggregateTasksWorkflow.test_EndToEnd_ZeroRecompute_LegacyAndReports(testCase, testCase.tempDir);
+        end
+
+        function test_MultiTask_SchedulingStrategies_BitIdentity(testCase)
+            import HERA.test.system.AggregateTasksWorkflow
+            AggregateTasksWorkflow.test_SchedulingStrategies_BitIdentity(testCase, testCase.tempDir);
         end
 
     end

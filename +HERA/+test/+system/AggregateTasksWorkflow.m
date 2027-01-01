@@ -1,0 +1,319 @@
+classdef AggregateTasksWorkflow
+    % AGGREGATETASKSWORKFLOW - End-to-End & Zero-Recompute System Tests for HERA.aggregate_tasks
+    %
+    % Description:
+    %   Validates the complete multi-task workflow across Layer 1 and Layer 2:
+    %     - 3-task End-to-End execution (CSVs, data_*.json with weak_rank & bootstrap weak ranks,
+    %       MultiTask_<ts>.txt RAII diary integrity, 3 Layer-2 CSVs, multitask_data_*.json,
+    %       3 theme-aware PNG plots, top-level summary PNG, and 3-page MultiTask_Report PDF)
+    %     - Zero-Recompute reload from Ranking_* folders & data_*.json -> 100% bit-identity
+    %     - Legacy data_*.json fallback (missing weak ranks -> consistent 'raw' fallback)
+    %     - Batch CLI dispatch via HERA.start_ranking('multitask', json)
+    %     - Strategy A (parallel_tasks) == Strategy B (parallel_within_task) == Serial bit-identity
+    %     - Automated en.json key integrity verification across all multi-task production files.
+    %   Invoked by the master orchestrator +HERA/+test/SystemTests.m.
+    %
+    % Author: Lukas von Erdmannsdorff
+
+    methods (Static)
+
+        function test_EndToEnd_ZeroRecompute_LegacyAndReports(testCase, tempDir)
+            % Case: 3-Task End-to-End Pipeline, Reports, Zero-Recompute Bit-Identity & Legacy Fallback
+
+            [lang, ~] = HERA.test.TestHelper.get_test_resources();
+            [tasks_e2e, ~] = build_three_task_csv_fixture(tempDir);
+
+            out_e2e = fullfile(tempDir, 'e2e_out');
+            cfg_e2e = struct( ...
+                'mode', 'additive', ...
+                'rank_source', 'auto', ...
+                'B_agg', 200, ...
+                'ci_level', 0.95, ...
+                'missing_models', 'strict', ...
+                'collapse_rank_drop', 2, ...
+                'reproducible', true, ...
+                'seed', 123, ...
+                'task_seed_stride', 1000, ...
+                'num_workers', 'auto', ...
+                'scheduling_mode', 'parallel_within_task', ...
+                'create_reports', true, ...
+                'plot_theme', 'colourblind dark', ...
+                'quiet_mode', false, ...
+                'output_dir', out_e2e, ...
+                'task_defaults', struct( ...
+                    'manual_B_thr', 15, ...
+                    'manual_B_ci', 15, ...
+                    'manual_B_rank', 20, ...
+                    'create_reports', false, ...
+                    'create_csvs', true, ...
+                    'quiet_mode', true), ...
+                'tasks', {tasks_e2e});
+
+            %% 1. Run 3-Task End-to-End Pipeline (with Full Reports & Real Diary Verification)
+            % Invoke directly (without evalc) so MATLAB's diary genuinely writes MultiTask_<ts>.txt
+            % and verifies RAII diary suspend/restore across all 3 Layer-1 HERA.run_ranking calls.
+            warnState = warning('off', 'all');
+            cleanWarn = onCleanup(@() warning(warnState));
+            origLog = get(0, 'DiaryFile');
+            origState = get(0, 'Diary');
+            cleanDiary = onCleanup(@() HERA.test.TestHelper.restoreDiary(origState, origLog));
+            [res_e2e, files_e2e] = HERA.aggregate_tasks(cfg_e2e);
+            clear cleanDiary cleanWarn;
+
+            % Verify Layer-1 task subfolders contain CSVs + data_*.json with weak ranks
+            testCase.verifyTrue(isfolder(files_e2e.output_dir));
+            testCase.verifyEqual(res_e2e.meta.rank_source_used, 'weak');
+            testCase.verifyEqual(res_e2e.meta.n_tasks, 3);
+            testCase.verifyEqual(res_e2e.meta.n_models, 4);
+
+            ranking_dirs = cell(1, 3);
+            data_jsons = cell(1, 3);
+            task_ids = {'Organ_Liver', 'Organ_Brain', 'Organ_Lung'};
+            for t = 1:3
+                t_root = fullfile(files_e2e.output_dir, 'Tasks', task_ids{t});
+                r_dirs = dir(fullfile(t_root, 'Ranking_*'));
+                r_dirs = r_dirs([r_dirs.isdir]);
+                testCase.verifyNotEmpty(r_dirs, sprintf('Task %s must create a Ranking_* subfolder', task_ids{t}));
+                ranking_dirs{t} = fullfile(t_root, r_dirs(1).name);
+                j_files = dir(fullfile(ranking_dirs{t}, 'Output', 'data_*.json'));
+                testCase.verifyNotEmpty(j_files, sprintf('Task %s must export Output/data_*.json', task_ids{t}));
+                data_jsons{t} = fullfile(j_files(1).folder, j_files(1).name);
+                dec = jsondecode(fileread(data_jsons{t}));
+                testCase.verifyTrue(isfield(dec.results, 'weak_rank'), 'data_*.json must contain weak_rank');
+                testCase.verifyTrue(isfield(dec.results, 'final_bootstrap_weak_ranks'), ...
+                    'data_*.json must contain final_bootstrap_weak_ranks');
+                testCase.verifyNotEmpty(dir(fullfile(ranking_dirs{t}, 'Output', 'results_*.csv')));
+            end
+
+            % Verify all Layer-2 CSVs, JSON, Config, Diary (not truncated!), 3 PNGs & 3-Page PDF
+            testCase.verifyTrue(isfile(files_e2e.summary_csv));
+            testCase.verifyTrue(isfile(files_e2e.tasks_csv));
+            testCase.verifyTrue(isfile(files_e2e.dominance_csv));
+            testCase.verifyTrue(isfile(files_e2e.data_json));
+            testCase.verifyTrue(isfile(files_e2e.config_json));
+            testCase.verifyTrue(isfile(files_e2e.summary_png));
+            testCase.verifyTrue(isfile(files_e2e.summary_top_png));
+            testCase.verifyTrue(isfile(files_e2e.diagnostics_png));
+            testCase.verifyTrue(isfile(files_e2e.dominance_png));
+            testCase.verifyTrue(isfile(files_e2e.report_pdf));
+            testCase.verifyTrue(isfile(files_e2e.log_file));
+
+            log_txt = fileread(files_e2e.log_file);
+            testCase.verifyTrue(contains(log_txt, lang.multitask.header), ...
+                'MultiTask diary log must contain initial header');
+            testCase.verifyTrue(contains(log_txt, 'Total multi-task execution time:'), ...
+                'MultiTask diary log must not be truncated after Layer-1 HERA.run_ranking calls');
+
+            mt_json = jsondecode(fileread(files_e2e.data_json));
+            testCase.verifyEqual(mt_json.meta.scope, 'fixed_tasks');
+            testCase.verifyEqual(numel(mt_json.summary), 4);
+            testCase.verifyEqual(numel(mt_json.tasks), 3);
+            testCase.verifyFalse(isfield(mt_json, 'boot_scores'), ...
+                'JSON archive must omit heavy raw boot_scores matrix');
+
+            % Smoke-check remaining 3 themes on all 3 plot functions (no errors, valid handles)
+            for th = {'light', 'dark', 'colourblind light'}
+                st = HERA.design(th{1}, res_e2e.meta.n_models, false);
+                h1 = HERA.plot.multitask_summary(res_e2e, st, lang, '', '', '');
+                h2 = HERA.plot.multitask_diagnostics(res_e2e, st, lang, '', '');
+                h3 = HERA.plot.multitask_dominance(res_e2e, st, lang, '', '');
+                testCase.verifyTrue(isgraphics(h1) && isgraphics(h2) && isgraphics(h3));
+                close([h1, h2, h3]);
+            end
+
+            %% 2. Zero-Recompute Reload (Ranking_* Dir + Direct data_*.json) -> 100% Bit-Identity
+            out_zr = fullfile(tempDir, 'zr_out');
+            zr_cfg = struct('multitaskConfig', struct( ...
+                'mode', 'additive', ...
+                'rank_source', 'auto', ...
+                'B_agg', 200, ...
+                'ci_level', 0.95, ...
+                'missing_models', 'strict', ...
+                'collapse_rank_drop', 2, ...
+                'reproducible', true, ...
+                'seed', 123, ...
+                'create_reports', false, ...
+                'quiet_mode', true, ...
+                'output_dir', out_zr, ...
+                'tasks', {{ ...
+                    struct('name', 'Organ_Liver', 'result_path', ranking_dirs{1}), ...
+                    struct('name', 'Organ_Brain', 'result_path', data_jsons{2}), ...
+                    struct('name', 'Organ_Lung',  'result_path', ranking_dirs{3})}}));
+            zr_json = fullfile(tempDir, 'multitask_zr.json');
+            writelines(string(jsonencode(zr_cfg, 'PrettyPrint', true)), zr_json);
+
+            [res_zr, files_zr] = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.aggregate_tasks(zr_json));
+            testCase.verifyTrue(isfile(files_zr.data_json));
+            testCase.verifyEqual(res_zr.scores, res_e2e.scores, 'AbsTol', 1e-15, ...
+                'Zero-Recompute scores must be bit-identical to End-to-End');
+            testCase.verifyEqual(res_zr.final_rank, res_e2e.final_rank, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_zr.score_ci_lower, res_e2e.score_ci_lower, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_zr.score_ci_upper, res_e2e.score_ci_upper, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_zr.dominance_matrix, res_e2e.dominance_matrix, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_zr.cld_groups, res_e2e.cld_groups);
+            testCase.verifyEqual([res_zr.tasks.Resolution_Rate], [res_e2e.tasks.Resolution_Rate], 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_zr.meta.loo_stability_pct, res_e2e.meta.loo_stability_pct, 'AbsTol', 1e-15);
+
+            % Verify start_ranking('multitask', json, 'exitOnComplete', false) batch CLI dispatch & guard
+            HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.start_ranking('multitask', zr_json, 'exitOnComplete', false));
+            testCase.verifyError(@() HERA.test.TestHelper.runQuietPreserveDiary( ...
+                @() HERA.start_ranking('multitask', 'bogus_arg', 'exitOnComplete', false)), ...
+                'HERA:StartRanking:InvalidMultitaskArg');
+
+            %% 3. Legacy JSON Fallback (Missing Weak Ranks -> Consistent 'raw' Fallback)
+            legacy_json = fullfile(tempDir, 'legacy_task2.json');
+            leg_dec = jsondecode(fileread(data_jsons{2}));
+            leg_dec.results = rmfield(leg_dec.results, {'weak_rank', 'final_bootstrap_weak_ranks'});
+            writelines(string(jsonencode(leg_dec, 'PrettyPrint', true)), legacy_json);
+
+            res_leg = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.aggregate_tasks(struct( ...
+                'B_agg', 200, 'seed', 123, 'quiet_mode', true, 'create_reports', false, ...
+                'tasks', {{ ...
+                    struct('name', 'Organ_Liver', 'result_path', data_jsons{1}), ...
+                    struct('name', 'Organ_Brain', 'result_path', legacy_json), ...
+                    struct('name', 'Organ_Lung',  'result_path', data_jsons{3})}})));
+            testCase.verifyEqual(res_leg.meta.rank_source_used, 'raw', ...
+                'Legacy JSON lacking weak ranks must fall back consistently to raw ranks');
+            testCase.verifyNotEmpty(res_leg.meta.warnings);
+
+            %% 4. Static en.json Key Integrity Across All New Multi-Task Production Files
+            if ~isdeployed
+                hera_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+                mt_files = { ...
+                    fullfile(hera_root, 'aggregate_tasks.m'), ...
+                    fullfile(hera_root, '+start', 'MultiTaskWizard.m'), ...
+                    fullfile(hera_root, '+stats', 'aggregate_tasks.m'), ...
+                    fullfile(hera_root, '+stats', 'compute_weak_rank.m'), ...
+                    fullfile(hera_root, '+run', 'run_multitask_tasks.m'), ...
+                    fullfile(hera_root, '+run', 'load_multitask_inputs.m'), ...
+                    fullfile(hera_root, '+run', 'export_multitask.m'), ...
+                    fullfile(hera_root, '+plot', 'multitask_summary.m'), ...
+                    fullfile(hera_root, '+plot', 'multitask_diagnostics.m'), ...
+                    fullfile(hera_root, '+plot', 'multitask_dominance.m')};
+                for wf = 1:numel(mt_files)
+                    src = fileread(mt_files{wf});
+                    base_refs = regexp(src, 'lang(?:\.[A-Za-z0-9_]+)+', 'match');
+                    lm_refs = strrep(regexp(src, '\<lm(?:\.[A-Za-z0-9_]+)+', 'match'), 'lm.', 'lang.multitask.');
+                    refs = unique([base_refs, lm_refs]);
+                    for r = 1:numel(refs)
+                        parts = strsplit(refs{r}, '.');
+                        cur = lang;
+                        for p_idx = 2:numel(parts)
+                            testCase.verifyTrue(isstruct(cur) && isfield(cur, parts{p_idx}), ...
+                                sprintf('Missing en.json key "%s" referenced in %s', refs{r}, mt_files{wf}));
+                            cur = cur.(parts{p_idx});
+                        end
+                    end
+                end
+            end
+        end
+
+        function test_SchedulingStrategies_BitIdentity(testCase, tempDir)
+            % Case: Strategy A (parallel_tasks) == Strategy B (parallel_within_task) == Serial Bit-Identity
+            % Description: Executes the same 3-task End-to-End benchmark across all 3 scheduling
+            %              strategies (without restarting any active pool) and asserts exact bit-identity.
+
+            [tasks_e2e, ~] = build_three_task_csv_fixture(tempDir);
+
+            base_cfg = struct( ...
+                'mode', 'soft_veto', ...
+                'B_agg', 200, ...
+                'reproducible', true, ...
+                'seed', 321, ...
+                'task_seed_stride', 1000, ...
+                'num_workers', 'auto', ...
+                'create_reports', false, ...
+                'quiet_mode', true, ...
+                'task_defaults', struct( ...
+                    'manual_B_thr', 12, ...
+                    'manual_B_ci', 12, ...
+                    'manual_B_rank', 15, ...
+                    'create_reports', false, ...
+                    'create_csvs', false, ...
+                    'quiet_mode', true), ...
+                'tasks', {tasks_e2e});
+
+            cfg_ser = base_cfg;
+            cfg_ser.scheduling_mode = 'serial';
+            cfg_ser.output_dir = fullfile(tempDir, 'sched_serial');
+
+            cfg_b = base_cfg;
+            cfg_b.scheduling_mode = 'parallel_within_task';
+            cfg_b.output_dir = fullfile(tempDir, 'sched_strat_b');
+
+            cfg_a = base_cfg;
+            cfg_a.scheduling_mode = 'parallel_tasks';
+            cfg_a.output_dir = fullfile(tempDir, 'sched_strat_a');
+
+            warnState = warning('off', 'all');
+            cleanWarn = onCleanup(@() warning(warnState));
+            res_ser = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.aggregate_tasks(cfg_ser));
+            res_b   = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.aggregate_tasks(cfg_b));
+            res_a   = HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.aggregate_tasks(cfg_a));
+            clear cleanWarn;
+
+            testCase.verifyEqual(res_ser.meta.layer1.strategy_used, 'serial');
+            if res_b.meta.layer1.num_workers > 1
+                testCase.verifyEqual(res_b.meta.layer1.strategy_used, 'parallel_within_task');
+                testCase.verifyEqual(res_a.meta.layer1.strategy_used, 'parallel_tasks');
+            end
+
+            % Assert 100% bit-identity across Serial == Strategy B == Strategy A
+            testCase.verifyEqual(res_b.task_ranks, res_ser.task_ranks, 'AbsTol', 1e-15, ...
+                'Strategy B task ranks must be bit-identical to Serial');
+            testCase.verifyEqual(res_a.task_ranks, res_ser.task_ranks, 'AbsTol', 1e-15, ...
+                'Strategy A task ranks must be bit-identical to Serial');
+            testCase.verifyEqual(res_b.scores, res_ser.scores, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_a.scores, res_ser.scores, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_b.final_rank, res_ser.final_rank, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_a.final_rank, res_ser.final_rank, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_b.score_ci_lower, res_ser.score_ci_lower, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_a.score_ci_lower, res_ser.score_ci_lower, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_b.score_ci_upper, res_ser.score_ci_upper, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_a.score_ci_upper, res_ser.score_ci_upper, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_b.dominance_matrix, res_ser.dominance_matrix, 'AbsTol', 1e-15);
+            testCase.verifyEqual(res_a.dominance_matrix, res_ser.dominance_matrix, 'AbsTol', 1e-15);
+        end
+
+    end
+end
+
+function [tasks_e2e, model_names] = build_three_task_csv_fixture(tempDir)
+% BUILD_THREE_TASK_CSV_FIXTURE - Creates 3 independent synthetic CSV benchmark folders (M=2, M=1, M=3).
+    model_names = {'Model_A', 'Model_B', 'Model_C', 'Model_D'};
+    s_gen = RandStream('mlfg6331_64', 'Seed', 2027);
+
+    % Task 1 (Liver, M=2, n=14): Model_A > Model_B > Model_C > Model_D
+    d1 = fullfile(tempDir, 'task_liver');
+    mkdir(d1);
+    write_csv_metric(fullfile(d1, 'Dice.csv'), 14, [0.92, 0.85, 0.78, 0.65], 0.02, model_names, s_gen);
+    write_csv_metric(fullfile(d1, 'HD95_inv.csv'), 14, [0.90, 0.84, 0.75, 0.62], 0.02, model_names, s_gen);
+
+    % Task 2 (Brain, M=1, n=16): Model_A > Model_B > Model_C > Model_D
+    d2 = fullfile(tempDir, 'task_brain');
+    mkdir(d2);
+    write_csv_metric(fullfile(d2, 'Dice.csv'), 16, [0.91, 0.84, 0.76, 0.64], 0.02, model_names, s_gen);
+
+    % Task 3 (Lung, M=3, n=12): Model_A collapses to last (Model_B > Model_C > Model_D > Model_A)
+    d3 = fullfile(tempDir, 'task_lung');
+    mkdir(d3);
+    write_csv_metric(fullfile(d3, 'Dice.csv'), 12, [0.55, 0.90, 0.82, 0.72], 0.02, model_names, s_gen);
+    write_csv_metric(fullfile(d3, 'NSD.csv'), 12, [0.52, 0.88, 0.80, 0.70], 0.02, model_names, s_gen);
+    write_csv_metric(fullfile(d3, 'Runtime_inv.csv'), 12, [0.50, 0.87, 0.79, 0.69], 0.02, model_names, s_gen);
+
+    tasks_e2e = { ...
+        struct('name', 'Organ_Liver', 'folderPath', d1, 'fileType', '.csv', ...
+               'metric_names', {{'Dice', 'HD95_inv'}}, 'ranking_mode', 'M1_M2'), ...
+        struct('name', 'Organ_Brain', 'folderPath', d2, 'fileType', '.csv', ...
+               'metric_names', {{'Dice'}}, 'ranking_mode', 'M1'), ...
+        struct('name', 'Organ_Lung',  'folderPath', d3, 'fileType', '.csv', ...
+               'metric_names', {{'Dice', 'NSD', 'Runtime_inv'}}, 'ranking_mode', 'M1_M2_M3')};
+end
+
+function write_csv_metric(filepath, n_subj, means, sd, model_names, s_gen)
+% WRITE_CSV_METRIC - Writes one deterministic synthetic HERA metric CSV table.
+    ids = string(arrayfun(@(k) sprintf('P%03d', k), 1:n_subj, 'UniformOutput', false)');
+    mat = means + sd * randn(s_gen, n_subj, numel(means));
+    T = [table(ids, 'VariableNames', {'Subject_ID'}), array2table(mat, 'VariableNames', model_names)];
+    writetable(T, filepath);
+end

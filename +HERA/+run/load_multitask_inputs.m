@@ -163,7 +163,7 @@ function json_path = resolve_data_json_path(raw_path, task_name, lm)
         r_dirs = dir(fullfile(rp, 'Ranking_*'));
         r_dirs = r_dirs([r_dirs.isdir]);
         if ~isempty(r_dirs)
-            [~, ord] = sort({r_dirs.name}, 'descend');
+            [~, ord] = sort(string({r_dirs.name}), 'descend');
             for k = 1:numel(ord)
                 candidates = find_json_candidates(fullfile(rp, r_dirs(ord(k)).name, 'Output'));
                 if ~isempty(candidates)
@@ -190,7 +190,7 @@ function paths = find_json_candidates(folder_path)
     if isempty(files)
         return;
     end
-    [~, ord] = sort({files.name}, 'descend');
+    [~, ord] = sort(string({files.name}), 'descend');
     files = files(ord);
     paths = cell(1, numel(files));
     for k = 1:numel(files)

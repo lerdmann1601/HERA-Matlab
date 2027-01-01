@@ -14,6 +14,8 @@ function start_ranking(varargin)
 %   HERA.start_ranking('convergence', 'path/to/config.json')                10. Convergence Analysis (JSON Config Mode)
 %   HERA.start_ranking('prepare', 'true')                                   11. Multi-Metric Data Preparation (Interactive CLI)
 %   HERA.start_ranking('prepare', 'path/to/prepare_config.json')            12. Multi-Metric Data Preparation (JSON Batch Mode)
+%   HERA.start_ranking('multitask', 'true')                                 13. Multi-Task Aggregation (Interactive CLI)
+%   HERA.start_ranking('multitask', 'path/to/multitask_config.json')        14. Multi-Task Aggregation (JSON Batch Mode)
 
 % Description:
 %   This function serves as the primary interface for configuring and starting the ranking process.
@@ -28,6 +30,7 @@ function start_ranking(varargin)
 %   3. Unit Tests:           Triggers the HERA validation suite ('runtest', 'true').
 %   4. Convergence Analysis: Runs Monte Carlo bootstrap validation ('convergence', 'true' | '*.json').
 %   5. Data Preparation:     Runs multi-metric preprocessing for Stage 1 'M1' ('prepare', 'true' | '*.json').
+%   6. Multi-Task Aggregation: Aggregates T >= 2 independent HERA tasks ('multitask', 'true' | '*.json').
 %
 % Workflow:
 %   1.  Interactive Mode Initialization: Defines default configuration parameters in a central helper function.
@@ -84,6 +87,7 @@ function start_ranking(varargin)
 %   'convergence'    - (char/string) Set to 'true' or pass a .json config path to run convergence analysis.
 %   'sims'           - (int) Optional simulations per scenario for convergence analysis (default: 15).
 %   'prepare'        - (char/string) Set to 'true' for interactive preprocessing or pass a .json config path.
+%   'multitask'      - (char/string) Set to 'true' for interactive multi-task wizard or pass a .json config path.
 %   'exitOnComplete' - (logical) Call quit() on batch completion (default: isdeployed; false under Python).
 %
 % Outputs:
@@ -396,7 +400,40 @@ else
         finalize_batch_mode(args, last_error);
         return;
     end
-     % Safety catch: If we are here, neither struct, configFile, runtest, convergence, nor prepare was valid.
+
+    %% Multi-Task Aggregation Mode
+    % Check if the 'multitask' flag is set (interactive wizard or JSON batch multi-task aggregation).
+    if args.multitask ~= ""
+        fprintf('========================================================================\n');
+        fprintf('%s\n', lang.multitask.start_header);
+        fprintf('========================================================================\n');
+
+        last_error = [];
+        try
+            mt_arg = strtrim(args.multitask);
+            mt_completed = true;
+            if endsWith(mt_arg, ".json", "IgnoreCase", true)
+                HERA.aggregate_tasks(char(mt_arg));
+            elseif any(strcmpi(mt_arg, ["true", "1", "interactive"]))
+                mt_res = HERA.aggregate_tasks();
+                mt_completed = isstruct(mt_res) && ~isempty(fieldnames(mt_res));
+            else
+                error('HERA:StartRanking:InvalidMultitaskArg', lang.multitask.err_invalid_multitask_arg, mt_arg);
+            end
+            if mt_completed
+                fprintf(['\n' lang.multitask.complete '\n']);
+            end
+        catch ME
+            fprintf(['\n' lang.multitask.error '\n'], ME.message);
+            if ~isempty(ME.stack)
+                fprintf([lang.start_ranking.unit_test_file_line '\n'], ME.stack(1).file, ME.stack(1).line);
+            end
+            last_error = ME;
+        end
+        finalize_batch_mode(args, last_error);
+        return;
+    end
+     % Safety catch: If we are here, neither struct, configFile, runtest, convergence, prepare, nor multitask was valid.
     if nargin > 0
         error('HERA:StartRanking:InvalidArguments', '%s', lang.errors.invalid_start_arguments);
     end
@@ -483,6 +520,9 @@ while true
                         if isfield(userInputToSave, 'prepare')
                              userInputToSave = rmfield(userInputToSave, 'prepare');
                         end
+                        if isfield(userInputToSave, 'multitask')
+                             userInputToSave = rmfield(userInputToSave, 'multitask');
+                        end
                         data_to_save = struct('userInput', userInputToSave);
                         % Encode the MATLAB struct into a nicely formatted JSON string.
                         json_text = jsonencode(data_to_save, 'PrettyPrint', true);                
@@ -566,6 +606,7 @@ function args = parse_args(lang, options)
         options.logPath (1,1) string = ""
         options.convergence (1,1) string = ""
         options.prepare (1,1) string = ""
+        options.multitask (1,1) string = ""
         options.sims = 15
         options.exitOnComplete (1,1) logical = isdeployed
     end
