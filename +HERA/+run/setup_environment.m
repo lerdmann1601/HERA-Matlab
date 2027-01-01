@@ -178,18 +178,28 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput.selected_permutations = 1:num_metrics;
     end
 
+    % Detect worker execution context upfront (prevents nested parpool/parcluster/addpath inside parfeval workers).
+    try
+        is_on_worker = ~isempty(getCurrentTask());
+    catch
+        is_on_worker = false;
+    end
+
     % Validate num_workers fail-fast before creating output folders or mutating global RNG stream.
-    [is_auto_workers, target_workers, max_local_workers] = validate_and_resolve_workers(userInput.num_workers, lang);
-    if is_auto_workers
-        is_auto = true;
+    is_auto = false;
+    target_workers = 1;
+    if is_on_worker
+        userInput.num_workers = 1;
     else
-        is_auto = false;
-        if target_workers > max_local_workers
-            warning('HERA:Setup:WorkersClamped', lang.warnings.workers_clamped, ...
-                target_workers, max_local_workers, max_local_workers);
-            target_workers = max_local_workers;
+        [is_auto, target_workers, max_local_workers] = validate_and_resolve_workers(userInput.num_workers, lang);
+        if ~is_auto
+            if target_workers > max_local_workers
+                warning('HERA:Setup:WorkersClamped', lang.warnings.workers_clamped, ...
+                    target_workers, max_local_workers, max_local_workers);
+                target_workers = max_local_workers;
+            end
+            userInput.num_workers = target_workers;
         end
-        userInput.num_workers = target_workers;
     end
 
     % Validate and compute target memory (deferred logging runs after diary starts below).
@@ -279,10 +289,13 @@ function [userInput, setupData] = setup_environment(userInput)
         userInput.selected_permutations = validate_selected_permutations(userInput.selected_permutations, num_metrics, lang);
     end
 
-    % Build synchronized config directly from root userInput (never carrying nested .config/.prepare).
+    % Build synchronized config directly from root userInput (never carrying nested .config/.prepare/.multitask).
     userInput.config = userInput;
     if isfield(userInput.config, 'prepare')
         userInput.config = rmfield(userInput.config, 'prepare');
+    end
+    if isfield(userInput.config, 'multitask')
+        userInput.config = rmfield(userInput.config, 'multitask');
     end
     
     % Ensure metric_names and auto-corrected parameters are synced to config (critical for interactive mode)
@@ -413,6 +426,9 @@ function [userInput, setupData] = setup_environment(userInput)
         if isfield(userInputToSave, 'prepare')
             userInputToSave = rmfield(userInputToSave, 'prepare');
         end
+        if isfield(userInputToSave, 'multitask')
+            userInputToSave = rmfield(userInputToSave, 'multitask');
+        end
         
         data_to_save = struct('userInput', userInputToSave);
         json_text = jsonencode(data_to_save, 'PrettyPrint', true);     
@@ -503,56 +519,67 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.stream_cleanup = onCleanup(@() RandStream.setGlobalStream(orig_stream));
 
     %% 4. Parallel Processing Initialization
-    % target_workers and is_auto were already validated and resolved in Section 1.
+    % Worker-guard & serial bypass:
+    % - On a parfeval worker (is_on_worker), nested gcp/parpool/addpath calls are illegal; force 1 worker.
+    % - When explicit num_workers == 1 is requested on the client, run serially without destroying or
+    %   restarting any active parallel pool (get_parfor_limit returns 0 for num_workers <= 1).
+    if is_on_worker || (~is_auto && target_workers == 1)
+        config.num_workers = 1;
+        setupData.num_workers = 1;
+    else
+        % Check if a pool is already running.
+        currentPool = gcp('nocreate');
 
-    % Check if a pool is already running 
-    currentPool = gcp('nocreate');
-
-    if ~isempty(currentPool)
-        if currentPool.NumWorkers ~= target_workers
-            % Mismatch -> Restart
-            fprintf([lang.run_ranking.pool_restart_mismatch '\n'], currentPool.NumWorkers, target_workers);
-            delete(currentPool);
-            currentPool = []; % Ensure it enters the creation block below
-        else
-            % Match -> Reuse
-            fprintf([lang.run_ranking.pool_active_skip '\n'], currentPool.NumWorkers);
+        if ~isempty(currentPool)
+            if is_auto
+                % Preserve any active cluster/Slurm/local pool unchanged under 'auto' (never destroy user pools).
+                fprintf([lang.run_ranking.pool_active_skip '\n'], currentPool.NumWorkers);
+            elseif currentPool.NumWorkers ~= target_workers
+                % Explicit numeric worker count differs -> Restart pool.
+                fprintf([lang.run_ranking.pool_restart_mismatch '\n'], currentPool.NumWorkers, target_workers);
+                delete(currentPool);
+                currentPool = [];
+            else
+                % Exact match -> Reuse active pool.
+                fprintf([lang.run_ranking.pool_active_skip '\n'], currentPool.NumWorkers);
+            end
         end
-    end
 
-    if isempty(currentPool)
-        % No pool exists (or was just deleted) -> Start one
-        if is_auto
-            fprintf([lang.run_ranking.parallel_start_auto '\n'], target_workers);
-        else
-            fprintf([lang.run_ranking.parallel_start_manual '\n'], target_workers);
+        if isempty(currentPool)
+            % No pool exists (or was just restarted) -> Start a local pool respecting HPC scheduler CPU limits.
+            if is_auto
+                fprintf([lang.run_ranking.parallel_start_auto '\n'], target_workers);
+            else
+                fprintf([lang.run_ranking.parallel_start_manual '\n'], target_workers);
+            end
+            % SpmdEnabled=false reduces overhead since HERA only uses parfor/parfeval, not SPMD blocks.
+            currentPool = parpool(target_workers, 'SpmdEnabled', false);
         end
-        % SpmdEnabled=false reduces overhead since HERA only uses parfor, not SPMD features.
-        % This optimization is recommended for pure parfor workloads.
-        currentPool = parpool(target_workers, 'SpmdEnabled', false);
+
+        % Store actual worker count in config for use by all bootstrap functions.
+        config.num_workers = currentPool.NumWorkers;
+
+        % Explicitly tell the parallel workers where the +HERA package is located.
+        % Skipped in deployed CTF runtimes where packaged paths are managed internally and addpath is disallowed.
+        if ~isdeployed
+            try
+                % Resolve package root two levels above .../+HERA/+run/ (parent of +HERA).
+                [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
+                packageParentDir = fileparts(fileparts(functionPath));
+                % Ensure the root is on the client path and wait until all workers register it.
+                addpath(packageParentDir);
+                F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
+                % wait(F) blocks until every worker registers +HERA, preventing intermittent Undefined function races in parfor.
+                wait(F);
+            catch ME
+                fprintf([lang.run_ranking.path_warning '\n'], ME.message);
+            end
+        end
+
+        setupData.num_workers = currentPool.NumWorkers;
     end
     
-    % Store actual worker count in config for use by all bootstrap functions.
-    config.num_workers = currentPool.NumWorkers;
-    
-    % Explicitly tell the parallel workers where the +HERA package is located.
-    % Skipped in deployed CTF runtimes where packaged paths are managed internally and addpath is disallowed.
-    if ~isdeployed
-        try
-            % Resolve package root two levels above .../+HERA/+run/ (parent of +HERA).
-            [functionPath, ~, ~] = fileparts(mfilename('fullpath'));
-            packageParentDir = fileparts(fileparts(functionPath));
-            % Ensure the root is on the client path and wait until all workers register it.
-            addpath(packageParentDir);
-            F = parfevalOnAll(currentPool, @addpath, 0, packageParentDir);
-            % wait(F) blocks until every worker registers +HERA, preventing intermittent Undefined function races in parfor.
-            wait(F);
-        catch ME
-            fprintf([lang.run_ranking.path_warning '\n'], ME.message);
-        end
-    end
-    
-    % Pack outputs
+    % Pack remaining outputs
     setupData.output_dir = output_dir;
     setupData.graphics_dir = graphics_dir;
     setupData.pdf_dir = pdf_dir;
@@ -565,7 +592,6 @@ function [userInput, setupData] = setup_environment(userInput)
     setupData.stage_streams = stage_streams;
     setupData.orig_stream = orig_stream;
     setupData.timestamp = timestamp_folder;
-    setupData.num_workers = currentPool.NumWorkers; % Store actual worker count for bootstrap functions
 end
 
 function [is_auto_workers, target_workers, max_local_workers] = validate_and_resolve_workers(raw_workers, lang)
@@ -583,7 +609,13 @@ function [is_auto_workers, target_workers, max_local_workers] = validate_and_res
     is_auto_workers = (ischar(raw_workers) && strcmpi(strtrim(raw_workers), 'auto')) || ...
                       (isstring(raw_workers) && isscalar(raw_workers) && strcmpi(strtrim(raw_workers), "auto"));
     if is_auto_workers
-        target_workers = max_local_workers;
+        % Respect HPC scheduler CPU allocations (Slurm/PBS/SGE) when auto-sizing a new local pool.
+        hpc_cpus = detect_hpc_scheduler_cpus();
+        if isfinite(hpc_cpus) && hpc_cpus >= 1
+            target_workers = min(max_local_workers, hpc_cpus);
+        else
+            target_workers = max_local_workers;
+        end
         return;
     end
     if ~isnumeric(raw_workers) || ~isscalar(raw_workers) || ~isreal(raw_workers) || ...
@@ -591,6 +623,25 @@ function [is_auto_workers, target_workers, max_local_workers] = validate_and_res
         error('HERA:Setup:InvalidWorkers', '%s', lang.errors.invalid_workers);
     end
     target_workers = double(raw_workers);
+end
+
+function hpc_cpus = detect_hpc_scheduler_cpus()
+% DETECT_HPC_SCHEDULER_CPUS - Reads CPU allocation from SLURM_CPUS_PER_TASK, PBS_NP, or NSLOTS.
+%
+% Outputs:
+%   hpc_cpus - (double) Positive integer CPU allocation, or NaN if no HPC scheduler env var is set.
+    hpc_cpus = NaN;
+    env_vars = {'SLURM_CPUS_PER_TASK', 'PBS_NP', 'NSLOTS'};
+    for k = 1:numel(env_vars)
+        raw = strtrim(getenv(env_vars{k}));
+        if ~isempty(raw)
+            val = str2double(raw);
+            if isreal(val) && isfinite(val) && val >= 1 && val == floor(val)
+                hpc_cpus = double(val);
+                return;
+            end
+        end
+    end
 end
 
 function perm_mat = validate_selected_permutations(raw_perms, num_metrics, lang)
