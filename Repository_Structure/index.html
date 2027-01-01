@@ -1,0 +1,1620 @@
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="HERA (Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm) is a Scientific Ranking Framework for Paired Benchmarking.">
+      
+      
+      
+        <link rel="canonical" href="https://lerdmann1601.github.io/HERA-Matlab/Repository_Structure/">
+      
+      
+        <link rel="prev" href="../Methodological_Guidelines_%26_Limitations/">
+      
+      
+        <link rel="next" href="../Automated_Build/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/hera_logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Repository & Architecture - HERA</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <meta name="google-site-verification" content="Nqm5UCi4e77rqV4jJxSd1wm2yIkKHx-kAke2ibvH9hw" />
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#repository-structure" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="HERA" class="md-header__button md-logo" aria-label="HERA" data-md-component="logo">
+      <img src="../assets/hera_logo.svg" class="md-logo--light" alt="HERA Logo">
+<img src="../assets/hera_logo_dark.svg" class="md-logo--dark" alt="HERA Logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            HERA
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Repository & Architecture
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="deep-purple"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="grey" data-md-color-accent="deep-purple"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/lerdmann1601/HERA-Matlab" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lerdmann1601/HERA-Matlab
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../overview/" class="md-tabs__link">
+          
+  
+  
+  Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../Advanced_Usage/" class="md-tabs__link">
+          
+  
+  
+  User Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../Configuration_%26_Parameters/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../Methodology/" class="md-tabs__link">
+          
+  
+  
+  Methodology
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./" class="md-tabs__link">
+          
+  
+  
+  Development
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="HERA" class="md-nav__button md-logo" aria-label="HERA" data-md-component="logo">
+      <img src="../assets/hera_logo.svg" class="md-logo--light" alt="HERA Logo">
+<img src="../assets/hera_logo_dark.svg" class="md-logo--dark" alt="HERA Logo">
+
+    </a>
+    HERA
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/lerdmann1601/HERA-Matlab" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lerdmann1601/HERA-Matlab
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Input_Data_Specification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Input Data & Preparation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Example_Analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Example Analyses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Advanced_Usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MATLAB Toolbox & API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Python_Integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python & Jupyter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Standalone_Runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standalone Runtime App
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Configuration_%26_Parameters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration & Parameters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Bootstrap_Configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bootstrap Settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Results_Structure_Reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results, JSON & Reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Methodology
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Methodology
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Methodology/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Theoretical Background
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Ranking_Modes_Explained/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ranking Modes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Convergence_Modes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Convergence Modes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Convergence_Analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Convergence Validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Methodological_Guidelines_%26_Limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guidelines & Limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Development
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository & Architecture
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository & Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#architecture-developer-guide" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Architecture &amp; Developer Guide
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Architecture &amp; Developer Guide">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#execution-pipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Execution Pipeline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#core-engineering-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core Engineering Conventions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Automated_Build/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automated Build & Release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#architecture-developer-guide" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Architecture &amp; Developer Guide
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Architecture &amp; Developer Guide">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#execution-pipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Execution Pipeline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#core-engineering-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core Engineering Conventions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="./" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Development
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="repository-structure">Repository Structure</h1>
+<p>The codebase is organized as a MATLAB package (<code>+HERA</code>) to ensure namespace isolation,
+accompanied by standalone/Python packaging scripts, CI quality gates, documentation,
+example datasets, and automated MATLAB and Python validation suites.</p>
+<div class="highlight"><pre><span></span><code>HERA-Matlab/
+├── +HERA/                                 % Main MATLAB Package Namespace
+│   ├── +analysis/                         % Scientific Convergence Validation Framework
+│   │   ├── +convergence/                  % Modular Study Sub-Package (config, simulate, plot, save_csv, calc_pooled_csv)
+│   │   │   └── private/                   % Shared Convergence Helpers (3 files)
+│   │   └── convergence_analysis.m         % Monte Carlo Robustness Study Controller
+│   ├── +output/                           % Console Tables, CSV Logs/Tables &amp; JSON Export (8 files)
+│   ├── +plot/                             % High-Resolution, Theme-Aware Figures &amp; Sizing (14 files)
+│   │   └── private/                       % Shared Plot &amp; Convergence-Pair Helpers (5 files)
+│   ├── +run/                              % Setup, RAM/Batch Sizing, Execution &amp; Export (8 files)
+│   ├── +start/                            % CLI Wizards, ConfigValidator &amp; Shared Utils (9 files)
+│   ├── +stats/                            % Pure, Filesystem-Free Statistical Kernels (7 files)
+│   ├── +test/                             % Modular MATLAB Validation Suite (96 tests total)
+│   │   ├── +unit/                         % Unit Test Modules (14 files, 42 tests)
+│   │   ├── +stats/                        % Statistical Kernel &amp; RNG Modules (4 files, 17 tests)
+│   │   ├── +cases/                        % Scientific Validation Cases (t01–t19, 19 tests)
+│   │   ├── +system/                       % End-to-End Pipeline Modules (5 files, 18 tests)
+│   │   ├── UnitTests.m                    % Unit Suite Orchestrator
+│   │   ├── StatsTests.m                   % Statistical Suite Orchestrator
+│   │   ├── ScientificSuite.m              % Scientific Suite Orchestrator
+│   │   ├── SystemTests.m                  % End-to-End Suite Orchestrator
+│   │   └── TestHelper.m                   % Shared Diary-Safe Capture &amp; Test Fixtures
+│   ├── language/                          % Centralized JSON Localization (en.json)
+│   ├── private/                           % Shared CSV/XLSX Metric Ingestion (read_metric_table.m)
+│   ├── bootstrap_ranking.m                % Cluster Bootstrap Rank Stability Analysis
+│   ├── borda_ranking.m                    % Borda Count Consensus Ranking
+│   ├── calculate_bca_ci.m                 % Bias-Corrected &amp; Accelerated (BCa) Confidence Intervals
+│   ├── calculate_ranking.m                % Core Ranking Logic (All 7 Modes)
+│   ├── calculate_thresholds.m             % Percentile-Bootstrap &amp; Fixed/Mixed Thresholds
+│   ├── Contents.m                         % Toolbox Index (ver, help HERA)
+│   ├── default.m                          % Centralized Single Source of Truth for Defaults
+│   ├── design.m                           % Theme &amp; Colorblind-Safe Style Definitions
+│   ├── generate_output.m                  % Output Generation Controller
+│   ├── generate_plots.m                   % Plot &amp; Multi-Page PDF Report Controller
+│   ├── get_language.m                     % Deployment-Aware Language Loader
+│   ├── get_version.m                      % Version Retrieval (Git / Embedded Release)
+│   ├── load_data.m                        % Data Import, Alignment &amp; NaN Validation
+│   ├── power_analysis.m                   % Resampling-Based Empirical Power Analysis
+│   ├── prepare_data.m                     % Weight-Free Multi-Metric Preparation (M &gt;= 2 -&gt; Stage 1 'M1')
+│   ├── run_ranking.m                      % Programmatic Core Pipeline (Developer API)
+│   ├── run_unit_test.m                    % Validation &amp; Native Code Coverage Runner
+│   └── start_ranking.m                    % Main Entry Point (CLI / JSON / Batch Modes)
+├── .github/                               % CI/CD Workflows, Quality Scripts &amp; Templates
+│   ├── ISSUE_TEMPLATE/                    % Bug Report &amp; Feature Request Templates
+│   ├── scripts/                           % check_code_issues.m, summarize_matlab_coverage.py, prepare_pypi.py, purge_java_macos.sh
+│   ├── workflows/                         % 7 Workflows (MATLAB/Python Tests, JVM-Free macOS Check, Release/PyPI, Docs, Paper)
+│   └── pull_request_template.md           % Pull Request Checklist Template
+├── assets/                                % Logos (Light/Dark SVG) &amp; Dark-Mode Example Plots
+├── data/                                  % Datasets, Reference Outputs &amp; Python Pipelines
+│   ├── examples/                          % Synthetic MRI (1–2) &amp; Empirical Clinical/Weather/LLM (3–5) Datasets
+│   ├── results/                           % Reference HERA Outputs &amp; Benchmark Baselines
+│   ├── utils/                             % Python Workflow &amp; Monte Carlo Simulation Suite
+│   │   ├── simulation/                    % Modular Package (config, engine, mcdm, simulate, synthesis, output/, plot/)
+│   │   ├── plot_results.py                % CLI Entry Point for Simulation Publication Plots &amp; PDFs
+│   │   ├── requirements.txt               % Python Dependencies for Utilities
+│   │   ├── run_simulation.py              % CLI Entry Point for Ground-Truth Benchmarks
+│   │   └── run_workflow.py                % Automated Stability Workflow Runner (Example 2)
+│   └── README.md                          % Dataset Provenance &amp; Simulation Usage
+├── deploy/                                % Packaging &amp; Cross-Platform Distribution
+│   ├── dependencies/                      % macOS HERA_Launcher.command &amp; App Icon
+│   ├── python_assets/                     % runtime_wrapper.py, launcher.py, install_runtime.py, __init__.pyi, py.typed
+│   ├── wrappers/                          % Python-Safe MATLAB Entry Wrappers (start_ranking, run_ranking, prepare_data)
+│   ├── build_HERA_matlab.m                % Standalone Application &amp; Web Installer Build (-R -nojvm)
+│   ├── build_hera_python.m                % Compiled Python Package Build (compiler.build.pythonPackage)
+│   ├── build_and_prep_pypi.sh             % End-to-End Local PyPI Wheel/Sdist Build Script
+│   ├── package_HERA_toolbox.m             % MATLAB Toolbox (.mltbx) Packaging Script
+│   └── readme.txt                         % Bundled Standalone Runtime Quick-Start Guide
+├── docs/                                  % MkDocs Documentation Pages, Overrides &amp; Assets
+├── paper/                                 % Manuscript Sources, BibTeX &amp; Mermaid Diagrams
+├── tests/                                 % Test Entry Points, Reference Logs &amp; Python Suite
+│   ├── python/                            % Modular Python Unit Tests (8 test_*.py suites + _helpers.py, 50 tests)
+│   ├── Robustness_Report_Example/         % Reference Convergence Validation Study Outputs
+│   ├── HERA_Validation_Example.txt        % Sanitized MATLAB Validation Example Log
+│   ├── HERA_Python_Validation_Example.txt % Sanitized Python Validation Example Log
+│   └── run_HERA_tests.m                   % Top-Level MATLAB CI &amp; Coverage Entry Script
+├── setup_HERA.m                           % Developer Path Setup Script
+├── mkdocs.yml                             % Documentation Website Configuration
+├── CHANGELOG.md                           % User-Facing Version History
+├── CITATION.cff                           % Machine-Readable Citation Metadata
+├── CODE_OF_CONDUCT.md                     % Community Standards (Contributor Covenant v2.1)
+├── CONTRIBUTING.md                        % Contribution &amp; Engineering Workflow Guide
+├── license.txt                            % MIT License
+└── README.md                              % Repository Overview &amp; Quick Start
+</code></pre></div>
+<h2 id="architecture-developer-guide">Architecture &amp; Developer Guide</h2>
+<h3 id="execution-pipeline">Execution Pipeline</h3>
+<div class="highlight"><pre><span></span><code>HERA.start_ranking (CLI / JSON / runtest / convergence / prepare)
+  └── HERA.run_ranking (Programmatic API &amp; Pipeline Controller)
+        ├── HERA.run.setup_environment  (defaults via HERA.default, fail-fast guards, RNG substreams, parpool)
+        ├── HERA.load_data              (CSV/XLSX ingestion via private/read_metric_table or custom_data)
+        ├── HERA.run.execute_analysis   (thresholds, BCa CIs, calculate_ranking, Borda, cluster bootstrap, power)
+        └── HERA.run.export_results     (generate_output CSVs/JSON, generate_plots PNGs/PDFs)
+</code></pre></div>
+<p>Optional weight-free preprocessing runs upstream via <code>HERA.prepare_data</code> → <code>HERA.stats.aggregate_metrics</code> and exports a Stage 1 (<code>'M1'</code>) composite table alongside diagnostic JSON and TXT reports.</p>
+<h3 id="core-engineering-conventions">Core Engineering Conventions</h3>
+<ul>
+<li><strong>Single Source of Truth &amp; Shared Helpers</strong>: Every default and threshold lives in <code>+HERA/default.m</code> and merges via <code>HERA.start.Utils.fill_defaults</code> + <code>Utils.clean_struct</code> (never hardcode thresholds or coerce booleans with bare <code>logical(str)</code>). Keep pure validation/parsing logic in <code>HERA.start.ConfigValidator</code> / <code>HERA.start.Utils</code> and share package-scoped helpers via <code>private/</code> directories (<code>+HERA/private/</code>, <code>+HERA/+plot/private/</code>, <code>+HERA/+analysis/+convergence/private/</code>).</li>
+<li><strong>100 % Localization</strong>: All user-facing console messages, warnings, errors, plots, and report labels reside in <code>+HERA/language/en.json</code>.</li>
+<li><strong>Pure Kernels, Compatibility &amp; Resource Hygiene</strong>: Keep statistical kernels filesystem-free in <code>+HERA/+stats/</code>, preserve backward compatibility and bit-identical results across existing ranking modes by default (intentional breaking changes should be discussed and justified beforehand), use RAII <code>onCleanup</code> handles for diaries/streams/figures/temp folders, and guard non-deployed MATLAB features with <code>if ~isdeployed</code>.</li>
+<li><strong>Cross-Interface Parity (MATLAB / Standalone / Python)</strong>: Expose public entry points consistently across MATLAB, Standalone Runtime (<code>-R -nojvm</code>), and Python (<code>deploy/wrappers/</code>, <code>deploy/python_assets/runtime_wrapper.py</code>, <code>__init__.pyi</code>), enforcing <code>exitOnComplete = false</code> and non-interactive guards under <code>matlab_pysdk</code>.</li>
+<li><strong>Testing Policy</strong>: Maintain substantive invariant, guard, and contract tests across the 4 MATLAB suites (96 tests) and 8 Python suites (50 tests) without trivial coverage-chasing tests or interactive terminal mocks.</li>
+<li><strong>Local Quality Gates</strong> (required before commit / PR):</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="c">% 1. Static analysis gate (must report 0 errors, 0 warnings, 0 info)</span>
+<span class="nb">run</span><span class="p">(</span><span class="s">'.github/scripts/check_code_issues.m'</span><span class="p">);</span>
+
+<span class="c">% 2. Full 4-suite MATLAB validation + native statement coverage (96 tests)</span>
+<span class="nb">addpath</span><span class="p">(</span><span class="s">'tests'</span><span class="p">);</span>
+<span class="n">run_HERA_tests</span><span class="p">(</span><span class="nb">true</span><span class="p">);</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="c1"># 3. Inspect coverage &amp; static analysis dashboard</span>
+python3<span class="w"> </span>.github/scripts/summarize_matlab_coverage.py<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--coverage-xml<span class="w"> </span>tests/logs/coverage.xml<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--code-issues-json<span class="w"> </span>tests/logs/code_issues.json
+
+<span class="c1"># 4. Python wrapper, launcher, packaging &amp; simulation unit tests (50 tests)</span>
+python3<span class="w"> </span>-m<span class="w"> </span>unittest<span class="w"> </span>discover<span class="w"> </span>-s<span class="w"> </span>tests/python<span class="w"> </span>-v
+
+<span class="c1"># 5. Python static type checking (for deploy/python_assets/)</span>
+mypy<span class="w"> </span>deploy/python_assets/
+</code></pre></div>
+<p>Remove temporary logs and caches (<code>tests/logs/</code>, <code>__pycache__/</code>, <code>*.pyc</code>, <code>.DS_Store</code>) before committing.</p>
+<p>See <a href="../Automated_Build/">Automated Build &amp; Release</a> for packaging <code>.mltbx</code>, Standalone Runtime, and PyPI artifacts, and <a href="https://github.com/lerdmann1601/HERA-Matlab/blob/main/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a> for collaboration and commit conventions.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../Methodological_Guidelines_%26_Limitations/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Guidelines &amp; Limitations">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Guidelines & Limitations
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../Automated_Build/" class="md-footer__link md-footer__link--next" aria-label="Next: Automated Build &amp; Release">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Automated Build & Release
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.path", "navigation.footer", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.table.scroll", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
