@@ -312,7 +312,7 @@ Calling `[results, output_files] = HERA.aggregate_tasks(...)` in MATLAB (or `res
 | `summary` | `[N x 1]` struct / `list[dict]` | Rank-sorted 18-field summary table mirroring `Output/multitask_summary_<ts>.csv`. |
 | `tasks` | `[T x 1]` struct / `list[dict]` | 13-field per-task diagnostics (`N_Subjects`, `Ranking_Mode`, `Rank_Source_Used`, `B_Rank`, `Resolution_Rate`, `Resolution_Source`, `Low_Resolution_Flag`, `LOO_Kendall_Tau_b`, `LOO_Leverage`, `Low_B_Warning_Flag`). |
 | `meta` | struct / dict | Scope (`"fixed_tasks"`), version, timestamp, workflow, `rank_source_used`, `missing_models_info`, `loo_stability_pct`, `warnings`, and (in End-to-End mode) `layer1` scheduling summary. |
-| `output_files` | struct / dict | Paths to exported CSVs, `multitask_data_*.json`, `multitask_configuration.json`, 3 PNGs + top-level summary PNG, `MultiTask_Report_*.pdf`, and `MultiTask_*.txt`. |
+| `output_files` | struct / dict | Paths to exported CSVs, `multitask_data_*.json`, `multitask_configuration.json`, 4 PNGs + top-level summary PNG, `MultiTask_Report_*.pdf`, and `MultiTask_*.txt`. |
 
 ### Multi-Task Output Folder (`MultiTask_<Timestamp>/`)
 
@@ -323,6 +323,6 @@ Calling `[results, output_files] = HERA.aggregate_tasks(...)` in MATLAB (or `res
 | `Output/multitask_tasks_<ts>.csv` | Disk-backed runs | 13-column per-task diagnostic table (`Resolution_Rate`, `Resolution_Source`, `LOO_Kendall_Tau_b`, `LOO_Leverage`, warning flags). |
 | `Output/multitask_dominance_<ts>.csv` | Disk-backed runs | Rank-ordered $N \times N$ pairwise bootstrap dominance matrix $P_{\text{agg}}(i \succ j)$. |
 | `Output/multitask_data_<ts>.json` | Disk-backed runs | Machine-readable archive (`method_names`, `task_names`, cleaned `config`, `meta`, `summary`, `tasks`, `dominance_matrix`, `rank_distribution`, `task_ranks`, `task_scores`). |
-| `MultiTask_Summary_<ts>.png` & `Graphics/` | `create_reports: true` | 300 DPI PNGs for Decision View, Task Diagnostics, and Pairwise Dominance Matrix. |
-| `MultiTask_Report_<ts>.pdf` | `create_reports: true` | 3-page vector PDF consolidating all three multi-task figures. |
+| `MultiTask_Summary_<ts>.png` & `Graphics/` | `create_reports: true` | 300 DPI PNGs for Final Ranking Summary, Per-Task Performance Profile, Pairwise Dominance Matrix, and Task Diagnostics. |
+| `MultiTask_Report_<ts>.pdf` | `create_reports: true` | 4-page vector PDF consolidating all four multi-task figures. |
 | `multitask_configuration.json` & `MultiTask_<ts>.txt` | Disk-backed runs | Reproducible configuration snapshot and full console transcript (backfilled in Python SDK). |

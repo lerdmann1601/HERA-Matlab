@@ -283,7 +283,7 @@ When aggregating rankings across $T \ge 2$ independent tasks via `HERA.aggregate
 | `rng_chunk_size` | int | `500` | Integer $\ge 1$ | Logical chunk size for hardware-independent Layer-2 recombination RNG substreams. |
 | `num_workers` | int/str | `"auto"` | `"auto"` or integer $\ge 1$ | Parallel workers (`"auto"` preserves active cluster pools and respects `SLURM_CPUS_PER_TASK` / `PBS_NP` / `NSLOTS`). |
 | `scheduling_mode` | string | `"auto"` | `"auto"`, `"parallel_tasks"`, `"parallel_within_task"`, `"serial"` | Layer-1 scheduling strategy (Strategy A `parfeval`+LPT vs. Strategy B serial-with-pool vs. serial; all yield bit-identical results). |
-| `create_reports` | bool | `true` | `true` / `false` | Generate 3 Layer-2 PNG figures (`MultiTask_Summary`, `MultiTask_Task_Diagnostics`, `MultiTask_Dominance_Matrix`) and `MultiTask_Report_<ts>.pdf`. |
+| `create_reports` | bool | `true` | `true` / `false` | Generate 4 Layer-2 PNG figures (`MultiTask_Summary`, `MultiTask_Task_Profile`, `MultiTask_Dominance_Matrix`, `MultiTask_Task_Diagnostics`) and `MultiTask_Report_<ts>.pdf`. |
 | `plot_theme` | string | `"light"` | `"light"`, `"dark"`, `"colourblind light"`, `"colourblind dark"` | Figure theme applied to Layer-2 plots (and inherited by Layer-1 tasks unless overridden). |
 | `quiet_mode` | bool | `false` | `true` / `false` | Suppress formatted console summary and progress lines. |
 | `output_dir` | string | `""` | Writable path or `""` | Destination parent folder for `MultiTask_<Timestamp>/` (`""` defaults to `pwd` for file/batch modes; omit in pure in-memory mode to skip disk output). |

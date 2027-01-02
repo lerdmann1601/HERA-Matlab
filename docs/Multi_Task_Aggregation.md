@@ -281,19 +281,32 @@ MultiTask_<Timestamp>/
 │   └── multitask_data_<ts>.json             % Machine-readable archive (summary, tasks, dominance, rank_distribution, task_ranks/scores)
 ├── Graphics/                                % Created when create_reports = true (300 DPI PNG)
 │   ├── MultiTask_Summary_<ts>.png
-│   ├── MultiTask_Task_Diagnostics_<ts>.png
-│   └── MultiTask_Dominance_Matrix_<ts>.png
-├── MultiTask_Summary_<ts>.png               % Top-level copy of the main decision view
-├── MultiTask_Report_<ts>.pdf                % 3-page vector PDF consolidating all three figures
+│   ├── MultiTask_Task_Profile_<ts>.png
+│   ├── MultiTask_Dominance_Matrix_<ts>.png
+│   └── MultiTask_Task_Diagnostics_<ts>.png
+├── MultiTask_Summary_<ts>.png               % Top-level copy of the main ranking overview
+├── MultiTask_Report_<ts>.pdf                % 4-page vector PDF consolidating all four figures
 ├── multitask_configuration.json             % Reproducible configuration snapshot
 └── MultiTask_<ts>.txt                       % Full console diary log (backfilled in Python SDK)
 ```
 
-### The Three Multi-Task Figures (All 4 HERA Themes)
+### The Four Multi-Task Figures
 
-1. **`MultiTask_Summary_<ts>.png` (Decision View):** Three-panel layout combining the dynamically sized summary table (`Rank`, `CLD`, `Model`, `Score [BC-CI]`, `Worst`, `LOO`), horizontal score error bars with shadow-mode collapse markers, and area-proportional bootstrap rank bubbles with Rank-CI bars and worst-task rank markers.
-2. **`MultiTask_Task_Diagnostics_<ts>.png` (Diagnostic View):** Three aligned panels pairing the per-task HERA win-resolution bar chart ($\rho_t^{\text{win}}$ with threshold line), the model-by-task normalized score heatmap ($s_{i,t} \in [-1, +1]$ with task ranks and bordered worst-task cells), and the LOO task-leverage bar chart.
-3. **`MultiTask_Dominance_Matrix_<ts>.png` (Pairwise Dominance View):** Rank-ordered $N \times N$ matrix color-coded by dominance ($\ge 1 - \alpha/2$), indifference, and domination ($\le \alpha/2$), displaying cell percentages for $N \le 15$.
+1. **`MultiTask_Summary_<ts>.png`:** Final ranking table (`Rank`, `Group`, `Model`, `Score (CI)`, `Worst Rank`, `Leave-1-Out`), aggregate score confidence intervals with collapse alerts, and bootstrap rank frequency distributions with Rank-CIs and worst single-task ranks.
+2. **`MultiTask_Task_Profile_<ts>.png`:** Model-by-task heatmap of normalized per-task scores ($s_{i,t} \in [-1, +1]$) and per-task ranks, outlining standout worst-task drops below each model's median rank.
+3. **`MultiTask_Dominance_Matrix_<ts>.png`:** Rank-ordered $N \times N$ matrix of empirical pairwise bootstrap outranking frequencies with confidence bounds ($1 - \alpha/2$ and $\alpha/2$) and cell percentages for $N \le 15$.
+4. **`MultiTask_Task_Diagnostics_<ts>.png`:** Per-task discriminative power ($\rho_t^{\text{win}}$, percentage of model pairs separated by HERA criteria, with low-resolution threshold) and leave-one-task-out rank leverage.
+
+#### Practical Figure Scaling Limits
+
+All figures scale dynamically in physical inches (`HERA.plot.set_figure_size`, capped at 48 in / 14,400 px at 300 DPI) and automatically suppress dense text annotations above fixed readability thresholds. All exact numerical results remain available in `Output/multitask_*.csv` and `Output/multitask_data_*.json` regardless of benchmark size.
+
+| Figure | Automatic Density Thresholds | Publication-Ready (Main Text) | Readable Overview (Supplement) |
+| :--- | :--- | :--- | :--- |
+| **`MultiTask_Summary`** | Explicit ticks `1:N` for $N \le 20$ (auto-ticks above); independent of $T$. | $N \le 20\text{--}25$ | up to $N \approx 40\text{--}45$ |
+| **`MultiTask_Task_Profile`** | Cell rank labels shown for $N \le 15$ and $T \le 20$ (color heatmap + outlines above); $30^\circ$ task labels for $T > 6$. | With numbers: $N \le 15 \times T \le 20$<br>Color-only: $N \le 25 \times T \le 30$ | up to $N \approx 35 \times T \approx 40$ |
+| **`MultiTask_Dominance_Matrix`** | Cell percentages shown for $N \le 15$ (3-color matrix above); independent of $T$. | With numbers: $N \le 15$<br>Color-only: $N \le 25\text{--}30$ | up to $N \approx 40$ |
+| **`MultiTask_Task_Diagnostics`** | Integer percentages for $T > 12$; bar value labels suppressed for $T > 30$; independent of $N$. | $T \le 20\text{--}25$ | up to $T \approx 35\text{--}40$ |
 
 ---
 

@@ -106,7 +106,7 @@ HERA.start_ranking (CLI / JSON / runtest / convergence / prepare / multitask)
         ├── HERA.run.run_multitask_tasks   (End-to-End Layer 1: hybrid Strategy A parfeval+LPT / Strategy B serial-with-pool)
         ├── HERA.run.load_multitask_inputs (Zero-Recompute loader & jsondecode normalizer)
         ├── HERA.stats.aggregate_tasks     (pure Layer-2 kernel: additive/soft_veto, recombination BC-CI, Piepho CLD, LOO, rho_t^win)
-        └── HERA.run.export_multitask + HERA.plot.multitask_* (3 CSVs, JSON, 3 PNGs & MultiTask_Report.pdf)
+        └── HERA.run.export_multitask + HERA.plot.multitask_* (3 CSVs, JSON, 4 PNGs & MultiTask_Report.pdf)
 ```
 
 Optional weight-free preprocessing runs upstream via `HERA.prepare_data` → `HERA.stats.aggregate_metrics` and exports a Stage 1 (`'M1'`) composite table alongside diagnostic JSON and TXT reports.
