@@ -640,6 +640,11 @@ class HeraSmartWrapper:
             if data.dtype.kind in ("U", "S", "O"):
                 return [self._convert_numpy_to_matlab(v) for v in data.tolist()]
             if np.issubdtype(data.dtype, np.bool_):
+                if HAS_MATLAB and hasattr(matlab, "logical"):
+                    try:
+                        return matlab.logical(data.tolist())
+                    except Exception:
+                        pass
                 return data.tolist()
             return data
 

@@ -234,7 +234,15 @@ class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
         hera = self.rw.HeraSmartWrapper(_MtDummy())
         boot_t1 = np.array([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]], dtype=np.float64)
         sig_mat = np.array([[0, 1, 1], [0, 0, 1], [0, 0, 0]], dtype=np.float64)
+        sig_bool = np.array([[False, True, True], [False, False, True], [False, False, False]], dtype=bool)
         raw_df = pd.DataFrame({"A": [1.0, 2.0], "B": [3.0, 4.0], "C": [5.0, 6.0]})
+
+        # Verify bool ndarrays marshal via matlab.logical when available (run_ranking -> aggregate_tasks round-trip)
+        class _FakeMatlabLogical:
+            def __init__(self, values) -> None:
+                self.values = values
+
+        self.rw.matlab.logical = _FakeMatlabLogical
 
         cfg = {
             "mode": "soft_veto",
@@ -246,7 +254,7 @@ class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
                     "method_names": pd.Index(["A", "B", "C"]),
                     "weak_rank": [1.0, 2.0, 3.0],
                     "final_bootstrap_weak_ranks": boot_t1,
-                    "all_sig_matrices": [sig_mat],
+                    "all_sig_matrices": [sig_mat, sig_bool],
                 },
                 {
                     "name": "T2",
@@ -269,6 +277,8 @@ class TestRuntimeWrapperMarshaling(_RuntimeWrapperTestBase):
         self.assertIsInstance(sent["tasks"][0]["final_bootstrap_weak_ranks"], FakeMatlabDouble)
         self.assertIsInstance(sent["tasks"][0]["all_sig_matrices"], list)
         self.assertIsInstance(sent["tasks"][0]["all_sig_matrices"][0], FakeMatlabDouble)
+        self.assertIsInstance(sent["tasks"][0]["all_sig_matrices"][1], _FakeMatlabLogical)
+        self.assertEqual(sent["tasks"][0]["all_sig_matrices"][1].values, sig_bool.tolist())
         self.assertIsInstance(sent["tasks"][1]["custom_data"][0], FakeMatlabDouble)
         self.assertEqual(sent["tasks"][1]["result_path"], "/tmp/runs/T2/Ranking_20261230_110000")
         self.assertIsInstance(sent["tasks"][1]["manual_B_rank"], FakeMatlabDouble)
