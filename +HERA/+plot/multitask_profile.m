@@ -103,7 +103,7 @@ function [h_fig, png_path] = multitask_profile(results, styles, lang, graphics_d
         col_hi  = 0.72 * styles.colors.win  + 0.28 * col_mid;
         cell_grid_col = 0.55 * styles.colors.background + 0.45 * styles.colors.grid_color;
     else
-        col_mid = [0.97, 0.97, 0.97];
+        col_mid = 0.94 * styles.colors.background + 0.06 * styles.colors.grid_color;
         col_lo  = 0.82 * styles.colors.loss + 0.18 * styles.colors.background;
         col_hi  = 0.82 * styles.colors.win  + 0.18 * styles.colors.background;
         cell_grid_col = 0.65 * styles.colors.background + 0.35 * styles.colors.grid_color;

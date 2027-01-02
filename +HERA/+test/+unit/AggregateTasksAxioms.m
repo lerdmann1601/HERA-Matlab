@@ -138,6 +138,24 @@ classdef AggregateTasksAxioms
             testCase.verifyEqual(wr_blk3, [2; 2; 2], 'AbsTol', 1e-12, ...
                 'M1_M3B_M3B must mask M2 and M3 wins whenever higher-priority metrics are non-neutral');
 
+            % 4d-ii. Stage-3B Condorcet cycle vs. acyclic wins (M1_M3B): {1,2,3} form an M2 3-cycle and
+            % beat {4,5} acyclically (with 4>5). Cycle collapses to [2;2;2] while acyclic wins stay [4;5].
+            W2_s3c = false(5);
+            W2_s3c(1:3, 1:3) = W_cyc;
+            W2_s3c(1:3, 4:5) = true;
+            W2_s3c(4, 5) = true;
+            wr_s3c = HERA.stats.compute_weak_rank([1, 2, 3, 4, 5], {false(5), W2_s3c}, 'M1_M3B', lang);
+            testCase.verifyEqual(wr_s3c, [2; 2; 2; 4; 5], 'AbsTol', 1e-12, ...
+                'Stage 3B must collapse Condorcet cycle edges symmetrically while preserving acyclic wins');
+
+            % Non-cycle blocked backward edge in Stage 3B: M1 has 1>2 only (neutral(1,3)=true), M2 has 3>1 & 2>3.
+            % Backward W2(3,1) is acyclic in (neutral_m1 & W2) -> valid forward M2 win 2>3 stays intact.
+            W1_nb = false(3); W1_nb(1, 2) = true;
+            W2_nb = false(3); W2_nb(3, 1) = true; W2_nb(2, 3) = true;
+            wr_nb = HERA.stats.compute_weak_rank([1, 2, 3], {W1_nb, W2_nb}, 'M1_M3B', lang);
+            testCase.verifyEqual(wr_nb, [1; 2; 3], 'AbsTol', 1e-12, ...
+                'Acyclic blocked backward edge in Stage 3B must not suppress valid forward M2 win 2>3');
+
             % 4e. All 3 stages active together in M1_M2_M3 + permissive 1- and 2-metric M1_M2_M3 paths.
             % Stage 1: 1>2 (wins1=[1,0,0,0]); Stage 2: {3,4} override {1,2}; Stage 3: 4>3 on M2-neutral pair -> ord=[4,3,1,2].
             W1_all = false(4); W1_all(1, 2) = true;

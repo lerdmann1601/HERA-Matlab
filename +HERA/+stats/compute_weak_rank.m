@@ -23,13 +23,18 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
 %                    For ordered pairs (u, v) with u ranked ahead of v in final_order
 %                    (p < q), u is separated above v iff at least one active stage
 %                    provides directional HERA-win evidence supporting u > v under
-%                    that mode's exact neutrality and Stage-2 cycle-rollback rules:
+%                    that mode's exact neutrality, Stage-2 cycle-rollback, and
+%                    Stage-3 Condorcet-cycle suppression rules:
 %                      * M1_M2:      (wins1(u) > wins1(v)) | (~m2_rollback & W2(u,v))
-%                      * M1_M3A/3B:  (wins1(u) > wins1(v)) | (neutral_m1(u,v) & W2(u,v))
+%                      * M1_M3A/3B:  (wins1(u) > wins1(v)) | acyclic(neutral_m1 & W2)(u,v)
 %                      * M1_M2_M3:   (wins1(u) > wins1(v)) | (~m2_rollback & W2(u,v))
-%                                    | (neutral_m2(u,v) & W3(u,v))
-%                      * M1_M3B_M3B: (wins1(u) > wins1(v)) | (neutral_m1(u,v) & W2(u,v))
-%                                    | (neutral_m1(u,v) & neutral_m2(u,v) & W3(u,v))
+%                                    | acyclic(neutral_m2 & W3)(u,v)
+%                      * M1_M3B_M3B: (wins1(u) > wins1(v)) | acyclic(neutral_m1 & W2)(u,v)
+%                                    | acyclic(neutral_m1 & neutral_m2 & W3)(u,v)
+%                    Stage 3B adjacent swaps strictly decrease inversions and therefore
+%                    never enter an infinite loop, yet an active neutrality subgraph may
+%                    still contain a Condorcet cycle; acyclic(...) strips only edges lying
+%                    inside directed cycles (R & R') while preserving all acyclic wins.
 %                    Along final_order, computes the exact average of top-down and
 %                    bottom-up greedy neutral-block mid-ranks, guaranteeing exact
 %                    mirror invariance, column-order invariance, rank sum N*(N+1)/2,
@@ -153,8 +158,9 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
                 sep_ord = sep_ord | W2_ord;
             end
         case {'M1_M3A', 'M1_M3B'}
-            % Stage 3A/3B: M2 refines strictly under M1 neutrality.
-            sep_ord = sep_ord | (neutral_m1_ord & W2_ord);
+            % Stage 3A/3B: M2 refines strictly under M1 neutrality; strip any directed
+            % Condorcet cycle inside the active neutrality subgraph while preserving acyclic wins.
+            sep_ord = sep_ord | strip_cycle_edges(neutral_m1_ord & W2_ord);
         case 'M1_M2_M3'
             % Stage 2 global M2 swaps (unless rolled back due to an M2 cycle; Stage 3A/3B
             % adjacent swaps occur only on M2-neutral pairs, preserving tril(W2_ord, -1)).
@@ -167,14 +173,16 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
                 W3_ord = logical(all_sig_matrices{3}(ord, ord));
                 W3_ord(1:(N + 1):end) = false;
                 neutral_m2_ord = ~(W2_ord | W2_ord');
-                sep_ord = sep_ord | (neutral_m2_ord & W3_ord);
+                sep_ord = sep_ord | strip_cycle_edges(neutral_m2_ord & W3_ord);
             end
         case 'M1_M3B_M3B'
             % Strict lexicographic hierarchy: M2 acts under M1 neutrality, M3 under M1 & M2 neutrality.
             W3_ord = logical(all_sig_matrices{3}(ord, ord));
             W3_ord(1:(N + 1):end) = false;
             neutral_m2_ord = ~(W2_ord | W2_ord');
-            sep_ord = sep_ord | (neutral_m1_ord & W2_ord) | (neutral_m1_ord & neutral_m2_ord & W3_ord);
+            sep_ord = sep_ord ...
+                | strip_cycle_edges(neutral_m1_ord & W2_ord) ...
+                | strip_cycle_edges(neutral_m1_ord & neutral_m2_ord & W3_ord);
     end
     sep_ord(1:(N + 1):end) = false;
 
@@ -209,4 +217,32 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     weak_ord = 0.5 * (td_ord + bu_ord);
     weak_rank = zeros(N, 1);
     weak_rank(ord) = weak_ord;
+end
+
+function G_acyc = strip_cycle_edges(G_ord)
+% STRIP_CYCLE_EDGES - Removes edges belonging to directed Condorcet cycles while keeping acyclic wins.
+%
+% Description:
+%   A directed graph ordered along final_order with no strict lower-triangle edges
+%   (tril(G_ord, -1) all false) is already a DAG, enabling an O(N^2) fast path.
+%   When backward edges exist (e.g., an intransitive Stage-3 Condorcet cycle or a
+%   blocked non-adjacent win), Floyd-Warshall reachability R identifies strongly
+%   connected pairs (R & R') and strips only cycle-internal edges, preserving exact
+%   mirror invariance and all acyclic separation edges.
+%
+% Inputs:
+%   G_ord  - [N x N] logical directed active-win matrix ordered along final_order.
+%
+% Outputs:
+%   G_acyc - [N x N] logical directed matrix with all directed cycle edges removed.
+    G_acyc = G_ord;
+    if ~any(tril(G_ord, -1), 'all')
+        return;
+    end
+    n_nodes = size(G_ord, 1);
+    R = G_ord;
+    for k = 1:n_nodes
+        R = R | (R(:, k) & R(k, :));
+    end
+    G_acyc = G_ord & ~(R & R');
 end

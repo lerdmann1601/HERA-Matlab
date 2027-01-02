@@ -71,11 +71,11 @@ function [h_fig, png_path] = multitask_dominance(results, styles, lang, graphics
     is_dark = bg_lum < 0.5;
     if is_dark
         col_diag    = styles.win_loss.diag_color;
-        col_neutral = [0.34, 0.34, 0.34];
+        col_neutral = 0.24 * styles.colors.background + 0.76 * styles.colors.grid_color;
         border_col  = 0.55 * styles.colors.background + 0.45 * styles.colors.grid_color;
     else
         col_diag    = styles.win_loss.diag_color;
-        col_neutral = [0.76, 0.76, 0.76];
+        col_neutral = 0.52 * styles.colors.background + 0.48 * styles.colors.grid_color;
         border_col  = 0.65 * styles.colors.background + 0.35 * styles.colors.grid_color;
     end
     col_win  = styles.colors.win;
