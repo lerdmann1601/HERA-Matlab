@@ -366,6 +366,15 @@ class _DiaryMockHera:
             (run_dir / "Ranking_20261214_120002.txt").touch()
             out_stream.write("Partial header before abort\n")
             raise RuntimeError("mock matlab abort")
+        if mode == "with_stderr":
+            run_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120007"
+            run_dir.mkdir(parents=True)
+            (run_dir / "Ranking_20261214_120007.txt").touch()
+            out_stream.write("Ranking completed.\n")
+            err_stream = kwargs.get("stderr")
+            assert isinstance(err_stream, io.StringIO)
+            err_stream.write("Warning: Low data completeness.\r\n")
+            return {"meta": {"timestamp": "Ranking_20261214_120007"}}
         return {"ok": True}
 
     def start_ranking(self, *args, **kwargs):
@@ -446,6 +455,41 @@ class _DiaryMockHera:
             (mt_dir / "MultiTask_20261214_120014.txt").touch()
             out_stream.write("Partial multi-task log before abort\n")
             raise RuntimeError("mock multitask abort")
+        if mode == "stderr_only":
+            mt_dir = Path(cfg["output_dir"]) / "MultiTask_20261214_120015"
+            mt_dir.mkdir(parents=True)
+            log_path = mt_dir / "MultiTask_20261214_120015.txt"
+            log_path.touch()
+            err_stream = kwargs.get("stderr")
+            assert isinstance(err_stream, io.StringIO)
+            err_stream.write("Warning: Low-resolution task detected.\n")
+            return {
+                "meta": {"scope": "fixed_tasks", "timestamp": "20261214_120015", "output_dir": str(mt_dir)},
+                "output_files": {"log_file": str(log_path)},
+            }
+        if mode == "e2e_abort_with_task_logs":
+            mt_dir = Path(cfg["output_dir"]) / "MultiTask_20261214_120016"
+            t1_dir = mt_dir / "Tasks" / "Organ_Liver" / "Ranking_20261214_120016"
+            t2_dir = mt_dir / "Tasks" / "Organ_Brain"
+            t1_dir.mkdir(parents=True)
+            t2_dir.mkdir(parents=True)
+            (t1_dir / "Ranking_20261214_120016.txt").write_text("TASK_1_ISOLATED_LOG\n", encoding="utf-8")
+            (t2_dir / "Ranking_Error_20261214_120016.txt").write_text("[HERA:InvalidRankingMode]\n", encoding="utf-8")
+            (mt_dir / "MultiTask_20261214_120016.txt").touch()
+            # Also plant a decoy newly created 0-byte Ranking_* in base to verify MultiTask priority
+            decoy_dir = Path(cfg["output_dir"]) / "Ranking_20261214_120016"
+            decoy_dir.mkdir(parents=True)
+            (decoy_dir / "Ranking_20261214_120016.txt").touch()
+            out_stream.write(
+                " -> Running Task 1/2: Organ_Liver...\n"
+                " <- Finished Task 1/2: Organ_Liver.\n"
+                " -> Running Task 2/2: Organ_Brain...\n"
+                "[HERA:MultiTask:TaskFailed] Layer-1 execution failed for task \"Organ_Brain\"\n"
+            )
+            err_stream = kwargs.get("stderr")
+            assert isinstance(err_stream, io.StringIO)
+            err_stream.write("Warning: Task 2 aborted.\n")
+            raise RuntimeError("mock multitask task2 abort")
         return {"ok": True}
 
 
@@ -597,6 +641,40 @@ class TestRuntimeWrapperDiaryBackfill(_RuntimeWrapperTestBase):
             (self.base / "MultiTask_20261214_120010_1" / "MultiTask_20261214_120010_1.txt").read_text(encoding="utf-8"),
         )
         self.assertIn(self.base, self.rw._collect_base_dirs_from_start_args(("multitask", f"  {mt_cfg_json}  ")))
+
+    def test_stderr_backfill_and_multitask_task_log_isolation_on_abort(self) -> None:
+        """Verifies MATLAB ``stderr`` warnings are backfilled and MultiTask aborts prioritize ``MultiTask_*.txt``."""
+        # 1. Combined stdout + stderr backfill on run_ranking
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.hera.run_ranking({"test_case": "with_stderr", "output_dir": str(self.base)}, nargout=1)
+        log_stderr = (self.base / "Ranking_20261214_120007" / "Ranking_20261214_120007.txt").read_text(encoding="utf-8")
+        self.assertEqual(log_stderr, "Ranking completed.\n\n--- MATLAB stderr ---\nWarning: Low data completeness.\n")
+
+        # 2. stderr-only backfill (empty stdout, e.g. quiet_mode=True with MATLAB warning)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.hera.aggregate_tasks({"test_case": "stderr_only", "output_dir": str(self.base)}, nargout=1)
+        log_stderr_only = (self.base / "MultiTask_20261214_120015" / "MultiTask_20261214_120015.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(log_stderr_only, "--- MATLAB stderr ---\nWarning: Low-resolution task detected.\n")
+
+        # 3. End-to-end abort: isolated task logs stay untouched and MultiTask_*.txt is prioritized over Ranking_*.txt
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "mock multitask task2 abort"):
+                self.hera.aggregate_tasks(
+                    {"test_case": "e2e_abort_with_task_logs", "output_dir": str(self.base)}, nargout=1
+                )
+        mt_dir = self.base / "MultiTask_20261214_120016"
+        mt_log = (mt_dir / "MultiTask_20261214_120016.txt").read_text(encoding="utf-8")
+        self.assertIn("HERA:MultiTask:TaskFailed", mt_log)
+        self.assertIn("--- MATLAB stderr ---\nWarning: Task 2 aborted.\n", mt_log)
+        self.assertEqual(
+            (mt_dir / "Tasks" / "Organ_Liver" / "Ranking_20261214_120016" / "Ranking_20261214_120016.txt").read_text(
+                encoding="utf-8"
+            ),
+            "TASK_1_ISOLATED_LOG\n",
+        )
+        self.assertEqual((self.base / "Ranking_20261214_120016" / "Ranking_20261214_120016.txt").stat().st_size, 0)
 
 
 if __name__ == "__main__":

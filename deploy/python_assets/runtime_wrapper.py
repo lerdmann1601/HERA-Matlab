@@ -53,6 +53,13 @@ _DIARY_GLOB_PATTERNS: Tuple[str, ...] = (
     "Robustness_Report_*/conv_log_*.txt",
     "conv_log_*.txt",
 )
+_MULTITASK_DIARY_GLOB_PATTERNS: Tuple[str, ...] = (
+    "MultiTask_*/MultiTask_*.txt",
+    "Ranking_*/Ranking_*.txt",
+    "HERA_Validation_*.txt",
+    "Robustness_Report_*/conv_log_*.txt",
+    "conv_log_*.txt",
+)
 
 
 class _TeeStringIO(io.StringIO):
@@ -139,20 +146,33 @@ def _backfill_empty_diary_log(
     call_start_ts: float,
     base_dirs: Sequence[Path],
     result: Any = None,
+    stderr_text: str = "",
+    prefer_multitask: bool = False,
 ) -> Optional[Path]:
     """
-    Writes captured MATLAB stdout into the 0-byte ``diary`` file created during a
-    Python-SDK run (``Ranking_*.txt``, ``MultiTask_*.txt``, ``HERA_Validation_*.txt``,
-    or ``conv_log_*.txt``).
+    Writes captured MATLAB stdout (and any non-empty stderr warnings/diagnostics) into
+    the 0-byte ``diary`` file created during a Python-SDK run (``Ranking_*.txt``,
+    ``MultiTask_*.txt``, ``HERA_Validation_*.txt``, or ``conv_log_*.txt``).
 
     Safety guarantees:
     - Never creates new files; only populates an existing 0-byte file created by MATLAB.
-    - Never overwrites non-empty files (safe if a future MATLAB Runtime populates ``diary``).
+    - Never overwrites non-empty files (safe if a future MATLAB Runtime populates ``diary``
+      or if MATLAB already persisted isolated per-task ``Tasks/*/Ranking_*/*.txt`` logs).
     - Never touches stale 0-byte files from earlier runs (verified via timestamp / exact path).
     - Never raises I/O errors that could mask a completed ranking result.
     """
-    if not captured_text:
+    norm_stdout = captured_text.replace("\r\n", "\n") if captured_text else ""
+    norm_stderr = stderr_text.replace("\r\n", "\n") if stderr_text else ""
+    if not norm_stdout and not norm_stderr:
         return None
+
+    if norm_stdout and norm_stderr:
+        sep = "" if norm_stdout.endswith("\n") else "\n"
+        normalized_text = f"{norm_stdout}{sep}\n--- MATLAB stderr ---\n{norm_stderr}"
+    elif norm_stdout:
+        normalized_text = norm_stdout
+    else:
+        normalized_text = f"--- MATLAB stderr ---\n{norm_stderr}"
 
     exact_candidates: List[Path] = []
 
@@ -187,15 +207,15 @@ def _backfill_empty_diary_log(
     for match in _LOG_FILE_LINE_RE.finditer(captured_text):
         exact_candidates.append(Path(match.group(1).strip()))
 
-    # 3. Exact run folder printed by run_ranking.m or aggregate_tasks.m ('... "path/to/Ranking_<ts>"' / 'MultiTask_<ts>')
-    for match in _RANKING_DIR_QUOTED_RE.finditer(captured_text):
-        run_dir = Path(match.group(1).strip())
-        exact_candidates.append(run_dir / f"{run_dir.name}.txt")
+    # 3. Exact run folder printed by aggregate_tasks.m or run_ranking.m
+    #    Prioritize MultiTask_<ts> over Ranking_<ts> so outer logs are matched first.
     for match in _MULTITASK_DIR_QUOTED_RE.finditer(captured_text):
         run_dir = Path(match.group(1).strip())
         exact_candidates.append(run_dir / f"{run_dir.name}.txt")
+    for match in _RANKING_DIR_QUOTED_RE.finditer(captured_text):
+        run_dir = Path(match.group(1).strip())
+        exact_candidates.append(run_dir / f"{run_dir.name}.txt")
 
-    normalized_text = captured_text.replace("\r\n", "\n")
     seen: Set[str] = set()
     for candidate in exact_candidates:
         key = str(candidate)
@@ -217,6 +237,7 @@ def _backfill_empty_diary_log(
     min_mtime = call_start_ts - 2.0
     fallback_matches: List[Tuple[float, Path]] = []
     seen_dirs: Set[str] = set()
+    glob_patterns = _MULTITASK_DIARY_GLOB_PATTERNS if prefer_multitask else _DIARY_GLOB_PATTERNS
     for base in search_dirs:
         dir_key = str(base)
         if dir_key in seen_dirs:
@@ -225,7 +246,7 @@ def _backfill_empty_diary_log(
         try:
             if not base.is_dir():
                 continue
-            for pattern in _DIARY_GLOB_PATTERNS:
+            for pattern in glob_patterns:
                 for path in base.glob(pattern):
                     try:
                         st = path.stat()
@@ -237,7 +258,13 @@ def _backfill_empty_diary_log(
             continue
 
     if fallback_matches:
-        fallback_matches.sort(key=lambda item: item[0], reverse=True)
+        if prefer_multitask:
+            fallback_matches.sort(
+                key=lambda item: (item[1].name.startswith("MultiTask_"), item[0]),
+                reverse=True,
+            )
+        else:
+            fallback_matches.sort(key=lambda item: item[0], reverse=True)
         target_log = fallback_matches[0][1]
         try:
             target_log.write_text(normalized_text, encoding="utf-8")
@@ -345,15 +372,21 @@ class HeraSmartWrapper:
         call_kwargs = dict(kwargs)
         is_async = bool(call_kwargs.get("background") or call_kwargs.get("async"))
         tee: Optional[_TeeStringIO] = None
+        tee_err: Optional[_TeeStringIO] = None
         call_start = time.time()
         base_dirs: List[Path] = []
+        is_multitask_call = any(
+            str(args[idx]).strip().lower() == "multitask"
+            for idx in range(0, len(args) - 1, 2)
+        )
 
         if "stdout" not in call_kwargs and not is_async:
             tee = _TeeStringIO("stdout")
             call_kwargs["stdout"] = tee
             base_dirs = _collect_base_dirs_from_start_args(args)
         if "stderr" not in call_kwargs and not is_async:
-            call_kwargs["stderr"] = _TeeStringIO("stderr")
+            tee_err = _TeeStringIO("stderr")
+            call_kwargs["stderr"] = tee_err
 
         try:
             return self._hera.start_ranking(*converted_args, **call_kwargs)
@@ -363,6 +396,8 @@ class HeraSmartWrapper:
                     tee.getvalue(),
                     call_start_ts=call_start,
                     base_dirs=base_dirs,
+                    stderr_text=tee_err.getvalue() if tee_err is not None else "",
+                    prefer_multitask=is_multitask_call,
                 )
 
     def run_ranking(self, userInput: Dict[str, Any], **kwargs: Any) -> Any:
@@ -390,6 +425,7 @@ class HeraSmartWrapper:
         call_kwargs = dict(kwargs)
         is_async = bool(call_kwargs.get("background") or call_kwargs.get("async"))
         tee: Optional[_TeeStringIO] = None
+        tee_err: Optional[_TeeStringIO] = None
         call_start = time.time()
         base_dirs: List[Path] = []
 
@@ -401,7 +437,8 @@ class HeraSmartWrapper:
                 base_dirs.append(Path(raw_out).expanduser())
             base_dirs.append(Path.cwd())
         if "stderr" not in call_kwargs and not is_async:
-            call_kwargs["stderr"] = _TeeStringIO("stderr")
+            tee_err = _TeeStringIO("stderr")
+            call_kwargs["stderr"] = tee_err
 
         result: Any = None
         try:
@@ -417,6 +454,7 @@ class HeraSmartWrapper:
                     call_start_ts=call_start,
                     base_dirs=base_dirs,
                     result=result,
+                    stderr_text=tee_err.getvalue() if tee_err is not None else "",
                 )
 
     def prepare_data(self, inputConfig: Union[Dict[str, Any], str, Path], **kwargs: Any) -> Any:
@@ -491,6 +529,7 @@ class HeraSmartWrapper:
         call_kwargs = dict(kwargs)
         is_async = bool(call_kwargs.get("background") or call_kwargs.get("async"))
         tee: Optional[_TeeStringIO] = None
+        tee_err: Optional[_TeeStringIO] = None
         call_start = time.time()
         base_dirs: List[Path] = []
 
@@ -514,7 +553,8 @@ class HeraSmartWrapper:
                     base_dirs.append(cfg_out)
             base_dirs.append(Path.cwd())
         if "stderr" not in call_kwargs and not is_async:
-            call_kwargs["stderr"] = _TeeStringIO("stderr")
+            tee_err = _TeeStringIO("stderr")
+            call_kwargs["stderr"] = tee_err
 
         result: Any = None
         try:
@@ -529,6 +569,8 @@ class HeraSmartWrapper:
                     call_start_ts=call_start,
                     base_dirs=base_dirs,
                     result=result,
+                    stderr_text=tee_err.getvalue() if tee_err is not None else "",
+                    prefer_multitask=True,
                 )
 
     def _convert_matlab_to_python(self, data: Any) -> Any:
