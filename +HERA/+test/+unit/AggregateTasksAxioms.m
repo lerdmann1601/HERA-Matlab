@@ -100,11 +100,68 @@ classdef AggregateTasksAxioms
             wr_pool_m = HERA.stats.compute_weak_rank([4, 3, 2, 1], {W_p1', W_p2'}, 'M1_POOLED', lang);
             testCase.verifyEqual(wr_pool_m, 5 - wr_pool, 'AbsTol', 1e-12);
 
-            %% 4. Single-Model Edge Case & Input Guards
+            %% 4. Stage-2/3 Directional Semantics, Neutrality Gating & Cycle Rollback
+            % 4a. M1_M2 override + collateral swap: M1 has 1>2>3 (wins=[2,1,0]), M2 only overrides 3>1 -> ord=[3,2,1].
+            % Only W2(3,1) supports final_order; contradictory M1 wins on (3,2)/(2,1) must not create false separation.
+            W1_ov = triu(true(3), 1);
+            W2_ov = false(3); W2_ov(3, 1) = true;
+            wr_ov = HERA.stats.compute_weak_rank([3, 2, 1], {W1_ov, W2_ov}, 'M1_M2', lang);
+            testCase.verifyEqual(wr_ov, [2.75; 2.0; 1.25], 'AbsTol', 1e-12, ...
+                'M1_M2 directional separation must honor M2 override without counting contradictory M1 wins');
+
+            % 4b. Stage-2 cycle rollback (M1_M2 & M1_M2_M3): M1 neutral, M2 is a 3-cycle rolled back to [1,2,3].
+            % Backward edge in tril(W2_ord,-1) detects rollback -> tied [2;2;2] in M1_M2; M3 still separates M2-neutral pair.
+            wr_rb2 = HERA.stats.compute_weak_rank([1, 2, 3], {false(3), W_cyc}, 'M1_M2', lang);
+            testCase.verifyEqual(wr_rb2, [2; 2; 2], 'AbsTol', 1e-12, ...
+                'Rolled-back M2 cycle on neutral M1 must collapse to uniform mid-ranks');
+            W2_rb4 = false(4); W2_rb4(1:3, 1:3) = W_cyc;
+            W3_rb4 = false(4); W3_rb4(3, 4) = true; % Pair (3,4) is M2-neutral -> Stage 3 still active
+            wr_rb3 = HERA.stats.compute_weak_rank([1, 2, 3, 4], {false(4), W2_rb4, W3_rb4}, 'M1_M2_M3', lang);
+            testCase.verifyTrue(wr_rb3(3) < wr_rb3(4) && wr_rb3(1) == wr_rb3(2), ...
+                'M1_M2_M3 rollback must suppress rolled-back M2 cycle while keeping M2-neutral M3 separation');
+
+            % 4c. Stage-3A directional guard: has_moved leaves 1 ahead of 3 in [2,1,3] despite W2(3,1)=true.
+            W2_3a = false(3); W2_3a(2, 1) = true; W2_3a(3, 1) = true;
+            wr_3a = HERA.stats.compute_weak_rank([2, 1, 3], {false(3), W2_3a}, 'M1_M3A', lang);
+            testCase.verifyEqual(wr_3a, [2.5; 1.0; 2.5], 'AbsTol', 1e-12, ...
+                'Stage 3A must not reward model 1 over model 3 using backward win W2(3,1)');
+
+            % 4d. Strict neutrality gating (M1_M3A, M1_M3B, M1_M3B_M3B): blocked M2 on non-neutral M1 cycle must not separate.
+            W2_blk = false(3); W2_blk(1, 2) = true;
+            for mode_n = {'M1_M3A', 'M1_M3B'}
+                wr_blk = HERA.stats.compute_weak_rank([1, 2, 3], {W_cyc, W2_blk}, mode_n{1}, lang);
+                testCase.verifyEqual(wr_blk, [2; 2; 2], 'AbsTol', 1e-12, ...
+                    sprintf('%s must mask M2 wins on non-neutral M1 pairs', mode_n{1}));
+            end
+            W3_blk = false(3); W3_blk(2, 3) = true;
+            wr_blk3 = HERA.stats.compute_weak_rank([1, 2, 3], {W_cyc, W2_blk, W3_blk}, 'M1_M3B_M3B', lang);
+            testCase.verifyEqual(wr_blk3, [2; 2; 2], 'AbsTol', 1e-12, ...
+                'M1_M3B_M3B must mask M2 and M3 wins whenever higher-priority metrics are non-neutral');
+
+            % 4e. All 3 stages active together in M1_M2_M3 + permissive 1- and 2-metric M1_M2_M3 paths.
+            % Stage 1: 1>2 (wins1=[1,0,0,0]); Stage 2: {3,4} override {1,2}; Stage 3: 4>3 on M2-neutral pair -> ord=[4,3,1,2].
+            W1_all = false(4); W1_all(1, 2) = true;
+            W2_all = false(4); W2_all(3:4, 1:2) = true;
+            W3_all = false(4); W3_all(4, 3) = true;
+            wr_all = HERA.stats.compute_weak_rank([4, 3, 1, 2], {W1_all, W2_all, W3_all}, 'M1_M2_M3', lang);
+            testCase.verifyEqual(wr_all, [3; 4; 2; 1], 'AbsTol', 1e-12, ...
+                'M1_M2_M3 must combine Stage 1, Stage 2 override, and Stage 3 refinement cleanly');
+            testCase.verifyEqual(HERA.stats.compute_weak_rank([1, 2, 3], {W1_ov}, 'M1_M2_M3', lang), [1; 2; 3], 'AbsTol', 1e-12);
+            testCase.verifyEqual(HERA.stats.compute_weak_rank([3, 2, 1], {W1_ov, W2_ov}, 'M1_M2_M3', lang), wr_ov, 'AbsTol', 1e-12);
+
+            %% 5. Single-Model Edge Case & Input Guards
             testCase.verifyEqual(HERA.stats.compute_weak_rank(1, {false(1)}, 'M1', lang), 1);
             testCase.verifyError(@() HERA.stats.compute_weak_rank([1, 1, 2], {false(3)}, 'M1', lang), ...
                 'HERA:Stats:ComputeWeakRank:InvalidOrder');
             testCase.verifyError(@() HERA.stats.compute_weak_rank([1, 2, 3], {false(2)}, 'M1', lang), ...
+                'HERA:Stats:ComputeWeakRank:InvalidMatrices');
+            testCase.verifyError(@() HERA.stats.compute_weak_rank([1, 2], {[0, NaN; 0, 0]}, 'M1', lang), ...
+                'HERA:Stats:ComputeWeakRank:InvalidMatrices');
+            testCase.verifyError(@() HERA.stats.compute_weak_rank([1, 2], {false(2)}, 'M1_M2', lang), ...
+                'HERA:Stats:ComputeWeakRank:InvalidMatrices');
+            testCase.verifyError(@() HERA.stats.compute_weak_rank([1, 2], {false(2), false(2)}, 'M1_M3B_M3B', lang), ...
+                'HERA:Stats:ComputeWeakRank:InvalidMatrices');
+            testCase.verifyError(@() HERA.stats.compute_weak_rank([1, 2], {false(2)}, 'M1_POOLED', lang), ...
                 'HERA:Stats:ComputeWeakRank:InvalidMatrices');
             testCase.verifyError(@() HERA.stats.compute_weak_rank([1, 2], {false(2)}, 'INVALID_MODE', lang), ...
                 'HERA:Stats:ComputeWeakRank:InvalidMode');

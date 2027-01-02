@@ -29,15 +29,20 @@ Choose the HERA workflow that matches your study design:
 
 HERA's single-task ranking (`HERA.calculate_ranking`) produces strict integer rankings `1..N` (`final_rank`, `final_bootstrap_ranks`) via deterministic tie-breakers even when no pairwise comparisons pass HERA's significance and effect-size criteria. On a pure-noise task, arbitrary tie-breaking into rank $N$ would otherwise trigger false collapse penalties during multi-task aggregation.
 
-To prevent this without modifying single-task ranking behavior, `HERA.stats.compute_weak_rank` derives **symmetric weak-order mid-ranks** identically for both the point estimate (`weak_rank`) and every bootstrap draw (`final_bootstrap_weak_ranks`):
+To prevent this without modifying single-task ranking behavior, `HERA.stats.compute_weak_rank` derives **symmetric weak-order mid-ranks** identically for both the point estimate (`weak_rank`) and every bootstrap draw (`final_bootstrap_weak_ranks`). The ordering itself (`final_order`) always comes unchanged from the complete Stage 1 $\to$ Stage 2 $\to$ Stage 3 execution of `HERA.calculate_ranking` (so Stage 2 global overrides and Stage 3 refinements remain fully intact); `compute_weak_rank` only collapses contiguous candidates along `final_order` that lack directional HERA-win evidence from any active stage:
 
 * **`M1`:** Mid-ranks (`tiedrank`) of negated Stage 1 HERA win counts (preserving exact symmetry on Condorcet 3-cycles).
-* **`M1_POOLED`:** Mid-ranks of negated pooled Copeland net-win scores (`Wins - Losses` summed across metrics).
-* **Multi-stage modes (`M1_M2`, `M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`):** Two models $(u, v)$ are statistically separated iff their Stage 1 HERA win counts differ or at least one secondary/tertiary metric ($m \ge 2$) establishes a conjunctive HERA win between them:
+* **`M1_POOLED`:** Mid-ranks of negated pooled Copeland net-win scores (`Wins - Losses` summed equally across all metrics).
+* **Multi-stage modes (`M1_M2`, `M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`):** For any ordered pair $(u, v)$ with $u$ ranked ahead of $v$ in `final_order` ($p < q$), $u$ is statistically separated above $v$ iff at least one active stage in `ranking_mode` provides directional HERA-win evidence supporting $u \succ v$ under that mode's exact neutrality and Stage-2 rollback semantics (with $\text{neutral}_{M_k}(u,v) \equiv \neg W_k(u,v) \land \neg W_k(v,u)$ and exact Stage-2 cycle-rollback detection $\text{m2\_rb} \equiv \exists\, q' > p' : W_2(\text{ord}(q'), \text{ord}(p'))$):
 
-  $$\text{separated}(u, v) \iff \text{wins}_1(u) \neq \text{wins}_1(v) \;\lor\; \exists\, m \ge 2 : \bigl(W_m(u, v) \lor W_m(v, u)\bigr)$$
+  | Ranking Mode | Directional Separation Supporting $u = \text{ord}(p)$ over $v = \text{ord}(q)$ ($p < q$) |
+  | :--- | :--- |
+  | **`M1_M2`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\neg\text{m2\_rb} \land W_2(u, v))$ |
+  | **`M1_M3A` / `M1_M3B`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\text{neutral}_{M_1}(u, v) \land W_2(u, v))$ |
+  | **`M1_M2_M3`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\neg\text{m2\_rb} \land W_2(u, v)) \;\lor\; (\text{neutral}_{M_2}(u, v) \land W_3(u, v))$ |
+  | **`M1_M3B_M3B`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\text{neutral}_{M_1}(u, v) \land W_2(u, v)) \;\lor\; (\text{neutral}_{M_1}(u, v) \land \text{neutral}_{M_2}(u, v) \land W_3(u, v))$ |
 
-  Along `final_order`, `compute_weak_rank` takes the exact average of top-down and bottom-up greedy neutral-block mid-ranks (where each block contains only mutually unseparated candidates).
+  Along `final_order`, `compute_weak_rank` takes the exact average of top-down and bottom-up greedy neutral-block mid-ranks (where each block contains only mutually unseparated candidates). Thus Stage 2 overrides and Stage 3 refinements separate models even when Stage 1 is completely neutral, while blocked secondary metrics, Stage-2 cycle rollbacks, and unexecuted Stage-3A wins cannot create spurious separation.
 
 **Mathematical Guarantees:**
 

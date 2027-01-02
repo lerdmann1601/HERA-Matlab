@@ -13,14 +13,23 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
 %   (all-neutral tasks map to (N + 1) / 2 and never trigger false-positive
 %   soft-veto penalties during multi-task aggregation).
 %
-%   Mode-specific separation rules:
+%   Mode-specific separation rules (evaluated strictly along final_order, which
+%   already reflects all Stage 1 -> Stage 2 -> Stage 3 overrides and swaps):
 %     - 'M1':        tiedrank(-metric1_wins) directly on Stage-1 win counts
 %                    (exact symmetry under Condorcet cycles).
 %     - 'M1_POOLED': tiedrank(-pooled_net_scores) where pooled_net_scores =
 %                    sum_m (wins_m - losses_m) across all active metrics.
 %     - Multi-stage ('M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'):
-%                    Pair (u, v) is separated iff metric1_wins(u) ~= metric1_wins(v)
-%                    or any metric m >= 2 has a HERA win between u and v.
+%                    For ordered pairs (u, v) with u ranked ahead of v in final_order
+%                    (p < q), u is separated above v iff at least one active stage
+%                    provides directional HERA-win evidence supporting u > v under
+%                    that mode's exact neutrality and Stage-2 cycle-rollback rules:
+%                      * M1_M2:      (wins1(u) > wins1(v)) | (~m2_rollback & W2(u,v))
+%                      * M1_M3A/3B:  (wins1(u) > wins1(v)) | (neutral_m1(u,v) & W2(u,v))
+%                      * M1_M2_M3:   (wins1(u) > wins1(v)) | (~m2_rollback & W2(u,v))
+%                                    | (neutral_m2(u,v) & W3(u,v))
+%                      * M1_M3B_M3B: (wins1(u) > wins1(v)) | (neutral_m1(u,v) & W2(u,v))
+%                                    | (neutral_m1(u,v) & neutral_m2(u,v) & W3(u,v))
 %                    Along final_order, computes the exact average of top-down and
 %                    bottom-up greedy neutral-block mid-ranks, guaranteeing exact
 %                    mirror invariance, column-order invariance, rank sum N*(N+1)/2,
@@ -70,7 +79,8 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     num_metrics = numel(all_sig_matrices);
     for m = 1:num_metrics
         Wm = all_sig_matrices{m};
-        if ~(islogical(Wm) || (isnumeric(Wm) && isreal(Wm))) || ~ismatrix(Wm) || ~isequal(size(Wm), [N, N])
+        if ~(islogical(Wm) || (isnumeric(Wm) && isreal(Wm) && all(isfinite(Wm), 'all'))) || ...
+                ~ismatrix(Wm) || ~isequal(size(Wm), [N, N])
             error('HERA:Stats:ComputeWeakRank:InvalidMatrices', '%s', lang.multitask.err_invalid_weak_rank_input);
         end
     end
@@ -82,6 +92,16 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     end
     mode_str = char(ranking_mode);
 
+    % Enforce exact metric-count compatibility matching HERA.calculate_ranking
+    % (M1_M2_M3 intentionally remains permissive for 1-3 metrics so shared configs work seamlessly).
+    if any(strcmp(mode_str, {'M1_M2', 'M1_M3A', 'M1_M3B'})) && num_metrics ~= 2
+        error('HERA:Stats:ComputeWeakRank:InvalidMatrices', lang.errors.invalid_ranking_mode_metric_count, mode_str, 2, num_metrics);
+    elseif strcmp(mode_str, 'M1_M3B_M3B') && num_metrics ~= 3
+        error('HERA:Stats:ComputeWeakRank:InvalidMatrices', lang.errors.invalid_ranking_mode_metric_count, mode_str, 3, num_metrics);
+    elseif strcmp(mode_str, 'M1_POOLED') && num_metrics < 2
+        error('HERA:Stats:ComputeWeakRank:InvalidMatrices', lang.errors.invalid_ranking_mode_min_metrics, mode_str, 2, num_metrics);
+    end
+
     if N == 1
         weak_rank = 1;
         return;
@@ -89,7 +109,7 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
 
     %% 2. Mode-Specific Weak-Order Mid-Rank Computation
     % Clear diagonal defensively so self-comparisons can never inflate win/loss counts.
-    if strcmp(mode_str, 'M1')
+    if strcmp(mode_str, 'M1') || (strcmp(mode_str, 'M1_M2_M3') && num_metrics == 1)
         W1 = logical(all_sig_matrices{1});
         W1(1:(N + 1):end) = false;
         % Negate win counts so tiedrank assigns Rank 1 to the highest win count;
@@ -111,23 +131,54 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
         return;
     end
 
-    % Multi-stage modes ('M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'):
-    % Pair (u, v) is separated iff Stage-1 win counts differ or any secondary/tertiary
-    % metric establishes a conjunctive HERA win between u and v in either direction.
-    W1 = logical(all_sig_matrices{1});
-    W1(1:(N + 1):end) = false;
-    m1_wins = sum(W1, 2);
-    separated = (m1_wins ~= m1_wins');
-    for m = 2:num_metrics
-        Wm = logical(all_sig_matrices{m});
-        separated = separated | Wm | Wm';
+    % Multi-stage modes ('M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3' with >=2 metrics, 'M1_M3B_M3B'):
+    % Reorder conjunctive HERA win matrices along final_order (Rank 1 .. Rank N).
+    % For p < q (u = ord(p) ranked ahead of v = ord(q)), sep_ord(p, q) is true iff at least
+    % one active stage provides directional HERA-win evidence supporting u > v under that
+    % mode's exact neutrality and Stage-2 cycle-rollback rules.
+    W1_ord = logical(all_sig_matrices{1}(ord, ord));
+    W1_ord(1:(N + 1):end) = false;
+    m1_wins_ord = sum(W1_ord, 2);
+    sep_ord = (m1_wins_ord > m1_wins_ord');
+
+    W2_ord = logical(all_sig_matrices{2}(ord, ord));
+    W2_ord(1:(N + 1):end) = false;
+    neutral_m1_ord = ~(W1_ord | W1_ord');
+
+    switch mode_str
+        case 'M1_M2'
+            % Stage 2 global M2 swaps: any backward W2 edge in tril(W2_ord, -1) is an exact
+            % IFF indicator that Stage 2 rolled back to Stage 1 due to an M2 cycle.
+            if ~any(tril(W2_ord, -1), 'all')
+                sep_ord = sep_ord | W2_ord;
+            end
+        case {'M1_M3A', 'M1_M3B'}
+            % Stage 3A/3B: M2 refines strictly under M1 neutrality.
+            sep_ord = sep_ord | (neutral_m1_ord & W2_ord);
+        case 'M1_M2_M3'
+            % Stage 2 global M2 swaps (unless rolled back due to an M2 cycle; Stage 3A/3B
+            % adjacent swaps occur only on M2-neutral pairs, preserving tril(W2_ord, -1)).
+            if ~any(tril(W2_ord, -1), 'all')
+                sep_ord = sep_ord | W2_ord;
+            end
+            % Stage 3A/3B (when 3 metrics are present): M3 acts under M2 neutrality
+            % (3B's neutral_m1 & neutral_m2 is a strict subset of neutral_m2).
+            if num_metrics >= 3
+                W3_ord = logical(all_sig_matrices{3}(ord, ord));
+                W3_ord(1:(N + 1):end) = false;
+                neutral_m2_ord = ~(W2_ord | W2_ord');
+                sep_ord = sep_ord | (neutral_m2_ord & W3_ord);
+            end
+        case 'M1_M3B_M3B'
+            % Strict lexicographic hierarchy: M2 acts under M1 neutrality, M3 under M1 & M2 neutrality.
+            W3_ord = logical(all_sig_matrices{3}(ord, ord));
+            W3_ord(1:(N + 1):end) = false;
+            neutral_m2_ord = ~(W2_ord | W2_ord');
+            sep_ord = sep_ord | (neutral_m1_ord & W2_ord) | (neutral_m1_ord & neutral_m2_ord & W3_ord);
     end
-    separated(1:(N + 1):end) = false;
+    sep_ord(1:(N + 1):end) = false;
 
-    % Reorder symmetric separation matrix along final_order (Rank 1 .. Rank N).
-    sep_ord = separated(ord, ord);
-
-    % Top-down greedy neutral-block partition along final_order:
+    % Top-down greedy neutral-block partition along final_order (reads strict upper triangle p < q):
     % Extend the current block as long as the incoming candidate has zero separation
     % edges to all existing block members; close and assign exact block mid-rank on conflict.
     td_ord = zeros(1, N);
