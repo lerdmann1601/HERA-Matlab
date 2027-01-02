@@ -12,8 +12,8 @@ HERA-Matlab/
 │   │   │   └── private/                   % Shared Convergence Helpers (3 files)
 │   │   └── convergence_analysis.m         % Monte Carlo Robustness Study Controller
 │   ├── +output/                           % Console Tables, CSV Logs/Tables & JSON Export (8 files)
-│   ├── +plot/                             % High-Resolution, Theme-Aware Figures & Sizing (17 files)
-│   │   └── private/                       % Shared Plot & Convergence-Pair Helpers (5 files)
+│   ├── +plot/                             % High-Resolution, Theme-Aware Figures & Sizing (18 files)
+│   │   └── private/                       % Shared Plot & Convergence-Pair Helpers (7 files)
 │   ├── +run/                              % Setup, RAM/Batch Sizing, Execution, Multi-Task & Export (11 files)
 │   ├── +start/                            % CLI Wizards, ConfigValidator & Shared Utils (10 files)
 │   ├── +stats/                            % Pure, Filesystem-Free Statistical Kernels (9 files)

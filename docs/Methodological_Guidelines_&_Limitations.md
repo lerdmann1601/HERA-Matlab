@@ -184,7 +184,7 @@ maintain methodological robustness, interpretability, and visual legibility:
 
 ---
 
-## Multi-Task Aggregation (`fixed_tasks` Scope)
+## Multi-Task Aggregation (Fixed-Task Scope)
 
 `HERA.aggregate_tasks` extends HERA across $T \ge 2$ independent benchmark tasks while keeping all task contributions weight-free and leaving HERA's single-task ranking rules unmodified (see [Multi-Task Aggregation](Multi_Task_Aggregation.md)). Keep the following methodological boundaries in mind when interpreting multi-task outputs:
 

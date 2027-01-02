@@ -319,7 +319,9 @@ Ranking_<Timestamp>/
 └── configuration.json                % Reusable configuration file to reproduce the run
 ```
 
-For multi-task aggregation runs (`HERA.aggregate_tasks`), HERA writes a matching `MultiTask_<Timestamp>/` directory containing `Output/multitask_*.csv`, `Output/multitask_data_*.json`, 300 DPI PNGs, `MultiTask_Report_*.pdf`, `multitask_configuration.json`, `MultiTask_*.txt`, and (in End-to-End mode) isolated per-task `Tasks/<Safe_Task_ID>/Ranking_<ts>/` folders; see [Multi-Task Aggregation](https://lerdmann1601.github.io/HERA-Matlab/Multi_Task_Aggregation#5-generated-outputs-visual-reports-multitask_timestamp).
+For multi-metric data preparation runs (`HERA.prepare_data`), HERA exports a Stage 1 (`'M1'`) composite table (`<composite_name>.csv`/`.xlsx`) alongside `<composite_name>_preparation_report.json` and `.txt` diagnostics (omitted in pure in-memory mode); see [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Results_Structure_Reference#data-preparation-return-structure-heraprepare_data).
+
+For multi-task aggregation runs (`HERA.aggregate_tasks`), HERA writes a matching `MultiTask_<Timestamp>/` directory containing `Output/multitask_*.csv`, `Output/multitask_data_*.json`, 300 DPI PNGs, `MultiTask_Report_*.pdf`, `multitask_configuration.json`, `MultiTask_*.txt`, and (in End-to-End mode) isolated per-task `Tasks/<Safe_Task_ID>/Ranking_<ts>/` folders; see [Multi-Task Aggregation](https://lerdmann1601.github.io/HERA-Matlab/Multi_Task_Aggregation#5-generated-outputs-visual-reports).
 
 ---
 

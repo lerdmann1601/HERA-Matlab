@@ -1,6 +1,6 @@
-# Multi-Task Aggregation (`HERA.aggregate_tasks`)
+# Multi-Task Aggregation
 
-`HERA.aggregate_tasks` aggregates model rankings across $T \ge 2$ **independent benchmark tasks** (e.g., distinct datasets, organs, or cohorts with separate subject pools or sample sizes $n_t$) without assigning arbitrary task weights. It runs as a decoupled second layer on top of HERA's unmodified single-task ranking pipeline (`HERA.run_ranking`), supporting both **End-to-End** execution (Layer 1 per-task ranking + Layer 2 aggregation) and **Zero-Recompute** aggregation from existing `Ranking_*` folders, `Output/data_*.json` archives, or in-memory structs.
+Multi-task aggregation combines model rankings across $T \ge 2$ **independent benchmark tasks** (e.g., distinct datasets, organs, or cohorts with separate test subjects or sample sizes $n_t$) without assigning arbitrary task weights. Exposed through `HERA.aggregate_tasks` (and `HERA.start_ranking('multitask', ...)`), it runs as a decoupled layer on top of HERA's single-task ranking pipeline and supports both **End-to-End** execution (running single-task rankings and aggregating them) and **Zero-Recompute** aggregation from existing HERA outputs or in-memory results.
 
 ---
 
@@ -8,47 +8,55 @@
 
 Choose the HERA workflow that matches your study design:
 
-| Level | Study Design | Entry Point | Core Kernel |
-| :--- | :--- | :--- | :--- |
-| **Within-Task Preprocessing** | $M > 3$ paired metrics measured on the same subjects | `HERA.prepare_data` | `HERA.stats.aggregate_metrics` |
-| **Single-Task Ranking** | 1–3 paired metrics measured on the same subjects | `HERA.run_ranking` | `HERA.calculate_ranking` |
-| **Multi-Task Aggregation** | $T \ge 2$ independent tasks (separate test cohorts / sample sizes $n_t$) | `HERA.aggregate_tasks` | `HERA.stats.aggregate_tasks` |
+| Level | Study Design | Entry Point |
+| :--- | :--- | :--- |
+| **Within-Task Preprocessing** | $M > 3$ paired metrics measured on the same subjects | `HERA.prepare_data` |
+| **Single-Task Ranking** | 1–3 paired metrics measured on the same subjects | `HERA.run_ranking` |
+| **Multi-Task Aggregation** | $T \ge 2$ independent tasks (separate test cohorts / sample sizes $n_t$) | `HERA.aggregate_tasks` |
 
 > [!IMPORTANT]
-> **Conditional `fixed_tasks` Scope vs. Paired Tasks:**
+> **Conditional Fixed-Task Scope vs. Paired Tasks:**
 >
-> * **`fixed_tasks` inference:** `HERA.aggregate_tasks` evaluates overall ranking stability over the exact supplied set of $T$ tasks against **within-task subject sampling variance** (propagated from each task's cluster bootstrap distribution). It does not estimate generalization variance across unseen future tasks.
-> * **Independent vs. identical subjects across tasks:** Use `HERA.aggregate_tasks` when tasks evaluate models on independent test cohorts. If all tasks share the **exact same paired subjects**, independent task recombination ignores cross-task subject correlation and would produce overly narrow confidence intervals; use `M1_POOLED` (for 2–3 equal-priority tasks) or `HERA.prepare_data` followed by Stage 1 `'M1'` (for $> 3$ tasks) instead.
-> * **Large benchmark suites ($T \ge 20$):** Computationally unrestricted, but HERA emits an explicit methodological notice once $T \ge \text{large\_T\_notice\_threshold}$ (default `20`) reminding readers that intervals remain conditional on the fixed task set.
+> * **Fixed-task inference (`fixed_tasks`):** Multi-task aggregation evaluates overall ranking stability over the exact supplied set of $T$ tasks against **within-task subject sampling variance** (propagated from each task's cluster bootstrap distribution). It does not estimate generalization variance across unseen future tasks.
+> * **Independent vs. identical subjects across tasks:** Use multi-task aggregation when tasks evaluate models on independent test cohorts. If all tasks share the **exact same paired subjects**, independent task recombination ignores cross-task subject correlation and would produce overly narrow confidence intervals; use `M1_POOLED` (for 2–3 equal-priority tasks) or `HERA.prepare_data` followed by Stage 1 `'M1'` (for $> 3$ tasks) instead.
+> * **Large benchmark suites ($T \ge 20$):** Computationally unrestricted, but HERA emits an explicit methodological notice once $T \ge 20$ (configurable via `large_T_notice_threshold`) reminding readers that intervals remain conditional on the fixed task set.
+
+> [!TIP]
+> **Quick Start:** Run `HERA.aggregate_tasks()` for the interactive wizard, or jump directly to [Usage Examples & JSON Templates](#4-usage-examples) for MATLAB, Python, and Standalone batch calls.
 
 ---
 
 ## 2. Methodological Specification
 
-### 2.1 Weak-Order Mid-Ranks & Noise Immunity (`HERA.stats.compute_weak_rank`)
+### 2.1 Weak-Order Mid-Ranks & Noise Immunity
 
-HERA's single-task ranking (`HERA.calculate_ranking`) produces strict integer rankings `1..N` (`final_rank`, `final_bootstrap_ranks`) via deterministic tie-breakers even when no pairwise comparisons pass HERA's significance and effect-size criteria. On a pure-noise task, arbitrary tie-breaking into rank $N$ would otherwise trigger false collapse penalties during multi-task aggregation.
+HERA's single-task ranking produces strict integer ranks `1..N` via deterministic tie-breakers even when no pairwise comparisons pass HERA's significance and effect-size criteria. On a pure-noise task, arbitrary tie-breaking into last place would otherwise trigger false collapse penalties during multi-task aggregation.
 
-To prevent this without modifying single-task ranking behavior, `HERA.stats.compute_weak_rank` derives **symmetric weak-order mid-ranks** identically for both the point estimate (`weak_rank`) and every bootstrap draw (`final_bootstrap_weak_ranks`). The ordering itself (`final_order`) always comes unchanged from the complete Stage 1 $\to$ Stage 2 $\to$ Stage 3 execution of `HERA.calculate_ranking` (so Stage 2 global overrides and Stage 3 refinements remain fully intact); `compute_weak_rank` only collapses contiguous candidates along `final_order` that lack directional HERA-win evidence from any active stage:
+To prevent this without modifying single-task rankings, HERA derives **symmetric weak-order mid-ranks** identically for both the point estimate and every bootstrap draw. The ordering itself always comes unchanged from the complete Stage 1 $\to$ Stage 2 $\to$ Stage 3 single-task ranking (so Stage 2 global overrides and Stage 3 refinements remain fully intact); only contiguous candidates lacking directional HERA-win evidence from any active stage collapse into shared mid-ranks:
 
-* **`M1`:** Mid-ranks (`tiedrank`) of negated Stage 1 HERA win counts (preserving exact symmetry on Condorcet 3-cycles).
+* **`M1`:** Mid-ranks of negated Stage 1 HERA win counts (preserving exact symmetry on Condorcet 3-cycles).
 * **`M1_POOLED`:** Mid-ranks of negated pooled Copeland net-win scores (`Wins - Losses` summed equally across all metrics).
-* **Multi-stage modes (`M1_M2`, `M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`):** For any ordered pair $(u, v)$ with $u$ ranked ahead of $v$ in `final_order` ($p < q$), $u$ is statistically separated above $v$ iff at least one active stage in `ranking_mode` provides directional HERA-win evidence supporting $u \succ v$ under that mode's exact neutrality and Stage-2 rollback semantics (with $\text{neutral}_{M_k}(u,v) \equiv \neg W_k(u,v) \land \neg W_k(v,u)$ and exact Stage-2 cycle-rollback detection $\text{m2\_rb} \equiv \exists\, q' > p' : W_2(\text{ord}(q'), \text{ord}(p'))$):
+* **Multi-stage modes (`M1_M2`, `M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`):** For any ordered pair $(u, v)$ with $u$ ranked ahead of $v$ in the single-task order ($p < q$), $u$ is separated above $v$ iff at least one active stage provides directional HERA-win evidence supporting $u \succ v$ under that mode's exact neutrality and cycle rules:
 
-  | Ranking Mode | Directional Separation Supporting $u = \text{ord}(p)$ over $v = \text{ord}(q)$ ($p < q$) |
-  | :--- | :--- |
-  | **`M1_M2`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\neg\text{m2\_rb} \land W_2(u, v))$ |
-  | **`M1_M3A` / `M1_M3B`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\text{neutral}_{M_1}(u, v) \land W_2(u, v))$ |
-  | **`M1_M2_M3`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\neg\text{m2\_rb} \land W_2(u, v)) \;\lor\; (\text{neutral}_{M_2}(u, v) \land W_3(u, v))$ |
-  | **`M1_M3B_M3B`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\text{neutral}_{M_1}(u, v) \land W_2(u, v)) \;\lor\; (\text{neutral}_{M_1}(u, v) \land \text{neutral}_{M_2}(u, v) \land W_3(u, v))$ |
+| Ranking Mode | Directional Separation Supporting $u$ Ahead of $v$ ($p < q$) |
+| :--- | :--- |
+| **`M1_M2`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\neg\text{rollback}_2 \land W_2(u, v))$ |
+| **`M1_M3A` / `M1_M3B`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; \text{acyclic}(\text{neutral}_{M_1} \land W_2)(u, v)$ |
+| **`M1_M2_M3`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; (\neg\text{rollback}_2 \land W_2(u, v)) \;\lor\; \text{acyclic}(\text{neutral}_{M_2} \land W_3)(u, v)$ |
+| **`M1_M3B_M3B`** | $(\text{wins}_1(u) > \text{wins}_1(v)) \;\lor\; \text{acyclic}(\text{neutral}_{M_1} \land W_2)(u, v) \;\lor\; \text{acyclic}(\text{neutral}_{M_1} \land \text{neutral}_{M_2} \land W_3)(u, v)$ |
 
-  Along `final_order`, `compute_weak_rank` takes the exact average of top-down and bottom-up greedy neutral-block mid-ranks (where each block contains only mutually unseparated candidates). Thus Stage 2 overrides and Stage 3 refinements separate models even when Stage 1 is completely neutral, while blocked secondary metrics, Stage-2 cycle rollbacks, and unexecuted Stage-3A wins cannot create spurious separation.
+Here $\text{neutral}_{M_k}(u,v)$ holds when metric $k$ records no HERA win in either direction. Cycle handling mirrors the single-task ranking stages directly:
+
+* **Stage 2 rollback (`M1_M2`, `M1_M2_M3`):** If Stage 2 global swaps hit a cycle and roll back to Stage 1 (detectable iff any backward $W_2$ edge remains in the final order), $W_2$ does not separate models.
+* **Stage 3 Condorcet cycles (`M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`):** Because Stage 3B swaps only adjacent pairs, it strictly reduces inversions and never enters an infinite loop; however, an active neutrality subgraph can still contain a Condorcet cycle (e.g., $A \succ B \succ C \succ A$). The $\text{acyclic}(\cdot)$ filter strips only edges inside directed cycles while leaving all acyclic wins and blocked non-adjacent comparisons intact.
+
+Along the final single-task order, HERA averages the top-down and bottom-up greedy neutral-block mid-ranks (where each block contains only mutually unseparated candidates). Stage 2 overrides and Stage 3 refinements separate models even when Stage 1 is completely neutral, while blocked secondary metrics, Stage 2 rollbacks, Stage 3 Condorcet cycles, and unexecuted Stage 3A wins cannot create spurious separation.
 
 **Mathematical Guarantees:**
 
 1. **Exact noise immunity:** When a task has zero HERA wins across all metrics ($W_m \equiv \text{false}\;\forall m$), every model receives exact mid-rank $r_{i,t}^{\text{weak}} = (N + 1) / 2$, giving additive score $s_{i,t} = 0$ and an identical constant factor $(N + 1) / (2N)$ in `soft_veto` (zero false collapse flags).
-2. **Symmetry & rank-sum preservation:** Exact mirror invariance, column-order invariance, monotonicity along `final_order`, and exact rank sum $\sum_{i=1}^N r_{i,t}^{\text{weak}} = N(N + 1) / 2$.
-3. **Backward compatibility:** Single-task `HERA.run_ranking` exports `weak_rank` and `final_bootstrap_weak_ranks` automatically alongside unchanged `final_rank` and `final_bootstrap_ranks`. Older `data_*.json` archives lacking weak ranks automatically fall back consistently to `'raw'` ranks across all tasks when `rank_source = 'auto'` (emitting a notice).
+2. **Symmetry & rank-sum preservation:** Exact mirror invariance, column-order invariance, monotonicity along the single-task order, and exact rank sum $\sum_{i=1}^N r_{i,t}^{\text{weak}} = N(N + 1) / 2$.
+3. **Backward compatibility:** Single-task runs export weak-order mid-ranks (`weak_rank` and `final_bootstrap_weak_ranks`) alongside unchanged strict ranks. Older `data_*.json` archives lacking weak ranks automatically fall back consistently to `'raw'` ranks across all tasks when `rank_source = 'auto'` (emitting a notice).
 
 ### 2.2 Normalization, Dual Aggregation Rules & Collapse Detection
 
@@ -67,7 +75,7 @@ Given aligned per-task ranks $r_{i,t} \in [1, N]$ for models $i = 1, \dots, N$ a
 
      $$S_i^{\text{sv}} = \exp\!\left(\frac{1}{T} \sum_{t=1}^{T} \ln(u_{i,t})\right) \in \left[\frac{1}{N}, 1\right]$$
 
-3. **Single-Task Collapse Flag (`Collapse_Flag`):** Both rules run in parallel; the non-primary rule is reported as `Shadow_Mode_Score` / `Shadow_Mode_Rank`, and `Rank_Shift_Shadow = rank_sv - rank_add` always uses the same sign convention regardless of the chosen primary `mode` (positive values indicate a rank drop under `soft_veto`). A model is flagged whenever:
+3. **Single-Task Collapse Flag (`Collapse_Flag`):** Both rules run in parallel; the non-primary rule is reported as `Shadow_Mode_Score` / `Shadow_Mode_Rank`, and `Rank_Shift_Shadow = rank_sv - rank_add` uses a fixed sign convention regardless of the chosen primary `mode` (e.g., `+2` always indicates a 2-rank drop under `soft_veto`). A model is flagged whenever:
 
    $$\text{Collapse\_Flag}_i = \left(r_i^{\text{sv}} - r_i^{\text{add}} \ge \text{collapse\_rank\_drop}\right)$$
 
@@ -75,7 +83,7 @@ Given aligned per-task ranks $r_{i,t} \in [1, N]$ for models $i = 1, \dots, N$ a
 
 ### 2.3 Deterministic Tie-Breaking & Order Invariance
 
-Scores ($S_i$, $S_i^{(b)}$, and $\bar{P}_i$) are rounded to 12 decimal places (`round(x, 12)`) before equality checks, and both task accumulations/RNG draws and model dominance sums execute in canonical alphabetical order (`sort(task_names)` / `sort(method_names)`). This eliminates floating-point summation drift and guarantees exact bit-identity under arbitrary task or column permutations. Point-estimate ties are resolved by:
+Scores ($S_i$, $S_i^{(b)}$, and $\bar{P}_i$) are rounded to 12 decimal places before equality checks, and both task accumulations/random draws and model dominance sums execute in canonical alphabetical order. This eliminates floating-point summation drift and guarantees bit-identical results under arbitrary task or column permutations. Point-estimate ties are resolved by:
 
 1. Better **worst-task rank** $\min_i \left(\max_t r_{i,t}\right)$.
 2. Higher **mean pairwise bootstrap dominance** $\bar{P}_i = \frac{1}{N-1}\sum_{j \neq i} P_{\text{agg}}(i \succ j)$.
@@ -85,7 +93,7 @@ Bootstrap replicates and leave-one-task-out runs apply steps 1 and 3.
 
 ### 2.4 Recombination Bootstrap, Mid-$p$ BC Intervals & Piepho CLD
 
-* **Stratified Recombination Bootstrap ($B_{\text{agg}} = 10\,000$):** For each replicate $b = 1, \dots, B_{\text{agg}}$, each task $t$ draws one index $k_{t,b} \sim \text{Uniform}\{1, \dots, B_t\}$ independently using chunked hardware-independent `RandStream('mlfg6331_64')` substreams (`rng_chunk_size = 500`).
+* **Stratified Recombination Bootstrap ($B_{\text{agg}} = 10\,000$):** For each replicate $b = 1, \dots, B_{\text{agg}}$, each task $t$ draws one index $k_{t,b} \sim \text{Uniform}\{1, \dots, B_t\}$ independently using chunked, hardware-independent pseudorandom substreams (default chunk size `500`).
 * **Mid-$p$ Bias-Corrected (BC) Score-CI:** Computes the Mid-$p$ proportion with half-credit for exact ties ($\varepsilon = 10^{-12}$):
 
   $$\hat{p}_0 = \frac{1}{B_{\text{agg}}} \sum_{b=1}^{B_{\text{agg}}} \left[\mathbb{I}\!\left(S_i^{(b)} < S_i - \varepsilon\right) + \frac{1}{2}\,\mathbb{I}\!\left(\left|S_i^{(b)} - S_i\right| \le \varepsilon\right)\right]$$
@@ -108,19 +116,19 @@ Bootstrap replicates and leave-one-task-out runs apply steps 1 and 3.
 
   $$\rho_t^{\text{win}} = \frac{\left|\left\{(i, j),\; 1 \le i < j \le N :\; \exists\, m \in \{1,\dots,M_t\}\text{ with } W_m(i,j) \lor W_m(j,i)\right\}\right|}{\binom{N}{2}} \in [0, 1]$$
 
-  Tasks below `low_resolution_threshold` (default `0.15`) are flagged as low-resolution tasks. For external minimal structs without `all_sig_matrices`, HERA records the exact fallback used in `Resolution_Source` (`'hera_wins'`, `'weak_ranks'`, or `'boot_dominance'`).
+  Tasks below `low_resolution_threshold` (default `0.15`) are flagged as low-resolution tasks. For external minimal inputs without win matrices, HERA records the exact fallback used in `Resolution_Source` (`'hera_wins'`, `'weak_ranks'`, or `'boot_dominance'`).
 
 ---
 
-## 3. Hybrid Layer-1 Scheduling, Fixed-$B$ Defaults & HPC Safety
+## 3. Parallel Execution, Bootstrap Defaults & Cluster Support
 
-When running in **End-to-End** mode (`HERA.aggregate_tasks` executing Layer 1 `HERA.run_ranking` per task), centralized `task_defaults` use fixed bootstrap counts (`manual_B_thr = 2000`, `manual_B_ci = 2000`, `manual_B_rank = 1000`, `create_csvs = true`, `create_reports = false`) so Layer 1 scales cleanly across tasks while storing full per-task CSVs and `data_*.json` inside `Tasks/<Safe_Task_ID>/Ranking_<ts>/` (because `execute_analysis.m` isolates per-stage RNG streams, `manual_B_ci` has zero effect on Layer 2 and can be overridden globally or per task to e.g. `5000`).
+In **End-to-End** mode, per-task rankings use fixed bootstrap defaults (`manual_B_thr = 2000`, `manual_B_ci = 2000`, `manual_B_rank = 1000`, `create_csvs = true`, `create_reports = false`) so runtime scales predictably while storing complete per-task CSVs and `data_*.json` archives inside `Tasks/<Safe_Task_ID>/Ranking_<ts>/`. Because per-stage random streams are isolated, changing `manual_B_ci` (e.g., to `5000` globally or per task) has zero effect on the multi-task aggregation results.
 
-`scheduling_mode` defaults to `'auto'` and selects between two parallel strategies while guaranteeing **bit-identical results** across `'parallel_tasks'`, `'parallel_within_task'`, and `'serial'` via canonical deterministic task seeds ($\text{seed}_t = \text{mod}(\text{seed} + (t - 1) \cdot \text{task\_seed\_stride},\, 2^{32})$):
+`scheduling_mode` defaults to `'auto'` and selects automatically between two parallel strategies while guaranteeing **bit-identical results** across `'parallel_tasks'`, `'parallel_within_task'`, and `'serial'` via deterministic per-task seeds ($\text{seed}_t = \text{mod}(\text{seed} + (t - 1) \cdot \text{task\_seed\_stride},\, 2^{32})$):
 
-* **Strategy A (`parallel_tasks` — Coarse-Grained):** Selected automatically when $T > W/2$, $T \ge 4$, per-worker RAM fits, and per-task plot export does not saturate workers. Schedules tasks via Longest Processing Time (LPT) first into a sliding window of at most $W$ `parfeval` futures (`fetchNext`), partitions the DRAS memory budget ($\max(\text{min\_target\_memory}, \lfloor M_{\text{total}} / \min(T, W) \rfloor)$) across concurrent workers, and runs each worker with `num_workers = 1` (preventing nested `parpool` calls).
-* **Strategy B (`parallel_within_task` — Fine-Grained):** Runs tasks sequentially on the client while each task uses all $W$ pool workers for its internal bootstrap stages. Automatically suspends and restores `MultiTask_<ts>.txt` around each task call via RAII `onCleanup` so the outer console log stays complete.
-* **Cluster & HPC Awareness:** Under `num_workers = 'auto'`, an already active cluster pool (`gcp('nocreate')`) is preserved without restarting (and explicit numeric `num_workers <= pool.NumWorkers` likewise preserves the pool without teardown). Automatic local pool startup respects scheduler CPU environment variables (`SLURM_CPUS_PER_TASK`, `PBS_NP`, `NSLOTS`).
+* **Across-Task Parallelism (`parallel_tasks`, Strategy A):** Selected automatically when many tasks ($T > W/2$ and $T \ge 4$) fit comfortably in available per-worker RAM. Schedules the heaviest tasks first (Longest Processing Time) across up to $W$ concurrent workers, divides the memory budget evenly across active workers, and runs each task serially inside its worker.
+* **Within-Task Parallelism (`parallel_within_task`, Strategy B):** Runs tasks sequentially while dedicating all $W$ pool workers to each task's internal bootstrap stages, automatically preserving the outer `MultiTask_<ts>.txt` session log across per-task runs.
+* **Cluster & HPC Awareness:** Under `num_workers = 'auto'` (or any explicit `num_workers` within the current pool size), an already active parallel pool is reused without restarting. Automatic local pool startup respects cluster scheduler CPU limits (`SLURM_CPUS_PER_TASK`, `PBS_NP`, `NSLOTS`).
 
 ---
 
@@ -270,7 +278,7 @@ Flat JSON objects and payloads wrapped under `"multitaskConfig"` or `"multitask"
 
 ---
 
-## 5. Generated Outputs & Visual Reports (`MultiTask_<Timestamp>/`)
+## 5. Generated Outputs & Visual Reports
 
 Every disk-backed run creates a unique timestamped directory `MultiTask_<Timestamp>/`:
 
@@ -319,4 +327,4 @@ All figures scale dynamically in physical inches (`HERA.plot.set_figure_size`, c
 
 * [Configuration & Parameters — Multi-Task Aggregation](Configuration_&_Parameters.md#multi-task-aggregation-configuration-heraaggregate_tasks)
 * [Results Structure Reference — Multi-Task Aggregation](Results_Structure_Reference.md#multi-task-aggregation-return-structure-heraaggregate_tasks)
-* [Methodological Guidelines & Limitations — Multi-Task Scope](Methodological_Guidelines_&_Limitations.md#multi-task-aggregation-fixed_tasks-scope)
+* [Methodological Guidelines & Limitations — Multi-Task Scope](Methodological_Guidelines_&_Limitations.md#multi-task-aggregation-fixed-task-scope)
