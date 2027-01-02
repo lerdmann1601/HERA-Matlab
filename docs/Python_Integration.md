@@ -331,7 +331,7 @@ for row in results['summary']:
     print(row['Rank'], row['CLD_Group'], row['Model'], f"{row['Score']:.3f}")
 ```
 
-Both `hera.aggregate_tasks(...)` and `hera.start_ranking('multitask', 'multitask_config.json', nargout=0)` stream MATLAB console output to Python and automatically backfill `MultiTask_*.txt`. Returned struct arrays (`summary`, `tasks`) marshal as Python `list[dict]`, numeric matrices (`dominance_matrix`, `boot_scores`, `boot_ranks`) convert to NumPy arrays, and exported file paths are available under `results['output_files']`. See [Multi-Task Aggregation](Multi_Task_Aggregation.md) for full details.
+Both `hera.aggregate_tasks(...)` and `hera.start_ranking('multitask', 'multitask_config.json', nargout=0)` stream MATLAB console output and warnings (`stdout`/`stderr`) to Python and automatically backfill `MultiTask_*.txt`, while End-to-End per-task ranking logs are isolated directly inside `Tasks/<Safe_Task_ID>/Ranking_<ts>/Ranking_<ts>.txt`. Returned struct arrays (`summary`, `tasks`) marshal as Python `list[dict]`, numeric matrices (`dominance_matrix`, `boot_scores`, `boot_ranks`) convert to NumPy arrays, and exported file paths are available under `results['output_files']`. See [Multi-Task Aggregation](Multi_Task_Aggregation.md) for full details.
 
 ## 7. Build & Release Instructions (For Maintainers)
 

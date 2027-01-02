@@ -139,7 +139,7 @@ Unlike HERA's standalone single-task workflow—which uses an iterative adaptive
 In End-to-End mode, per-task CSVs and `data_*.json` archives are stored under `Tasks/<Safe_Task_ID>/Ranking_<ts>/` (`create_csvs = true`, `create_reports = false` by default). `scheduling_mode` defaults to `'auto'` and selects between two parallel strategies while producing identical numerical results across `'parallel_tasks'`, `'parallel_within_task'`, and `'serial'` via deterministic per-task seeds ($\text{seed}_t = \text{mod}(\text{seed} + (t - 1) \cdot \text{task\_seed\_stride},\, 2^{32})$):
 
 * **Across-Task Parallelism (`parallel_tasks`, Strategy A):** Selected automatically when many tasks ($T > W/2$ and $T \ge 4$) fit within available per-worker memory. Schedules heavier tasks first (Longest Processing Time) across up to $W$ concurrent workers, divides the memory budget across active workers, and runs each task serially inside its worker.
-* **Within-Task Parallelism (`parallel_within_task`, Strategy B):** Runs tasks sequentially while dedicating all $W$ pool workers to each task's internal bootstrap stages, preserving the outer `MultiTask_<ts>.txt` session log across per-task runs.
+* **Within-Task Parallelism (`parallel_within_task`, Strategy B):** Runs tasks sequentially while dedicating all $W$ pool workers to each task's internal bootstrap stages. Across all scheduling strategies and interfaces (MATLAB, Standalone, Python SDK), per-task ranking logs are isolated inside each task's `Tasks/<Safe_Task_ID>/Ranking_<ts>/Ranking_<ts>.txt` (or `Ranking_Error_<ts>.txt` on early setup failure) rather than duplicated in `MultiTask_<ts>.txt`, while any Layer-1 or Layer-2 errors are recorded in full in `MultiTask_<ts>.txt`.
 * **Cluster & HPC Awareness:** Under `num_workers = 'auto'` (or any explicit `num_workers` within the current pool size), an already active parallel pool is reused without restarting. Automatic local pool startup respects cluster scheduler CPU limits (`SLURM_CPUS_PER_TASK`, `PBS_NP`, `NSLOTS`).
 
 ---
@@ -297,7 +297,7 @@ Every disk-backed run creates a unique timestamped directory `MultiTask_<Timesta
 ```text
 MultiTask_<Timestamp>/
 ├── Tasks/                                   % Created only in End-to-End mode (Layer 1)
-│   ├── <Safe_Task_1>/Ranking_<ts>/          % Per-task CSVs, data_*.json (+ optional Graphics/PDF)
+│   ├── <Safe_Task_1>/Ranking_<ts>/          % Per-task CSVs, data_*.json, isolated Ranking_<ts>.txt (+ optional Graphics/PDF)
 │   └── <Safe_Task_T>/Ranking_<ts>/
 ├── Output/
 │   ├── multitask_summary_<ts>.csv           % 18-column final ranking & diagnostic table
@@ -312,7 +312,7 @@ MultiTask_<Timestamp>/
 ├── MultiTask_Summary_<ts>.png               % Top-level copy of the main ranking overview
 ├── MultiTask_Report_<ts>.pdf                % 4-page vector PDF consolidating all four figures
 ├── multitask_configuration.json             % Reproducible configuration snapshot
-└── MultiTask_<ts>.txt                       % Full console diary log (backfilled in Python SDK)
+└── MultiTask_<ts>.txt                       % Outer multi-task summary, warnings & error log (excludes verbose per-task logs)
 ```
 
 ### The Four Multi-Task Figures
