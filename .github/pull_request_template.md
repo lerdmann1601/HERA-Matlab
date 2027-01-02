@@ -22,8 +22,8 @@
 
 - **Test Environment**: (e.g., MATLAB R2025b, macOS 15 Apple Silicon / Ubuntu 24.04, Python 3.12)
 - **Static Analysis Gate**: `run('.github/scripts/check_code_issues.m')` (0 errors, 0 warnings, 0 info)
-- **MATLAB Validation Suite**: `run_HERA_tests(true)` (96 tests)
-- **Python Test Suite**: `python3 -m unittest discover -s tests/python -v` (50 tests) & `mypy deploy/python_assets/` (if applicable)
+- **MATLAB Validation Suite**: `run_HERA_tests(true)`
+- **Python Test Suite**: `python3 -m unittest discover -s tests/python -v` & `mypy deploy/python_assets/` (if applicable)
 - **Manual Verification**: (e.g., inspected generated plots, PDF reports, CSV/JSON outputs)
 
 ## Checklist

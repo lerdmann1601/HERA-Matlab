@@ -156,7 +156,7 @@ For configuration parameter specifications and templates, see [Configuration & P
 
 #### 2. Run Verification Unit Tests
 
-Execute the 102-test validation suite to verify your installation:
+Execute the built-in validation suite to verify your installation:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true`
   *Or simply:* `/path/to/HERA_Launcher.command runtest true`

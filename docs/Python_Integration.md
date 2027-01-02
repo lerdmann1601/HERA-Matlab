@@ -232,7 +232,7 @@ See [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Res
 
 ## 3. Running the Test Suite
 
-You can execute the built-in 102-test validation suite (Unit, Statistical, Scientific, and System tests) directly from Python to verify your installation.
+You can execute the built-in MATLAB validation suite (Unit, Statistical, Scientific, and System tests) directly from Python to verify your installation.
 For more details on the test suite, see the [Testing](https://lerdmann1601.github.io/HERA-Matlab/overview/#testing) section in the main documentation.
 
 ```python

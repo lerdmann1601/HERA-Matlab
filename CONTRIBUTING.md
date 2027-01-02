@@ -84,8 +84,7 @@ All contributions should follow HERA's architecture and quality standards (see a
     changes.
 * **Testing Policy (Anti-Bloat)**:
   * Back changes to core statistical, ranking, preprocessing, or execution logic with
-    invariant- or contract-based checks in the existing 4 MATLAB suites (102 tests) and
-    8 Python suites (53 tests).
+    invariant- or contract-based checks in the existing MATLAB and Python test suites.
   * Prefer extending existing test modules with substantive assertions over adding
     redundant test files, brittle wording/RGB change-detectors, or interactive CLI mocks.
 
@@ -112,7 +111,7 @@ Before committing or opening a Pull Request, run and pass all local verification
 % 1. Static Code Analysis Gate (must report 0 errors, 0 warnings, 0 info)
 run('.github/scripts/check_code_issues.m');
 
-% 2. Full 4-Suite MATLAB Validation + Native Statement Coverage (102 tests)
+% 2. Full 4-Suite MATLAB Validation + Native Statement Coverage
 addpath('tests');
 run_HERA_tests(true);
 ```
@@ -123,7 +122,7 @@ python3 .github/scripts/summarize_matlab_coverage.py \
   --coverage-xml tests/logs/coverage.xml \
   --code-issues-json tests/logs/code_issues.json
 
-# 4. Full Python Wrapper, Launcher, Packaging & Simulation Suite (53 tests)
+# 4. Full Python Wrapper, Launcher, Packaging & Simulation Suite
 python3 -m unittest discover -s tests/python -v
 
 # 5. Python static type checking (when modifying deploy/python_assets/)

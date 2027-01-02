@@ -66,7 +66,7 @@ For parameter specifications and templates, see [Configuration & Parameters](Con
 
 ### 3. Verification & Unit Testing
 
-Execute the built-in 102-test validation suite to verify your installation:
+Execute the built-in MATLAB validation suite to verify your installation:
 
 ```matlab
 HERA.start_ranking('runtest', 'true')

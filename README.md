@@ -327,10 +327,11 @@ For multi-task aggregation runs (`HERA.aggregate_tasks`), HERA writes a matching
 
 ## Testing
 
-HERA includes a validation suite (`run_unit_test.m`)
-comprising **102 test cases** organized into four suites:
+HERA includes an automated MATLAB validation suite (`run_unit_test.m`)
+organized into four modular suites (live pass counts are reported by the
+**MATLAB Tests** badge above):
 
-1. **Unit Tests** (46 cases across 15 modules in `+HERA/+test/+unit/`): Cover
+1. **Unit Tests** (`+HERA/+test/+unit/`): Cover
     core helpers, execution logic (Run/Start packages), RAM-aware batch sizing,
     fixed/mixed threshold resolution, and config validation/defaults (including
     fail-fast `ranking_mode`, convergence, data-preparation, and multi-task
@@ -340,15 +341,15 @@ comprising **102 test cases** organized into four suites:
     Kendall's $\tau_b$, win-resolution $\rho_t^{\text{win}}$, and `common_subset`
     re-ranking), `.xlsx`/`.csv` loading and error guards, logs and console output
     across all modes, theme palettes, plot invariants, and Borda edge cases.
-2. **Statistical Tests** (17 cases across 4 modules in `+HERA/+test/+stats/`):
+2. **Statistical Tests** (`+HERA/+test/+stats/`):
     Verify core mathematical functions (Jackknife, Cliff's Delta, Relative
     Difference, BCa intervals, elbow detection, convergence checks), chunked RNG
     hardware invariance, column-order invariance, hybrid switching optimizations,
     and `NaN`/`Inf`/cycle guards.
-3. **Scientific Tests** (19 cases in `+HERA/+test/+cases/`): Validate ranking
+3. **Scientific Tests** (`+HERA/+test/+cases/`): Validate ranking
     logic, statistical accuracy, and robustness against edge cases (e.g., zero
     variance, outliers, missing data).
-4. **System Tests** (20 cases across 6 modules in `+HERA/+test/+system/`): Run
+4. **System Tests** (`+HERA/+test/+system/`): Run
     end-to-end pipelines for JSON batch configs, the Developer API, `NaN`
     handling, fixed/mixed thresholds, lexicographic (`M1_M3B`/`M1_M3B_M3B`) and
     pooled (`M1_POOLED`) modes, `prepare_data` → Stage 1 (`M1`) workflows, and
@@ -357,8 +358,8 @@ comprising **102 test cases** organized into four suites:
     integrity, subject-ID alignment, automatic bootstrap convergence reports,
     and the Monte Carlo convergence study.
 
-In addition, the repository includes **53 Python unit tests**
-(`tests/python/test_*.py`, 8 modular suites + `_helpers.py`) covering Python
+In addition, the repository includes a modular Python unit test suite
+(`tests/python/test_*.py` + `_helpers.py`) covering Python
 wrapper marshaling (`run_ranking`, `prepare_data`, `aggregate_tasks`), diary log
 capture, the cross-platform `hera-python` launcher & Jupyter kernel installer,
 runtime health checking, PyPI packaging, CI coverage reporting, and simulation
@@ -410,10 +411,10 @@ python3 -m unittest discover -s tests/python -v
 
 Whenever a new GitHub Release is published (`release: [published]`), the unified
 **Release Verification & Publish to PyPI** pipeline (`publish_pypi.yml`) runs
-three verification suites in parallel: **Testing HERA** (102 MATLAB tests, native
-Code Coverage, and `codeIssues` static analysis), **Python Interface &
-Simulation Tests** (53 Python tests and `mypy`), and **Verify JVM-Free Runtime
-(macOS Apple Silicon)**. Pre-built release wheels are published to PyPI only
+three verification suites in parallel: **Testing HERA** (full MATLAB validation
+suite, native Code Coverage, and `codeIssues` static analysis), **Python
+Interface & Simulation Tests** (Python unit tests and `mypy`), and **Verify
+JVM-Free Runtime (macOS Apple Silicon)**. Pre-built release wheels are published to PyPI only
 after all three suites pass (pre-releases are skipped). Each test workflow can
 also be triggered individually at any time:
 

@@ -17,11 +17,11 @@ HERA-Matlab/
 │   ├── +run/                              % Setup, RAM/Batch Sizing, Execution, Multi-Task & Export (11 files)
 │   ├── +start/                            % CLI Wizards, ConfigValidator & Shared Utils (10 files)
 │   ├── +stats/                            % Pure, Filesystem-Free Statistical Kernels (9 files)
-│   ├── +test/                             % Modular MATLAB Validation Suite (102 tests total)
-│   │   ├── +unit/                         % Unit Test Modules (15 files, 46 tests)
-│   │   ├── +stats/                        % Statistical Kernel & RNG Modules (4 files, 17 tests)
-│   │   ├── +cases/                        % Scientific Validation Cases (t01–t19, 19 tests)
-│   │   ├── +system/                       % End-to-End Pipeline Modules (6 files, 20 tests)
+│   ├── +test/                             % Modular MATLAB Validation Suite (4 suites)
+│   │   ├── +unit/                         % Unit Test Modules (15 files)
+│   │   ├── +stats/                        % Statistical Kernel & RNG Modules (4 files)
+│   │   ├── +cases/                        % Scientific Validation Cases (t01–t19)
+│   │   ├── +system/                       % End-to-End Pipeline Modules (6 files)
 │   │   ├── UnitTests.m                    % Unit Suite Orchestrator
 │   │   ├── StatsTests.m                   % Statistical Suite Orchestrator
 │   │   ├── ScientificSuite.m              % Scientific Suite Orchestrator
@@ -76,7 +76,7 @@ HERA-Matlab/
 ├── docs/                                  % MkDocs Documentation Pages, Overrides & Assets
 ├── paper/                                 % Manuscript Sources, BibTeX & Mermaid Diagrams
 ├── tests/                                 % Test Entry Points, Reference Logs & Python Suite
-│   ├── python/                            % Modular Python Unit Tests (8 test_*.py suites + _helpers.py, 53 tests)
+│   ├── python/                            % Modular Python Unit Tests (8 test_*.py suites + _helpers.py)
 │   ├── Robustness_Report_Example/         % Reference Convergence Validation Study Outputs
 │   ├── HERA_Validation_Example.txt        % Sanitized MATLAB Validation Example Log
 │   ├── HERA_Python_Validation_Example.txt % Sanitized Python Validation Example Log
@@ -117,14 +117,14 @@ Optional weight-free preprocessing runs upstream via `HERA.prepare_data` → `HE
 * **100 % Localization**: All user-facing console messages, warnings, errors, plots, and report labels reside in `+HERA/language/en.json`.
 * **Pure Kernels, Compatibility & Resource Hygiene**: Keep statistical kernels filesystem-free in `+HERA/+stats/`, preserve backward compatibility and bit-identical results across existing ranking modes by default (intentional breaking changes should be discussed and justified beforehand), use RAII `onCleanup` handles for diaries/streams/figures/temp folders, and guard non-deployed MATLAB features with `if ~isdeployed`.
 * **Cross-Interface Parity (MATLAB / Standalone / Python)**: Expose public entry points consistently across MATLAB, Standalone Runtime (`-R -nojvm`), and Python (`deploy/wrappers/`, `deploy/python_assets/runtime_wrapper.py`, `__init__.pyi`), enforcing `exitOnComplete = false` and non-interactive guards under `matlab_pysdk`.
-* **Testing Policy**: Maintain substantive invariant, guard, and contract tests across the 4 MATLAB suites (102 tests) and 8 Python suites (53 tests) without trivial coverage-chasing tests or interactive terminal mocks.
+* **Testing Policy**: Maintain substantive invariant, guard, and contract tests across the MATLAB and Python test suites without trivial coverage-chasing tests or interactive terminal mocks.
 * **Local Quality Gates** (required before commit / PR):
 
 ```matlab
 % 1. Static analysis gate (must report 0 errors, 0 warnings, 0 info)
 run('.github/scripts/check_code_issues.m');
 
-% 2. Full 4-suite MATLAB validation + native statement coverage (102 tests)
+% 2. Full 4-suite MATLAB validation + native statement coverage
 addpath('tests');
 run_HERA_tests(true);
 ```
@@ -135,7 +135,7 @@ python3 .github/scripts/summarize_matlab_coverage.py \
   --coverage-xml tests/logs/coverage.xml \
   --code-issues-json tests/logs/code_issues.json
 
-# 4. Python wrapper, launcher, packaging & simulation unit tests (53 tests)
+# 4. Python wrapper, launcher, packaging & simulation unit tests
 python3 -m unittest discover -s tests/python -v
 
 # 5. Python static type checking (for deploy/python_assets/)
