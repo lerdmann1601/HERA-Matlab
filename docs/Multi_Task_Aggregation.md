@@ -33,12 +33,17 @@ To prevent this without modifying single-task ranking behavior, `HERA.stats.comp
 
 * **`M1`:** Mid-ranks (`tiedrank`) of negated Stage 1 HERA win counts (preserving exact symmetry on Condorcet 3-cycles).
 * **`M1_POOLED`:** Mid-ranks of negated pooled Copeland net-win scores (`Wins - Losses` summed across metrics).
-* **Multi-stage modes (`M1_M2`, `M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`):** Two models $(u, v)$ are statistically separated if their Stage 1 HERA win counts differ or if at least one secondary metric ($m \ge 2$) records a statistically significant and practically relevant HERA win between them. Along `final_order`, the average of top-down and bottom-up neutral-block mid-ranks is assigned.
+* **Multi-stage modes (`M1_M2`, `M1_M3A`, `M1_M3B`, `M1_M2_M3`, `M1_M3B_M3B`):** Two models $(u, v)$ are statistically separated iff their Stage 1 HERA win counts differ or at least one secondary/tertiary metric ($m \ge 2$) establishes a conjunctive HERA win between them:
 
-**Properties:**
+  $$\text{separated}(u, v) \iff \text{wins}_1(u) \neq \text{wins}_1(v) \;\lor\; \exists\, m \ge 2 : \bigl(W_m(u, v) \lor W_m(v, u)\bigr)$$
 
-1. **Exact noise immunity:** When a task has zero HERA wins across all metrics, every model receives exact mid-rank $r_{i,t}^{\text{weak}} = (N + 1) / 2$, giving additive score $s_{i,t} = 0$ and an equal constant factor in `soft_veto` (zero false collapse flags).
-2. **Backward compatibility:** Single-task `HERA.run_ranking` exports `weak_rank` and `final_bootstrap_weak_ranks` automatically alongside unchanged `final_rank` and `final_bootstrap_ranks`. Older `data_*.json` archives lacking weak ranks automatically fall back consistently to `'raw'` ranks across all tasks when `rank_source = 'auto'` (emitting a notice).
+  Along `final_order`, `compute_weak_rank` takes the exact average of top-down and bottom-up greedy neutral-block mid-ranks (where each block contains only mutually unseparated candidates).
+
+**Mathematical Guarantees:**
+
+1. **Exact noise immunity:** When a task has zero HERA wins across all metrics ($W_m \equiv \text{false}\;\forall m$), every model receives exact mid-rank $r_{i,t}^{\text{weak}} = (N + 1) / 2$, giving additive score $s_{i,t} = 0$ and an identical constant factor $(N + 1) / (2N)$ in `soft_veto` (zero false collapse flags).
+2. **Symmetry & rank-sum preservation:** Exact mirror invariance, column-order invariance, monotonicity along `final_order`, and exact rank sum $\sum_{i=1}^N r_{i,t}^{\text{weak}} = N(N + 1) / 2$.
+3. **Backward compatibility:** Single-task `HERA.run_ranking` exports `weak_rank` and `final_bootstrap_weak_ranks` automatically alongside unchanged `final_rank` and `final_bootstrap_ranks`. Older `data_*.json` archives lacking weak ranks automatically fall back consistently to `'raw'` ranks across all tasks when `rank_source = 'auto'` (emitting a notice).
 
 ### 2.2 Normalization, Dual Aggregation Rules & Collapse Detection
 
@@ -57,13 +62,15 @@ Given aligned per-task ranks $r_{i,t} \in [1, N]$ for models $i = 1, \dots, N$ a
 
      $$S_i^{\text{sv}} = \exp\!\left(\frac{1}{T} \sum_{t=1}^{T} \ln(u_{i,t})\right) \in \left[\frac{1}{N}, 1\right]$$
 
-3. **Single-Task Collapse Flag (`Collapse_Flag`):** Both rules run in parallel; the non-primary rule is reported as `Shadow_Mode_Score` / `Shadow_Mode_Rank` with `Rank_Shift_Shadow = rank_sv - rank_add`. A model is flagged whenever its `soft_veto` rank drops by at least `collapse_rank_drop` positions relative to its `additive` rank (default: `2`):
+3. **Single-Task Collapse Flag (`Collapse_Flag`):** Both rules run in parallel; the non-primary rule is reported as `Shadow_Mode_Score` / `Shadow_Mode_Rank`, and `Rank_Shift_Shadow = rank_sv - rank_add` always uses the same sign convention regardless of the chosen primary `mode` (positive values indicate a rank drop under `soft_veto`). A model is flagged whenever:
 
    $$\text{Collapse\_Flag}_i = \left(r_i^{\text{sv}} - r_i^{\text{add}} \ge \text{collapse\_rank\_drop}\right)$$
 
+   *(default: `collapse_rank_drop = 2`; console output highlights flagged Top-3 models separately).*
+
 ### 2.3 Deterministic Tie-Breaking & Order Invariance
 
-Scores ($S_i$, $S_i^{(b)}$, and $\bar{P}_i$) are rounded to 12 decimal places (`round(x, 12)`) before equality checks to eliminate floating-point summation drift across task or column permutations. Point-estimate ties are resolved by:
+Scores ($S_i$, $S_i^{(b)}$, and $\bar{P}_i$) are rounded to 12 decimal places (`round(x, 12)`) before equality checks, and both task accumulations/RNG draws and model dominance sums execute in canonical alphabetical order (`sort(task_names)` / `sort(method_names)`). This eliminates floating-point summation drift and guarantees exact bit-identity under arbitrary task or column permutations. Point-estimate ties are resolved by:
 
 1. Better **worst-task rank** $\min_i \left(\max_t r_{i,t}\right)$.
 2. Higher **mean pairwise bootstrap dominance** $\bar{P}_i = \frac{1}{N-1}\sum_{j \neq i} P_{\text{agg}}(i \succ j)$.
@@ -74,9 +81,17 @@ Bootstrap replicates and leave-one-task-out runs apply steps 1 and 3.
 ### 2.4 Recombination Bootstrap, Mid-$p$ BC Intervals & Piepho CLD
 
 * **Stratified Recombination Bootstrap ($B_{\text{agg}} = 10\,000$):** For each replicate $b = 1, \dots, B_{\text{agg}}$, each task $t$ draws one index $k_{t,b} \sim \text{Uniform}\{1, \dots, B_t\}$ independently using chunked hardware-independent `RandStream('mlfg6331_64')` substreams (`rng_chunk_size = 500`).
-* **Mid-$p$ Bias-Corrected (BC) Score-CI:** Computes $\hat{p}_0$ with half-credit for exact ties ($\varepsilon = 10^{-12}$), derives $z_0 = \Phi^{-1}(\hat{p}_0)$ and adjusted quantiles $\Phi(2 z_0 + z_{\alpha/2})$, $\Phi(2 z_0 + z_{1-\alpha/2})$, uses a symmetric two-tail percentile fallback for degenerate or constant distributions, applies conservative `floor`/`ceil` indexing, and clamps bounds to $[-1, +1]$ (`additive`) or $[1/N, 1]$ (`soft_veto`).
+* **Mid-$p$ Bias-Corrected (BC) Score-CI:** Computes the Mid-$p$ proportion with half-credit for exact ties ($\varepsilon = 10^{-12}$):
+
+  $$\hat{p}_0 = \frac{1}{B_{\text{agg}}} \sum_{b=1}^{B_{\text{agg}}} \left[\mathbb{I}\!\left(S_i^{(b)} < S_i - \varepsilon\right) + \frac{1}{2}\,\mathbb{I}\!\left(\left|S_i^{(b)} - S_i\right| \le \varepsilon\right)\right]$$
+
+  With $z_0 = \Phi^{-1}(\hat{p}_0)$, the adjusted quantiles are $\alpha_1 = \Phi(2 z_0 + z_{\alpha/2})$ and $\alpha_2 = \Phi(2 z_0 + z_{1-\alpha/2})$. For degenerate ($\hat{p}_0 \in \{0, 1\}$, non-finite $z_0$, or $\alpha_1 > \alpha_2$) or constant distributions (spread $\le 10^{-12}\max(1, |S_i|)$), HERA falls back symmetrically to the two-sided percentile interval ($z_0 = 0$), uses conservative `floor`/`ceil` indexing, and clamps bounds strictly to $[-1, +1]$ (`additive`) or $[1/N, 1]$ (`soft_veto`).
 * **Percentile Rank-CI:** Empirical $[\alpha/2,\, 1-\alpha/2]$ quantiles of the bootstrap aggregate ranks $r_{\text{agg}, i}^{(b)}$.
-* **Pairwise Dominance Matrix & Compact Letter Display (`CLD_Group`):** Pairwise dominance $P_{\text{agg}}(i \succ j)$ counts bootstrap replicates where $S_i^{(b)} > S_j^{(b)}$ (with $0.5$ tie credit). Pairs with $\max(P_{\text{agg}}(i \succ j),\, P_{\text{agg}}(j \succ i)) \ge 1 - \alpha/2$ (default $97.5\%$) are treated as separated, and the **Piepho (2004) Insert-and-Absorb** algorithm constructs unique letter groups (`a`, `ab`, `b`, ...) over the complete $N \times N$ matrix without adjacent-pair chaining artifacts.
+* **Pairwise Dominance Matrix & Compact Letter Display (`CLD_Group`):** Pairwise dominance counts bootstrap wins with half-credit for ties:
+
+  $$P_{\text{agg}}(i \succ j) = \frac{1}{B_{\text{agg}}} \sum_{b=1}^{B_{\text{agg}}} \left[\mathbb{I}\!\left(S_i^{(b)} > S_j^{(b)} + \varepsilon\right) + \frac{1}{2}\,\mathbb{I}\!\left(\left|S_i^{(b)} - S_j^{(b)}\right| \le \varepsilon\right)\right]$$
+
+  Pairs with $\max(P_{\text{agg}}(i \succ j),\, P_{\text{agg}}(j \succ i)) \ge 1 - \alpha/2$ (default $97.5\%$) are treated as separated, and the **Piepho (2004) Insert-and-Absorb** algorithm constructs unique letter groups (`a`, `ab`, `b`, ...) over the complete $N \times N$ matrix without adjacent-pair chaining artifacts.
 
 ### 2.5 Leave-One-Task-Out Sensitivity & HERA Win-Resolution Diagnostics
 
@@ -92,17 +107,85 @@ Bootstrap replicates and leave-one-task-out runs apply steps 1 and 3.
 
 ---
 
-## 3. Hybrid Layer-1 Scheduling & HPC Safety
+## 3. Hybrid Layer-1 Scheduling, Fixed-$B$ Defaults & HPC Safety
 
-When running in **End-to-End** mode (`HERA.aggregate_tasks` executing Layer 1 `HERA.run_ranking` per task), `scheduling_mode` defaults to `'auto'` and selects between two execution strategies while guaranteeing **bit-identical results** across `'parallel_tasks'`, `'parallel_within_task'`, and `'serial'` via canonical deterministic task seeds ($\text{seed}_t = \text{mod}(\text{seed} + (t - 1) \cdot \text{task\_seed\_stride},\, 2^{32})$):
+When running in **End-to-End** mode (`HERA.aggregate_tasks` executing Layer 1 `HERA.run_ranking` per task), centralized `task_defaults` use fixed bootstrap counts (`manual_B_thr = 2000`, `manual_B_ci = 2000`, `manual_B_rank = 1000`, `create_csvs = true`, `create_reports = false`) so Layer 1 scales cleanly across tasks while storing full per-task CSVs and `data_*.json` inside `Tasks/<Safe_Task_ID>/Ranking_<ts>/` (because `execute_analysis.m` isolates per-stage RNG streams, `manual_B_ci` has zero effect on Layer 2 and can be overridden globally or per task to e.g. `5000`).
 
-* **Strategy A (`parallel_tasks` — Coarse-Grained):** Selected automatically when $T > W/2$, $T \ge 4$, per-worker RAM fits, and per-task plot export does not saturate workers. Schedules tasks via Longest Processing Time (LPT) first into a sliding window of at most $W$ `parfeval` futures (`fetchNext`), partitions the DRAS memory budget across concurrent workers, and runs each worker with `num_workers = 1` (preventing nested `parpool` calls).
+`scheduling_mode` defaults to `'auto'` and selects between two parallel strategies while guaranteeing **bit-identical results** across `'parallel_tasks'`, `'parallel_within_task'`, and `'serial'` via canonical deterministic task seeds ($\text{seed}_t = \text{mod}(\text{seed} + (t - 1) \cdot \text{task\_seed\_stride},\, 2^{32})$):
+
+* **Strategy A (`parallel_tasks` — Coarse-Grained):** Selected automatically when $T > W/2$, $T \ge 4$, per-worker RAM fits, and per-task plot export does not saturate workers. Schedules tasks via Longest Processing Time (LPT) first into a sliding window of at most $W$ `parfeval` futures (`fetchNext`), partitions the DRAS memory budget ($\max(\text{min\_target\_memory}, \lfloor M_{\text{total}} / \min(T, W) \rfloor)$) across concurrent workers, and runs each worker with `num_workers = 1` (preventing nested `parpool` calls).
 * **Strategy B (`parallel_within_task` — Fine-Grained):** Runs tasks sequentially on the client while each task uses all $W$ pool workers for its internal bootstrap stages. Automatically suspends and restores `MultiTask_<ts>.txt` around each task call via RAII `onCleanup` so the outer console log stays complete.
-* **Cluster & HPC Awareness:** Under `num_workers = 'auto'`, an already active cluster pool (`gcp('nocreate')`) is preserved without restarting, and local auto-pool sizing respects scheduler CPU environment variables (`SLURM_CPUS_PER_TASK`, `PBS_NP`, `NSLOTS`).
+* **Cluster & HPC Awareness:** Under `num_workers = 'auto'`, an already active cluster pool (`gcp('nocreate')`) is preserved without restarting (and explicit numeric `num_workers <= pool.NumWorkers` likewise preserves the pool without teardown). Automatic local pool startup respects scheduler CPU environment variables (`SLURM_CPUS_PER_TASK`, `PBS_NP`, `NSLOTS`).
 
 ---
 
 ## 4. Usage Examples
+
+### 4.1 JSON Configuration Schemas
+
+Flat JSON objects and payloads wrapped under `"multitaskConfig"` or `"multitask"` are supported interchangeably across MATLAB, Python, and the Standalone Runtime:
+
+=== "End-to-End (Layer 1 + Layer 2)"
+
+    ```json
+    {
+      "multitaskConfig": {
+        "mode": "additive",
+        "B_agg": 10000,
+        "ci_level": 0.95,
+        "missing_models": "strict",
+        "reproducible": true,
+        "seed": 123,
+        "num_workers": "auto",
+        "scheduling_mode": "auto",
+        "output_dir": "/path/to/multitask_results",
+        "create_reports": true,
+        "plot_theme": "colourblind light",
+        "task_defaults": {
+          "manual_B_thr": 2000,
+          "manual_B_ci": 2000,
+          "manual_B_rank": 1000,
+          "create_reports": false,
+          "create_csvs": true,
+          "quiet_mode": false
+        },
+        "tasks": [
+          {
+            "name": "Organ_Liver",
+            "folderPath": "/data/liver",
+            "fileType": ".csv",
+            "metric_names": ["Dice", "HD95_inv"],
+            "ranking_mode": "M1_M2"
+          },
+          {
+            "name": "Organ_Brain",
+            "folderPath": "/data/brain",
+            "fileType": ".csv",
+            "metric_names": ["Dice", "NSD", "Runtime_inv"],
+            "ranking_mode": "M1_M2_M3",
+            "create_reports": true
+          }
+        ]
+      }
+    }
+    ```
+
+=== "Zero-Recompute (Existing Results)"
+
+    ```json
+    {
+      "multitaskConfig": {
+        "mode": "soft_veto",
+        "output_dir": "/path/to/multitask_results",
+        "tasks": [
+          { "name": "Organ_Liver", "result_path": "/runs/Liver/Ranking_20261230_120000" },
+          { "name": "Organ_Brain", "result_path": "/runs/Brain/Ranking_20261230_120500/Output/data_20261230_120500.json" }
+        ]
+      }
+    }
+    ```
+
+### 4.2 Running Across Interfaces
 
 === "MATLAB"
 
@@ -180,66 +263,6 @@ When running in **End-to-End** mode (`HERA.aggregate_tasks` executing Layer 1 `H
     HERA_Runtime.exe multitask "C:\absolute\path\to\multitask_config.json"
     ```
 
-=== "JSON Config (End-to-End)"
-
-    ```json
-    {
-      "multitaskConfig": {
-        "mode": "additive",
-        "B_agg": 10000,
-        "ci_level": 0.95,
-        "missing_models": "strict",
-        "reproducible": true,
-        "seed": 123,
-        "num_workers": "auto",
-        "scheduling_mode": "auto",
-        "output_dir": "/path/to/multitask_results",
-        "create_reports": true,
-        "plot_theme": "colourblind light",
-        "task_defaults": {
-          "manual_B_thr": 2000,
-          "manual_B_ci": 2000,
-          "manual_B_rank": 1000,
-          "create_reports": false,
-          "create_csvs": true,
-          "quiet_mode": false
-        },
-        "tasks": [
-          {
-            "name": "Organ_Liver",
-            "folderPath": "/data/liver",
-            "fileType": ".csv",
-            "metric_names": ["Dice", "HD95_inv"],
-            "ranking_mode": "M1_M2"
-          },
-          {
-            "name": "Organ_Brain",
-            "folderPath": "/data/brain",
-            "fileType": ".csv",
-            "metric_names": ["Dice", "NSD", "Runtime_inv"],
-            "ranking_mode": "M1_M2_M3",
-            "create_reports": true
-          }
-        ]
-      }
-    }
-    ```
-
-=== "JSON Config (Zero-Recompute)"
-
-    ```json
-    {
-      "multitaskConfig": {
-        "mode": "soft_veto",
-        "output_dir": "/path/to/multitask_results",
-        "tasks": [
-          { "name": "Organ_Liver", "result_path": "/runs/Liver/Ranking_20261230_120000" },
-          { "name": "Organ_Brain", "result_path": "/runs/Brain/Ranking_20261230_120500/Output/data_20261230_120500.json" }
-        ]
-      }
-    }
-    ```
-
 ---
 
 ## 5. Generated Outputs & Visual Reports (`MultiTask_<Timestamp>/`)
@@ -255,7 +278,7 @@ MultiTask_<Timestamp>/
 │   ├── multitask_summary_<ts>.csv           % 18-column final ranking & diagnostic table
 │   ├── multitask_tasks_<ts>.csv             % 13-column per-task diagnostics (n_t, rho_t^win, Leverage)
 │   ├── multitask_dominance_<ts>.csv         % Rank-ordered N x N pairwise dominance matrix
-│   └── multitask_data_<ts>.json             % Machine-readable archive (compact rank_distribution)
+│   └── multitask_data_<ts>.json             % Machine-readable archive (summary, tasks, dominance, rank_distribution, task_ranks/scores)
 ├── Graphics/                                % Created when create_reports = true (300 DPI PNG)
 │   ├── MultiTask_Summary_<ts>.png
 │   ├── MultiTask_Task_Diagnostics_<ts>.png

@@ -76,3 +76,9 @@ The exported `<composite_name>.csv`/`.xlsx` preserves all original subject IDs
 and candidate column headers and can be passed directly into HERA Stage 1
 (`ranking_mode = 'M1'`), accompanied by `<composite_name>_preparation_report.json`
 and `.txt` containing the pairwise Spearman collinearity matrix and data-quality diagnostics.
+
+> [!TIP]
+> **Paired Metrics vs. Independent Tasks:** Use `HERA.prepare_data` when aggregating
+> $M \ge 2$ metrics measured on the **same paired subjects**. When aggregating model
+> rankings across $T \ge 2$ **independent benchmark tasks** (separate subject cohorts
+> or sample sizes $n_t$), use [Multi-Task Aggregation (`HERA.aggregate_tasks`)](Multi_Task_Aggregation.md) instead.

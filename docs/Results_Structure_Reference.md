@@ -304,9 +304,10 @@ Calling `[results, output_files] = HERA.aggregate_tasks(...)` in MATLAB (or `res
 | `loo_rank_min` / `loo_rank_max` / `loo_ranks` | `[N x 1]` / `[N x T]` | Leave-one-task-out rank span and full $[N \times T]$ LOO rank matrix. |
 | `mean_dominance` / `dominance_matrix` | `[N x 1]` / `[N x N]` | Mean dominance $\bar{P}_i$ and full pairwise bootstrap dominance matrix $P_{\text{agg}}(i \succ j)$ (`NaN` diagonal). |
 | `shadow_mode` / `shadow_scores` / `shadow_rank` | string / `[N x 1]` | Opposite aggregation rule (`'soft_veto'` or `'additive'`) computed in parallel. |
+| `score_add` / `score_sv` / `rank_add` / `rank_sv` | `[N x 1]` | Mode-explicit point scores and ranks for both `'additive'` and `'soft_veto'` regardless of primary `mode`. |
 | `rank_shift_shadow` / `collapse_flag` | `[N x 1]` / `[N x 1]` logical | `rank_sv - rank_add` and boolean single-task collapse alert (`>= collapse_rank_drop`). |
 | `task_ranks` / `task_scores` | `[N x T]` | Aligned per-task point ranks $r_{i,t}$ and normalized Mid-Rank Borda scores $s_{i,t} \in [-1, +1]$. |
-| `rank_distribution` | `[N x N]` | Compact empirical bootstrap rank frequencies (`(i, r)` counts rounded integer rank slots). |
+| `rank_distribution` | `[N x N]` | Empirical bootstrap rank relative-frequency matrix (each row sums to `1.0`; fractional mid-ranks are linearly distributed across adjacent integer rank slots). |
 | `boot_scores` / `boot_ranks` | `[N x B_agg]` | Full in-memory recombination bootstrap score and rank draws (omitted from `multitask_data_*.json` to keep archives compact). |
 | `summary` | `[N x 1]` struct / `list[dict]` | Rank-sorted 18-field summary table mirroring `Output/multitask_summary_<ts>.csv`. |
 | `tasks` | `[T x 1]` struct / `list[dict]` | 13-field per-task diagnostics (`N_Subjects`, `Ranking_Mode`, `Rank_Source_Used`, `B_Rank`, `Resolution_Rate`, `Resolution_Source`, `Low_Resolution_Flag`, `LOO_Kendall_Tau_b`, `LOO_Leverage`, `Low_B_Warning_Flag`). |
@@ -321,7 +322,7 @@ Calling `[results, output_files] = HERA.aggregate_tasks(...)` in MATLAB (or `res
 | `Output/multitask_summary_<ts>.csv` | Disk-backed runs | 18-column rank-sorted table (`Rank`, `CLD_Group`, `Model`, `Score`, BC-CI, `Rank_CI`, `Worst_Task_*`, `LOO_Rank_*`, `Mean_Dominance`, `Shadow_Mode_*`, `Rank_Shift_Shadow`, `Collapse_Flag`). |
 | `Output/multitask_tasks_<ts>.csv` | Disk-backed runs | 13-column per-task diagnostic table (`Resolution_Rate`, `Resolution_Source`, `LOO_Kendall_Tau_b`, `LOO_Leverage`, warning flags). |
 | `Output/multitask_dominance_<ts>.csv` | Disk-backed runs | Rank-ordered $N \times N$ pairwise bootstrap dominance matrix $P_{\text{agg}}(i \succ j)$. |
-| `Output/multitask_data_<ts>.json` | Disk-backed runs | Machine-readable archive (`method_names`, `task_names`, cleaned `config`, `meta`, `summary`, `tasks`, `dominance_matrix`, `rank_distribution`). |
+| `Output/multitask_data_<ts>.json` | Disk-backed runs | Machine-readable archive (`method_names`, `task_names`, cleaned `config`, `meta`, `summary`, `tasks`, `dominance_matrix`, `rank_distribution`, `task_ranks`, `task_scores`). |
 | `MultiTask_Summary_<ts>.png` & `Graphics/` | `create_reports: true` | 300 DPI PNGs for Decision View, Task Diagnostics, and Pairwise Dominance Matrix. |
 | `MultiTask_Report_<ts>.pdf` | `create_reports: true` | 3-page vector PDF consolidating all three multi-task figures. |
 | `multitask_configuration.json` & `MultiTask_<ts>.txt` | Disk-backed runs | Reproducible configuration snapshot and full console transcript (backfilled in Python SDK). |

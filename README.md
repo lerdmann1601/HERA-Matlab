@@ -319,6 +319,8 @@ Ranking_<Timestamp>/
 └── configuration.json                % Reusable configuration file to reproduce the run
 ```
 
+For multi-task aggregation runs (`HERA.aggregate_tasks`), HERA writes a matching `MultiTask_<Timestamp>/` directory containing `Output/multitask_*.csv`, `Output/multitask_data_*.json`, 300 DPI PNGs, `MultiTask_Report_*.pdf`, `multitask_configuration.json`, `MultiTask_*.txt`, and (in End-to-End mode) isolated per-task `Tasks/<Safe_Task_ID>/Ranking_<ts>/` folders; see [Multi-Task Aggregation](https://lerdmann1601.github.io/HERA-Matlab/Multi_Task_Aggregation#5-generated-outputs-visual-reports-multitask_timestamp).
+
 ---
 
 ## Testing
