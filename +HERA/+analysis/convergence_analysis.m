@@ -178,12 +178,15 @@ if ~exist(dirty_pdfs, 'dir'), mkdir(dirty_pdfs); end
 dir_csv = fullfile(final_out_dir, 'CSV');
 if ~exist(dir_csv, 'dir'), mkdir(dir_csv); end
 
-% Start logging terminal output to file
+% Start logging terminal output to file (preserving caller diary state via RAII)
+orig_diary_state = get(0, 'Diary');
+orig_diary_file = get(0, 'DiaryFile');
 log_filename = fullfile(final_out_dir, ['conv_log_', char(ts_str), '.txt']);
 diary(log_filename);
-cleanupDiary = onCleanup(@() diary('off'));  % Ensures diary closes on ANY exit (incl. Ctrl+C)
+cleanupDiary = onCleanup(@() cleanup_convergence_diary(orig_diary_state, orig_diary_file));  % Ensures diary restores on ANY exit (incl. Ctrl+C)
 
-pdf_full = fullfile(final_out_dir, ['Global_Summary_', char(ts_str), '.pdf']);
+try
+    pdf_full = fullfile(final_out_dir, ['Global_Summary_', char(ts_str), '.pdf']);
 
 % Print Header and Config Summary to Console & Log
 fprintf('\n==========================================================\n');
@@ -298,10 +301,9 @@ catch ME
     fprintf('Warning: Could not save configuration JSON: %s\n', ME.message);
 end
 
-% Clear variables used only for preliminary setup
-clear json_text customConfig fnames cfg_out;
+    % Clear variables used only for preliminary setup
+    clear json_text customConfig fnames cfg_out;
 
-try
     %% 4. Simulation
     hWait = [];
     % Skip waitbar creation in headless / -nodisplay / -batch / -nojvm sessions to avoid GUI errors.
@@ -415,8 +417,19 @@ try
     ver_num = regexprep(HERA.get_version(), '^[vV]', '');
     fprintf('Software (Version %s): https://doi.org/10.5281/zenodo.18274870\n', ver_num);
 catch ME
-    % Note: diary is automatically closed by cleanupDiary (onCleanup)
-    fprintf('\nError occurred during study: %s\n', ME.message);
+    % Ensure conv_log_<ts>.txt is active so full error details flush before cleanupDiary restores diary.
+    if ~strcmpi(get(0, 'Diary'), 'on') || ~strcmp(get(0, 'DiaryFile'), log_filename)
+        try
+            diary(log_filename);
+        catch
+        end
+    end
+    if ~isempty(ME.identifier)
+        fprintf('\n[%s] Error occurred during study: %s\n', ME.identifier, ME.message);
+    else
+        fprintf('\nError occurred during study: %s\n', ME.message);
+    end
+    fprintf('%s\n', getReport(ME, 'extended', 'hyperlinks', 'off'));
     rethrow(ME);
 end
 end
@@ -466,6 +479,21 @@ catch
         mkdir(log_folder);
     end
     source = 'TempDir (Fallback)';
+end
+end
+
+function cleanup_convergence_diary(orig_diary_state, orig_diary_file)
+% CLEANUP_CONVERGENCE_DIARY - Closes conv_log diary and restores any previously active caller diary.
+%
+% Inputs:
+%   orig_diary_state - (char) Prior get(0, 'Diary') value ('on' or 'off').
+%   orig_diary_file  - (char) Prior get(0, 'DiaryFile') path.
+diary('off');
+if strcmpi(orig_diary_state, 'on') && ~isempty(orig_diary_file)
+    try
+        diary(orig_diary_file);
+    catch
+    end
 end
 end
 
