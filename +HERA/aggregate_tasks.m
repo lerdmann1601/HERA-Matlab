@@ -36,7 +36,7 @@ function [results, output_files] = aggregate_tasks(inputConfig)
 %   2. Classify tasks (End-to-End vs. Zero-Recompute vs. In-Memory) and initialize MultiTask_<ts>/.
 %   3. Execute Layer 1 (if End-to-End) or load/normalize precomputed Layer-2 task inputs.
 %   4. Run HERA.stats.aggregate_tasks pure mathematical kernel.
-%   5. Export CSVs, JSON archive, reproducible config, console summary, 3 PNG plots & 3-page PDF.
+%   5. Export CSVs, JSON archive, reproducible config, console summary, 4 PNG plots & 4-page PDF.
 %
 % Inputs:
 %   inputConfig - (Optional) Path to a .json configuration file (flat or wrapped under
@@ -58,7 +58,7 @@ function [results, output_files] = aggregate_tasks(inputConfig)
     output_files = struct( ...
         'output_dir', '', 'summary_csv', '', 'tasks_csv', '', 'dominance_csv', '', ...
         'data_json', '', 'config_json', '', 'summary_png', '', 'summary_top_png', '', ...
-        'diagnostics_png', '', 'dominance_png', '', 'report_pdf', '', 'log_file', '');
+        'profile_png', '', 'diagnostics_png', '', 'dominance_png', '', 'report_pdf', '', 'log_file', '');
 
     t_total = tic;
     lang = HERA.get_language();
@@ -242,7 +242,7 @@ function [results, output_files] = aggregate_tasks(inputConfig)
         results.meta.layer1 = layer1_run_info;
     end
 
-    %% 5. Exports (CSVs, JSON, Config, Console) & Visual Reports (3 PNGs + 3-Page Vector PDF)
+    %% 5. Exports (CSVs, JSON, Config, Console) & Visual Reports (4 PNGs + 4-Page Vector PDF)
     output_files = HERA.run.export_multitask(results, cfg, out_paths, lang);
 
     if cfg.create_reports && ~isempty(out_paths.output_dir)
@@ -251,6 +251,8 @@ function [results, output_files] = aggregate_tasks(inputConfig)
 
         [h_sum, sum_paths] = HERA.plot.multitask_summary( ...
             results, styles, lang, out_paths.graphics_dir, out_paths.output_dir, ts_str);
+        [h_prof, prof_png] = HERA.plot.multitask_profile( ...
+            results, styles, lang, out_paths.graphics_dir, ts_str);
         [h_diag, diag_png] = HERA.plot.multitask_diagnostics( ...
             results, styles, lang, out_paths.graphics_dir, ts_str);
         [h_dom, dom_png] = HERA.plot.multitask_dominance( ...
@@ -258,22 +260,24 @@ function [results, output_files] = aggregate_tasks(inputConfig)
 
         output_files.summary_png = sum_paths.graphics_png;
         output_files.summary_top_png = sum_paths.top_png;
+        output_files.profile_png = prof_png;
         output_files.diagnostics_png = diag_png;
         output_files.dominance_png = dom_png;
 
         if ~quiet
             fprintf([lm.export_plot_saved '\n'], sum_paths.graphics_png);
+            fprintf([lm.export_plot_saved '\n'], prof_png);
             fprintf([lm.export_plot_saved '\n'], diag_png);
             fprintf([lm.export_plot_saved '\n'], dom_png);
         end
 
-        % Compile 3-page vector PDF report (analogous to Final_Report_<ts>.pdf).
+        % Compile 4-page vector PDF report: Summary -> Task Profile -> Dominance Matrix -> Task Diagnostics.
         [~, pdf_stem, pdf_ext] = fileparts(lm.files.report_pdf);
         pdf_path = fullfile(out_paths.output_dir, [pdf_stem, '_', ts_str, pdf_ext]);
         if isfile(pdf_path)
             delete(pdf_path);
         end
-        report_figs = [h_sum, h_diag, h_dom];
+        report_figs = [h_sum, h_prof, h_dom, h_diag];
         report_figs = report_figs(isgraphics(report_figs));
         for f_idx = 1:numel(report_figs)
             exportgraphics(report_figs(f_idx), pdf_path, 'ContentType', 'vector', ...

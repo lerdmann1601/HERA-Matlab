@@ -5,19 +5,20 @@ function [h_fig, png_path] = multitask_dominance(results, styles, lang, graphics
 %   [h_fig, png_path] = HERA.plot.multitask_dominance(results, styles, lang, graphics_dir, ts)
 %
 % Description:
-%   Visualizes the full N x N pairwise bootstrap dominance matrix P_agg(Row > Col) in
-%   Rank 1..N order strictly using HERA.design semantic colors across all four themes:
-%     - Dominates (P >= 1 - alpha/2): styles.colors.win
-%     - Dominated (P <= alpha/2):     styles.colors.loss
-%     - Indifference zone:            theme-blended neutral shade
-%     - Diagonal:                     theme-blended diagonal shade
-%   Displays percentage annotations in cells for N <= 15 (suppressed for N > 15 to prevent
-%   overlap) with a clean bottom legend matching win_loss_matrix.m proportions.
+%   Visualizes the full N x N pairwise bootstrap dominance matrix across all four HERA themes
+%   ('light', 'dark', 'colourblind light', 'colourblind dark'):
+%     - Row Outranks Column (>= 1 - alpha/2): styles.colors.win
+%     - Column Outranks Row (<= alpha/2):     styles.colors.loss
+%     - No Clear Separation (middle zone):    distinct theme-calibrated neutral gray
+%     - Diagonal:                             styles.win_loss.diag_color
+%   Displays rank-prefixed model labels ('1. Model') along top (90-degree vertical) and left
+%   axes, crisp half-integer cell borders, WCAG-contrasted empirical bootstrap percentages
+%   for N <= 15, and a centered horizontal bottom legend.
 %
 % Workflow:
 %   1. Reorder dominance matrix into Rank 1..N order and configure isotropic square figure.
-%   2. Build RGB cell image from semantic theme colors and annotate percentages when N <= 15.
-%   3. Add non-overlapping bottom legend and export 300-DPI PNG.
+%   2. Render RGB cell image from semantic theme colors, half-integer borders, and percentages.
+%   3. Attach centered bottom legend and export 300-DPI PNG.
 %
 % Inputs:
 %   results      - (struct) Aggregation results from HERA.stats.aggregate_tasks.
@@ -47,6 +48,12 @@ function [h_fig, png_path] = multitask_dominance(results, styles, lang, graphics
     ordered_names = results.method_names(ord);
     P_ord = results.dominance_matrix(ord, ord);
 
+    ranked_labels = cell(1, N);
+    for k = 1:N
+        ranked_labels{k} = sprintf('%g. %s', results.summary(k).Rank, ordered_names{k});
+    end
+
+    ci_pct = meta.ci_level * 100.0;
     sig_hi = meta.cld_threshold;
     sig_lo = 1.0 - sig_hi;
     eps_tol = 1e-12;
@@ -56,23 +63,25 @@ function [h_fig, png_path] = multitask_dominance(results, styles, lang, graphics
     cleanup_fonts = onCleanup(@() restore_font_defaults(orig_axes_font, orig_text_font));
 
     h_fig = figure('Name', lm.plot_dom_fig_name, 'Color', styles.colors.background, 'Visible', 'off');
-    max_len = max(cellfun(@strlength, ordered_names));
-    scale_dim = max([1.0, N / 12, max_len / 22]);
-    HERA.plot.set_figure_size(h_fig, scale_dim, scale_dim, [9.2, 9.2]);
+    max_len = max(cellfun(@strlength, ranked_labels));
+    scale_dim = max([1.0, N / 11, max_len / 20]);
+    HERA.plot.set_figure_size(h_fig, scale_dim, scale_dim, [9.8, 10.0]);
 
-    % Blend neutral & diagonal cells from theme palette so both light and dark modes have crisp contrast.
-    bg_lum = rgb_luminance(styles.colors.background);
-    if bg_lum < 0.5
-        col_neutral = 0.65 * styles.colors.background + 0.35 * styles.colors.grid_color;
-        col_diag    = 0.85 * styles.colors.background + 0.15 * styles.colors.grid_color;
-    else
-        col_neutral = styles.colors.neutral;
+    [~, bg_lum] = pick_contrasting_text_color(styles.colors.background);
+    is_dark = bg_lum < 0.5;
+    if is_dark
         col_diag    = styles.win_loss.diag_color;
+        col_neutral = [0.34, 0.34, 0.34];
+        border_col  = 0.55 * styles.colors.background + 0.45 * styles.colors.grid_color;
+    else
+        col_diag    = styles.win_loss.diag_color;
+        col_neutral = [0.76, 0.76, 0.76];
+        border_col  = 0.65 * styles.colors.background + 0.35 * styles.colors.grid_color;
     end
     col_win  = styles.colors.win;
     col_loss = styles.colors.loss;
 
-    %% 2. Build RGB Dominance Image & Render Matrix
+    %% 2. Build RGB Dominance Image & Balanced Layout
     dom_img = zeros(N, N, 3);
     for i = 1:N
         for j = 1:N
@@ -88,66 +97,59 @@ function [h_fig, png_path] = multitask_dominance(results, styles, lang, graphics
         end
     end
 
+    % Standard 1x1 loose tiledlayout matching HERA.plot.win_loss_matrix (centered title, matrix, and legend).
     tcl = tiledlayout(h_fig, 1, 1, 'Padding', 'loose', 'TileSpacing', 'compact');
-    tcl.OuterPosition = [0.03, 0.13, 0.94, 0.84];
-    title(tcl, sprintf(lm.plot_dom_title, sig_hi * 100, sig_lo * 100), ...
-        'FontSize', styles.font.title, 'FontWeight', 'bold', 'Color', styles.colors.text, 'Interpreter', 'none');
+    sub_str = sprintf(lm.plot_dom_subtitle, ci_pct, sig_hi * 100, sig_lo * 100);
+    set_multitask_header(tcl, lm.plot_dom_title, sub_str, styles, 6, 16);
 
     ax = nexttile(tcl);
     imagesc(ax, dom_img);
     axis(ax, 'square');
     hold(ax, 'on');
 
-    % Cell percentage annotations only for N <= 15 (keeps large matrices uncluttered).
+    % Draw crisp half-integer cell borders that never cross percentage text.
+    for edge_pos = 1.5:1:(N - 0.5)
+        xline(ax, edge_pos, '-', 'Color', border_col, 'LineWidth', 0.7, 'HandleVisibility', 'off');
+        yline(ax, edge_pos, '-', 'Color', border_col, 'LineWidth', 0.7, 'HandleVisibility', 'off');
+    end
+
+    % Annotate empirical bootstrap outranking frequencies for compact matrices (N <= 15).
     if N <= 15
-        txt_lum = rgb_luminance(styles.colors.text);
         for i = 1:N
             for j = 1:N
                 if i == j || ~isfinite(P_ord(i, j))
                     continue;
                 end
                 c_rgb = reshape(dom_img(i, j, :), 1, 3);
-                c_lum = rgb_luminance(c_rgb);
-                if abs(c_lum - txt_lum) >= abs(c_lum - bg_lum)
-                    t_col = styles.colors.text;
-                else
-                    t_col = styles.colors.background;
-                end
+                t_col = pick_contrasting_text_color(c_rgb);
                 text(ax, j, i, sprintf('%.0f%%', P_ord(i, j) * 100), ...
                     'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
-                    'FontSize', styles.font.small_text, 'FontWeight', 'bold', 'Color', t_col);
+                    'FontSize', styles.font.text, 'FontWeight', 'bold', 'Color', t_col);
             end
         end
     end
+
+    h_w = patch(ax, NaN, NaN, col_win, 'EdgeColor', styles.colors.text, 'LineWidth', 0.8, ...
+        'DisplayName', sprintf(lm.plot_dom_legend_win, sig_hi * 100));
+    h_n = patch(ax, NaN, NaN, col_neutral, 'EdgeColor', styles.colors.text, 'LineWidth', 0.8, ...
+        'DisplayName', sprintf(lm.plot_dom_legend_neutral, sig_lo * 100, sig_hi * 100));
+    h_l = patch(ax, NaN, NaN, col_loss, 'EdgeColor', styles.colors.text, 'LineWidth', 0.8, ...
+        'DisplayName', sprintf(lm.plot_dom_legend_loss, sig_lo * 100));
     hold(ax, 'off');
 
-    set(ax, 'XTick', 1:N, 'XTickLabel', ordered_names, 'XTickLabelRotation', 60, ...
-        'YTick', 1:N, 'YTickLabel', ordered_names, 'TickLabelInterpreter', 'none', ...
+    set(ax, 'XTick', 1:N, 'XTickLabel', ranked_labels, 'XTickLabelRotation', 90, ...
+        'YTick', 1:N, 'YTickLabel', ranked_labels, 'TickLabelInterpreter', 'none', ...
         'FontSize', styles.font.tick, 'XAxisLocation', 'top', 'Box', 'on', ...
         'XColor', styles.colors.text, 'YColor', styles.colors.text, ...
-        'GridColor', styles.colors.grid_color, 'GridAlpha', 0.5, ...
-        'XGrid', 'on', 'YGrid', 'on', 'Layer', 'top');
-    ylabel(ax, lm.plot_dom_ylabel, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
-    xlabel(ax, lm.plot_dom_xlabel, 'FontSize', styles.font.label, 'Color', styles.colors.text, 'Interpreter', 'none');
+        'XGrid', 'off', 'YGrid', 'off', 'Layer', 'top');
+    xlim(ax, [0.5, N + 0.5]);
+    ylim(ax, [0.5, N + 0.5]);
 
-    %% 3. Dedicated Non-Overlapping Legend Below Matrix
-    ax_leg = axes('Parent', h_fig, 'Position', [0.08, 0.02, 0.84, 0.09], ...
-        'Visible', 'off', 'XLim', [0, 1], 'YLim', [0, 1]);
-    hold(ax_leg, 'on');
-    x_pos = [0.14, 0.48, 0.80];
-    swatches = {col_win, col_neutral, col_loss};
-    labels = { ...
-        sprintf(lm.plot_dom_legend_win, sig_hi * 100), ...
-        sprintf(lm.plot_dom_legend_neutral, sig_lo * 100, sig_hi * 100), ...
-        sprintf(lm.plot_dom_legend_loss, sig_lo * 100)};
-    for k = 1:3
-        scatter(ax_leg, x_pos(k) - 0.04, 0.5, 160, swatches{k}, 's', 'filled', ...
-            'MarkerEdgeColor', styles.colors.text, 'LineWidth', 0.8);
-        text(ax_leg, x_pos(k), 0.5, labels{k}, 'HorizontalAlignment', 'left', ...
-            'VerticalAlignment', 'middle', 'FontSize', styles.font.small_text, ...
-            'Color', styles.colors.text, 'Interpreter', 'none');
-    end
-    hold(ax_leg, 'off');
+    %% 3. Centered Horizontal Legend Below Matrix
+    lgd = legend(ax, [h_w, h_n, h_l], 'Orientation', 'horizontal');
+    lgd.Layout.Tile = 'south';
+    set(lgd, 'TextColor', styles.colors.text, 'Color', styles.colors.background, ...
+        'EdgeColor', styles.colors.grid_color, 'FontSize', styles.font.text, 'Interpreter', 'none');
 
     %% 4. Export 300-DPI PNG
     png_path = '';
@@ -166,15 +168,4 @@ function [h_fig, png_path] = multitask_dominance(results, styles, lang, graphics
     end
 
     clear cleanup_fonts;
-end
-
-function lum = rgb_luminance(rgb)
-% RGB_LUMINANCE - Computes relative perceptual luminance of an RGB triplet (Rec. 601).
-%
-% Inputs:
-%   rgb - [1 x 3] RGB color triplet in [0, 1].
-%
-% Outputs:
-%   lum - (double) Perceptual luminance scalar in [0, 1] used to pick high-contrast cell text.
-    lum = 0.299 * rgb(1) + 0.587 * rgb(2) + 0.114 * rgb(3);
 end
