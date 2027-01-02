@@ -11,7 +11,7 @@ function [results, output_files] = aggregate_tasks(inputConfig)
 %   under the conditional 'fixed_tasks' inference scope (evaluating overall ranking stability
 %   across T >= 2 independent benchmark tasks against within-task subject sampling variance).
 %
-%   Supports three seamless input modes:
+%   Supports three input modes:
 %     1. End-to-End (Layer 1 + Layer 2): Each task specifies raw data ('folderPath'/'fileType'
 %        or 'custom_data') and 'metric_names'. Runs per-task HERA.run_ranking into isolated
 %        Tasks/<Safe_Task_ID>/Ranking_<ts>/ subfolders via hybrid Cluster/Workstation scheduling

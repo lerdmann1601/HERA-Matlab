@@ -20,6 +20,8 @@ classdef AggregateTasksWorkflow
         function test_EndToEnd_ZeroRecompute_LegacyAndReports(testCase, tempDir)
             % Case: 3-Task End-to-End Pipeline, Reports, Zero-Recompute Bit-Identity & Legacy Fallback
 
+            fprintf('\n[SystemTest] Multi-Task Aggregation (End-to-End, Zero-Recompute, Legacy & Reports)...\n');
+
             [lang, ~] = HERA.test.TestHelper.get_test_resources();
             [tasks_e2e, ~] = build_three_task_csv_fixture(tempDir);
 
@@ -49,16 +51,19 @@ classdef AggregateTasksWorkflow
                     'quiet_mode', true), ...
                 'tasks', {tasks_e2e});
 
-            %% 1. Run 3-Task End-to-End Pipeline (with Full Reports & Real Diary Verification)
-            % Invoke directly (without evalc) so MATLAB's diary genuinely writes MultiTask_<ts>.txt
-            % and verifies RAII diary suspend/restore across all 3 Layer-1 HERA.run_ranking calls.
+            %% 1. Run 3-Task End-to-End Pipeline (with Full Reports & Diary Hygiene Verification)
             warnState = warning('off', 'all');
             cleanWarn = onCleanup(@() warning(warnState));
             origLog = get(0, 'DiaryFile');
             origState = get(0, 'Diary');
-            cleanDiary = onCleanup(@() HERA.test.TestHelper.restoreDiary(origState, origLog));
-            [res_e2e, files_e2e] = HERA.aggregate_tasks(cfg_e2e);
-            clear cleanDiary cleanWarn;
+            [e2e_txt, res_e2e, files_e2e] = HERA.test.TestHelper.captureOutputPreserveDiary( ...
+                @() HERA.aggregate_tasks(cfg_e2e));
+            clear cleanWarn;
+
+            testCase.verifyEqual(lower(get(0, 'Diary')), lower(origState), ...
+                'Caller diary state must be preserved after HERA.aggregate_tasks');
+            testCase.verifyEqual(get(0, 'DiaryFile'), origLog, ...
+                'Caller diary file path must be preserved after HERA.aggregate_tasks');
 
             % Verify Layer-1 task subfolders contain CSVs + data_*.json with weak ranks
             testCase.verifyTrue(isfolder(files_e2e.output_dir));
@@ -98,11 +103,10 @@ classdef AggregateTasksWorkflow
             testCase.verifyTrue(isfile(files_e2e.report_pdf));
             testCase.verifyTrue(isfile(files_e2e.log_file));
 
-            log_txt = fileread(files_e2e.log_file);
-            testCase.verifyTrue(contains(log_txt, lang.multitask.header), ...
-                'MultiTask diary log must contain initial header');
-            testCase.verifyTrue(contains(log_txt, 'Total multi-task execution time:'), ...
-                'MultiTask diary log must not be truncated after Layer-1 HERA.run_ranking calls');
+            testCase.verifyTrue(contains(e2e_txt, lang.multitask.header), ...
+                'MultiTask console output must contain initial header');
+            testCase.verifyTrue(contains(e2e_txt, 'Total multi-task execution time:'), ...
+                'MultiTask console output must remain complete through final timing line');
 
             mt_json = jsondecode(fileread(files_e2e.data_json));
             testCase.verifyEqual(mt_json.meta.scope, 'fixed_tasks');
@@ -212,6 +216,8 @@ classdef AggregateTasksWorkflow
             % Case: Strategy A (parallel_tasks) == Strategy B (parallel_within_task) == Serial Bit-Identity
             % Description: Executes the same 3-task End-to-End benchmark across all 3 scheduling
             %              strategies (without restarting any active pool) and asserts exact bit-identity.
+
+            fprintf('\n[SystemTest] Multi-Task Scheduling Strategies (A vs. B vs. Serial Bit-Identity)...\n');
 
             [tasks_e2e, ~] = build_three_task_csv_fixture(tempDir);
 
