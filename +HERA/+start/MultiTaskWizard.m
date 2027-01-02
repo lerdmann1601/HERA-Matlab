@@ -157,6 +157,10 @@ function [mtConfig, proceed] = MultiTaskWizard(mt_defaults, lang)
                                 continue;
                             end
                             cand_cfg.tasks = raw_tasks_loaded;
+                            if isempty(cand_cfg.output_dir)
+                                % Ensure loaded JSON configs without explicit output_dir display the true target folder.
+                                cand_cfg.output_dir = pwd;
+                            end
                             mtConfig = cand_cfg;
                             configLoaded = true;
                             workflow_label = detect_workflow_label(raw_tasks_loaded, lm);
@@ -274,7 +278,15 @@ function [mtConfig, proceed] = MultiTaskWizard(mt_defaults, lang)
 end
 
 function val = prompt_validated(prompt_str, validator_fn, lang)
-% PROMPT_VALIDATED - Loops on terminal input until validator_fn returns valid.
+% PROMPT_VALIDATED - Loops on terminal input until validator_fn returns a valid normalized value.
+%
+% Inputs:
+%   prompt_str   - (char) Localized terminal prompt shown to the user.
+%   validator_fn - (function_handle) Stateless validator returning [ok, err_msg, normalized_val].
+%   lang         - (struct) Localized language pack used for exit-command handling.
+%
+% Outputs:
+%   val          - Normalized value returned by validator_fn once input passes validation.
     while true
         raw = input(prompt_str, 's');
         HERA.start.UserInterface.check_exit_command(raw, lang);
@@ -287,7 +299,14 @@ function val = prompt_validated(prompt_str, validator_fn, lang)
 end
 
 function tk = prompt_layer1_task(task_name, lang)
-% PROMPT_LAYER1_TASK - Prompts for folder, fileType, metrics (1-3), and ranking_mode for one End-to-End task.
+% PROMPT_LAYER1_TASK - Interactively configures folder, fileType, metrics (1-3), and ranking_mode for one task.
+%
+% Inputs:
+%   task_name - (char) User-specified display name for this Layer-1 task.
+%   lang      - (struct) Localized language pack.
+%
+% Outputs:
+%   tk        - (struct or []) Layer-1 task config struct, or [] if the user cancelled folder selection.
     import HERA.start.ConfigValidator
     import HERA.start.UserInterface
     import HERA.start.Utils
@@ -357,7 +376,14 @@ function tk = prompt_layer1_task(task_name, lang)
 end
 
 function lbl = detect_workflow_label(raw_tasks, lm)
-% DETECT_WORKFLOW_LABEL - Identifies whether loaded tasks represent End-to-End or Zero-Recompute mode.
+% DETECT_WORKFLOW_LABEL - Identifies whether loaded JSON tasks represent End-to-End or Zero-Recompute mode.
+%
+% Inputs:
+%   raw_tasks - Cell array or struct array of task entries from a loaded JSON file.
+%   lm        - (struct) Localized lang.multitask sub-struct.
+%
+% Outputs:
+%   lbl       - (char) Localized workflow label for the wizard summary banner.
     if iscell(raw_tasks)
         first_t = raw_tasks{1};
     else
@@ -371,7 +397,13 @@ function lbl = detect_workflow_label(raw_tasks, lm)
 end
 
 function names = extract_preview_task_names(raw_tasks)
-% EXTRACT_PREVIEW_TASK_NAMES - Extracts display names for the wizard confirmation summary.
+% EXTRACT_PREVIEW_TASK_NAMES - Extracts sanitized display names for the wizard confirmation summary.
+%
+% Inputs:
+%   raw_tasks - Cell array or struct array of configured tasks.
+%
+% Outputs:
+%   names     - {1 x T} cell array of sanitized unique display names.
     T = numel(raw_tasks);
     raw = cell(1, T);
     for t = 1:T

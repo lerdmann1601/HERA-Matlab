@@ -911,10 +911,22 @@ classdef ConfigValidator
         function [isValid, error_msg, value] = validate_multitask_mode(user_input, default_mode, lang)
             % validate_multitask_mode - Validates multi-task aggregation mode ('additive' or 'soft_veto').
             %
+            % Syntax:
+            %   [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_multitask_mode(user_input, default_mode, lang)
+            %
+            % Description:
+            %   Accepts full mode names and CLI shortcuts ('additive'/'a' or 'soft_veto'/'sv'/'s')
+            %   and falls back to default_mode on empty input.
+            %
             % Inputs:
             %   user_input   - (char/string) Mode token ('additive'/'a' or 'soft_veto'/'sv'/'s').
             %   default_mode - (char/string) Fallback mode returned when user_input is empty.
             %   lang         - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   isValid      - (logical) True if user_input maps to a supported aggregation mode.
+            %   error_msg    - (char) Localized validation error message when invalid.
+            %   value        - (char) Canonical mode ('additive' or 'soft_veto').
             isValid = false;
             error_msg = '';
             value = '';
@@ -943,10 +955,21 @@ classdef ConfigValidator
         function [isValid, error_msg, value] = validate_rank_source(user_input, default_src, lang)
             % validate_rank_source - Validates rank_source ('auto', 'weak', or 'raw').
             %
+            % Syntax:
+            %   [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_rank_source(user_input, default_src, lang)
+            %
+            % Description:
+            %   Accepts 'auto'/'a', 'weak'/'w', or 'raw'/'r' and returns default_src on empty input.
+            %
             % Inputs:
             %   user_input  - (char/string) Source token ('auto'/'a', 'weak'/'w', 'raw'/'r').
             %   default_src - (char/string) Fallback source returned when user_input is empty.
             %   lang        - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   isValid     - (logical) True if user_input maps to a valid rank source.
+            %   error_msg   - (char) Localized validation error message when invalid.
+            %   value       - (char) Canonical rank source ('auto', 'weak', or 'raw').
             isValid = false;
             error_msg = '';
             value = '';
@@ -978,10 +1001,22 @@ classdef ConfigValidator
         function [isValid, error_msg, value] = validate_missing_models(user_input, default_policy, lang)
             % validate_missing_models - Validates missing_models policy ('strict' or 'common_subset').
             %
+            % Syntax:
+            %   [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_missing_models(user_input, default_policy, lang)
+            %
+            % Description:
+            %   Accepts 'strict'/'s' or 'common_subset'/'common-subset'/'subset'/'c' and falls back
+            %   to default_policy on empty input.
+            %
             % Inputs:
             %   user_input     - (char/string) Policy token ('strict'/'s' or 'common_subset'/'c'/'subset').
             %   default_policy - (char/string) Fallback policy returned when user_input is empty.
             %   lang           - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   isValid        - (logical) True if user_input maps to a valid missing-model policy.
+            %   error_msg      - (char) Localized validation error message when invalid.
+            %   value          - (char) Canonical policy ('strict' or 'common_subset').
             isValid = false;
             error_msg = '';
             value = '';
@@ -1010,10 +1045,22 @@ classdef ConfigValidator
         function [isValid, error_msg, value] = validate_scheduling_mode(user_input, default_sched, lang)
             % validate_scheduling_mode - Validates Layer-1 scheduling_mode.
             %
+            % Syntax:
+            %   [isValid, error_msg, value] = HERA.start.ConfigValidator.validate_scheduling_mode(user_input, default_sched, lang)
+            %
+            % Description:
+            %   Validates the Layer-1 parallel execution strategy ('auto', 'parallel_tasks',
+            %   'parallel_within_task', or 'serial') and falls back to default_sched on empty input.
+            %
             % Inputs:
             %   user_input    - (char/string) Mode ('auto', 'parallel_tasks', 'parallel_within_task', 'serial').
             %   default_sched - (char/string) Fallback scheduling mode returned when user_input is empty.
             %   lang          - (struct) Localized language pack.
+            %
+            % Outputs:
+            %   isValid       - (logical) True if user_input is a supported scheduling strategy.
+            %   error_msg     - (char) Localized validation error message when invalid.
+            %   value         - (char) Canonical scheduling mode string.
             isValid = false;
             error_msg = '';
             value = '';

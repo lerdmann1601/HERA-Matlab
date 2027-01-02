@@ -150,14 +150,22 @@ end
 %% Local Helper: Console Summary Printer
 function print_console_summary(results, lang)
 % PRINT_CONSOLE_SUMMARY - Prints the localized ranking table, collapse alerts, and task diagnostics.
+%
+% Inputs:
+%   results - (struct) Aggregation results returned by HERA.stats.aggregate_tasks.
+%   lang    - (struct) Localized language pack.
+%
+% Outputs:
+%   None (prints directly to stdout / active diary).
     lm = lang.multitask;
     meta = results.meta;
     s_rows = results.summary;
     t_rows = results.tasks;
     N = numel(s_rows);
     T = numel(t_rows);
+    is_additive = strcmp(meta.mode, 'additive');
 
-    if strcmp(meta.mode, 'additive')
+    if is_additive
         p_lbl = lm.mode_label_additive;
         sh_lbl = lm.mode_label_soft_veto;
     else
@@ -172,18 +180,26 @@ function print_console_summary(results, lang)
     fprintf([lm.summary_loo_stability '\n\n'], meta.loo_stability_pct, T);
 
     fprintf('  %-5s %-5s %-22s %8s  %-17s  %-11s  %-6s  %-9s  %-6s  %s\n', ...
-        'Rank', 'CLD', 'Model', 'Score', sprintf('%.0f%% BC-CI', meta.ci_level * 100), ...
-        'Rank-CI', 'Worst', 'LOO-Rng', 'Shadow', 'Flag');
+        lm.plot_summary_col_rank, lm.plot_summary_col_cld, lm.plot_summary_col_model, ...
+        lm.summary_col_score, sprintf(lm.summary_col_bc_ci, meta.ci_level * 100), ...
+        lm.summary_col_rank_ci, lm.plot_summary_col_worst, lm.summary_col_loo_rng, ...
+        lm.summary_col_shadow, lm.summary_col_flag);
     fprintf('  %s\n', repmat('-', 1, 108));
     for i = 1:N
         r = s_rows(i);
         flag_str = '';
         if r.Collapse_Flag
-            flag_str = 'COLLAPSE';
+            flag_str = lm.summary_tag_collapse;
         end
-        fprintf('  %-5g %-5s %-22s %8.4f  [%+7.4f, %+7.4f]  [%4.1f,%4.1f]  %-6g  [%3g..%-3g]  %-6g  %s\n', ...
+        % Display explicit +/- signs for additive scores in [-1, +1] and unsigned format for soft_veto in [1/N, 1].
+        if is_additive
+            ci_str = sprintf('[%+7.4f, %+7.4f]', r.Score_CI_Lower, r.Score_CI_Upper);
+        else
+            ci_str = sprintf('[%7.4f, %7.4f]', r.Score_CI_Lower, r.Score_CI_Upper);
+        end
+        fprintf('  %-5g %-5s %-22s %8.4f  %-18s  [%4.1f,%4.1f]  %-6g  [%3g..%-3g]  %-6g  %s\n', ...
             r.Rank, r.CLD_Group, truncate_label(r.Model, 22), r.Score, ...
-            r.Score_CI_Lower, r.Score_CI_Upper, r.Rank_CI_Lower, r.Rank_CI_Upper, ...
+            ci_str, r.Rank_CI_Lower, r.Rank_CI_Upper, ...
             r.Worst_Task_Rank, r.LOO_Rank_Min, r.LOO_Rank_Max, r.Shadow_Mode_Rank, flag_str);
     end
 
@@ -193,7 +209,7 @@ function print_console_summary(results, lang)
         fprintf(['\n' lm.summary_collapse_header '\n'], meta.collapse_rank_drop);
         for k = 1:numel(collapsed_idx)
             r = s_rows(collapsed_idx(k));
-            if strcmp(meta.mode, 'additive')
+            if is_additive
                 r_add = r.Rank;
                 r_sv = r.Shadow_Mode_Rank;
             else
@@ -211,12 +227,13 @@ function print_console_summary(results, lang)
     % Per-task diagnostics table.
     fprintf(['\n' lm.summary_tasks_header '\n']);
     fprintf('  %-4s %-24s %6s  %-10s  %6s  %9s  %-14s  %8s\n', ...
-        '#', 'Task', 'n', 'Mode', 'B_rank', 'rho_t (%)', 'Res.Source', 'Leverage');
+        '#', lm.summary_tasks_col_task, 'n', lm.summary_tasks_col_mode, 'B_rank', ...
+        lm.summary_tasks_col_res, lm.summary_tasks_col_src, lm.summary_tasks_col_lev);
     fprintf('  %s\n', repmat('-', 1, 92));
     for t = 1:T
         tr = t_rows(t);
         if isnan(tr.N_Subjects)
-            n_str = 'N/A';
+            n_str = lm.summary_na;
         else
             n_str = sprintf('%d', tr.N_Subjects);
         end
@@ -240,6 +257,13 @@ end
 %% Local Helper: RFC-4180 CSV Writers
 function write_summary_csv(filepath, summary_rows)
 % WRITE_SUMMARY_CSV - Writes the 18-column multitask_summary CSV with strict RFC-4180 escaping.
+%
+% Inputs:
+%   filepath     - (char) Destination CSV file path.
+%   summary_rows - [N x 1] rank-sorted summary struct array from results.summary.
+%
+% Outputs:
+%   None (writes UTF-8 CSV file to disk).
     headers = { ...
         'Rank', 'CLD_Group', 'Model', 'Score', 'Score_CI_Lower', 'Score_CI_Upper', 'Score_BC_z0', ...
         'Rank_CI_Lower', 'Rank_CI_Upper', 'Worst_Task_Rank', 'Worst_Task_Name', ...
@@ -276,6 +300,13 @@ end
 
 function write_tasks_csv(filepath, task_rows)
 % WRITE_TASKS_CSV - Writes the 13-column multitask_tasks CSV with strict RFC-4180 escaping.
+%
+% Inputs:
+%   filepath  - (char) Destination CSV file path.
+%   task_rows - [T x 1] per-task diagnostic struct array from results.tasks.
+%
+% Outputs:
+%   None (writes UTF-8 CSV file to disk).
     headers = { ...
         'Task_Index', 'Task_Name', 'N_Subjects', 'N_Models_Original', 'Ranking_Mode', ...
         'Rank_Source_Used', 'B_Rank', 'Resolution_Rate', 'Resolution_Source', ...
@@ -306,6 +337,15 @@ end
 
 function write_dominance_csv(filepath, P_agg, method_names, final_order)
 % WRITE_DOMINANCE_CSV - Writes the rank-ordered N x N pairwise dominance matrix CSV.
+%
+% Inputs:
+%   filepath     - (char) Destination CSV file path.
+%   P_agg        - [N x N] pairwise bootstrap dominance matrix (NaN diagonal).
+%   method_names - {1 x N} aligned model labels.
+%   final_order  - [1 x N] model indices sorted from Rank 1 to Rank N.
+%
+% Outputs:
+%   None (writes UTF-8 CSV file to disk).
     N = numel(final_order);
     ord_names = method_names(final_order);
     P_ord = P_agg(final_order, final_order);
@@ -331,6 +371,12 @@ end
 
 function out = csv_escape(raw_str)
 % CSV_ESCAPE - Applies RFC-4180 quoting whenever a cell contains commas, quotes, or line breaks.
+%
+% Inputs:
+%   raw_str - (char/string) Raw cell string value.
+%
+% Outputs:
+%   out     - (char) RFC-4180 escaped CSV field.
     s = char(string(raw_str));
     if contains(s, {',', '"', newline, sprintf('\r')})
         out = ['"', strrep(s, '"', '""'), '"'];
@@ -341,6 +387,13 @@ end
 
 function s = format_num(val, fmt)
 % FORMAT_NUM - Formats finite doubles with fmt and non-finite values cleanly as 'NaN'.
+%
+% Inputs:
+%   val - (numeric) Candidate scalar value to format.
+%   fmt - (char) sprintf format specification (e.g., '%.6f' or '%.6g').
+%
+% Outputs:
+%   s   - (char) Formatted numeric string or 'NaN'.
     if ~isnumeric(val) || ~isscalar(val) || ~isfinite(val)
         s = 'NaN';
     else
@@ -350,6 +403,12 @@ end
 
 function s = bool_str(flag)
 % BOOL_STR - Formats a logical scalar as lowercase 'true' or 'false'.
+%
+% Inputs:
+%   flag - (logical/numeric) Boolean indicator value.
+%
+% Outputs:
+%   s    - (char) 'true' or 'false'.
     if logical(flag)
         s = 'true';
     else
@@ -359,6 +418,13 @@ end
 
 function lbl = truncate_label(raw, max_len)
 % TRUNCATE_LABEL - Truncates long display labels with '..' for aligned console tables.
+%
+% Inputs:
+%   raw     - (char/string) Input label text.
+%   max_len - (double) Maximum visible character width (>= 3).
+%
+% Outputs:
+%   lbl     - (char) Label truncated to at most max_len characters.
     s = char(string(raw));
     if strlength(s) > max_len
         lbl = [s(1:(max_len - 2)), '..'];
@@ -369,6 +435,12 @@ end
 
 function clean_cfg = sanitize_export_config(cfg)
 % SANITIZE_EXPORT_CONFIG - Removes raw in-memory matrices and host heuristics prior to JSON serialization.
+%
+% Inputs:
+%   cfg       - (struct) Validated multi-task configuration struct.
+%
+% Outputs:
+%   clean_cfg - (struct) Portable, lightweight configuration struct safe for JSON export.
     clean_cfg = cfg;
     if isfield(clean_cfg, 'system') && isstruct(clean_cfg.system)
         clean_cfg.system = HERA.start.Utils.strip_system_heuristics(clean_cfg.system);
@@ -394,6 +466,12 @@ end
 
 function tk = strip_task_heavy_fields(tk)
 % STRIP_TASK_HEAVY_FIELDS - Strips large raw data/bootstrap arrays from task configs before JSON export.
+%
+% Inputs:
+%   tk - (struct) Single task configuration struct.
+%
+% Outputs:
+%   tk - (struct) Task struct without raw numeric/bootstrap matrices.
     heavy = {'custom_data', 'final_bootstrap_ranks', 'final_bootstrap_weak_ranks', 'all_sig_matrices'};
     for k = 1:numel(heavy)
         if isfield(tk, heavy{k})

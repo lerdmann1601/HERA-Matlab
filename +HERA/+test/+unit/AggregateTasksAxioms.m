@@ -516,6 +516,15 @@ classdef AggregateTasksAxioms
             testCase.verifyEqual(loaded{3}.all_sig_matrices{1}, W_m1);
             testCase.verifyEqual(loaded{3}.n_subjects, 18);
 
+            % Direct kernel call with raw jsondecode [M x N x N] cube (M == N == 3) disambiguates dim 1 via zero-diagonal check
+            dec_m3 = jsondecode(fileread(fullfile(out_b, 'data_20261230_120000.json')));
+            tk_cube = struct('name', 'CubeTask', 'method_names', {{'A', 'B', 'C'}}, ...
+                'weak_rank', [1; 2; 3], 'final_bootstrap_weak_ranks', [1, 1; 2, 2; 3, 3], ...
+                'all_sig_matrices', dec_m3.stats_calcs.all_sig_matrices);
+            res_cube = HERA.stats.aggregate_tasks({tk_cube, loaded{1}}, 'B_agg', 100, 'Quiet', true, 'Lang', lang);
+            testCase.verifyEqual(res_cube.tasks(1).Resolution_Source, 'hera_wins');
+            testCase.verifyEqual(res_cube.tasks(1).Resolution_Rate, 1.0, 'AbsTol', 1e-12);
+
             % Loader fail-fast errors: missing path, folder without data_*.json, invalid JSON, <2 tasks, bad container
             empty_dir = fullfile(tmp_ld, 'EmptyDir');
             mkdir(empty_dir);
@@ -538,6 +547,18 @@ end
 
 function tk = make_task(name, method_names, ranks, boot_ranks, sig_mats, ranking_mode, n_subj)
 % MAKE_TASK - Builds a standardized synthetic task struct for kernel axiom tests.
+%
+% Inputs:
+%   name         - (char) Task display name.
+%   method_names - {1 x N} cellstr of candidate model labels.
+%   ranks        - [N x 1] double point ranks (assigned to both final_rank and weak_rank).
+%   boot_ranks   - [N x B_t] double bootstrap rank matrix.
+%   sig_mats     - {1 x M} cell array of [N x N] logical HERA win matrices (or {}).
+%   ranking_mode - (char) Single-task ranking mode label (e.g., 'M1').
+%   n_subj       - (double) Cohort sample size n_t.
+%
+% Outputs:
+%   tk           - (struct) Synthetic task struct consumable by HERA.stats.aggregate_tasks.
     tk = struct( ...
         'name', name, ...
         'method_names', {method_names}, ...
@@ -552,6 +573,12 @@ end
 
 function W = make_win_from_order(ord)
 % MAKE_WIN_FROM_ORDER - Builds a strict transitive win matrix matching ord (Rank 1..N).
+%
+% Inputs:
+%   ord - [1 x N] permutation of 1..N ordered from best (Rank 1) to worst (Rank N).
+%
+% Outputs:
+%   W   - [N x N] logical win matrix where W(ord(i), ord(j)) == true for all i < j.
     N = numel(ord);
     W = false(N);
     for i = 1:(N - 1)
@@ -563,6 +590,13 @@ end
 
 function tk_p = permute_task(tk, perm)
 % PERMUTE_TASK - Permutes model column order of a synthetic task struct synchronously.
+%
+% Inputs:
+%   tk   - (struct) Synthetic task struct created by make_task.
+%   perm - [1 x N] permutation vector applied across names, ranks, bootstrap rows, and win matrices.
+%
+% Outputs:
+%   tk_p - (struct) Column-permuted task struct verifying exact column-order invariance.
     tk_p = tk;
     tk_p.method_names = tk.method_names(perm);
     tk_p.final_rank = tk.final_rank(perm);

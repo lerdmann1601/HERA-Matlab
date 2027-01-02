@@ -199,8 +199,13 @@ function [h_fig, saved_paths] = multitask_summary(results, styles, lang, graphic
     end
     xline(ax_score, ref_x, '--', 'Color', styles.colors.grid_color, 'LineWidth', 1.0, 'HandleVisibility', 'off');
 
-    errorbar(ax_score, scores_ord, y_idx, scores_ord - ci_lo_ord, ci_hi_ord - scores_ord, ...
-        styles.errorbar.final_rank{:}, 'HandleVisibility', 'off');
+    % Draw exact [ci_lo_ord, ci_hi_ord] intervals centered on the CI midpoint with LineStyle='none'
+    % (styles.errorbar.detail_ci) so strongly skewed BC-CIs never invert errorbars or draw
+    % unintended diagonal lines connecting consecutive rows.
+    mid_score_ci = 0.5 * (ci_lo_ord + ci_hi_ord);
+    half_score_ci = max(0, 0.5 * (ci_hi_ord - ci_lo_ord));
+    errorbar(ax_score, mid_score_ci, y_idx, half_score_ci, half_score_ci, ...
+        styles.errorbar.detail_ci{:}, 'HandleVisibility', 'off');
 
     % Plot normal vs collapse-flagged models with semantic theme colors.
     norm_mask = ~is_collapsed;
@@ -233,9 +238,14 @@ function [h_fig, saved_paths] = multitask_summary(results, styles, lang, graphic
     worst_ord = [s_rows.Worst_Task_Rank]';
     shadow_ord = [s_rows.Shadow_Mode_Rank]';
 
-    errorbar(ax_rank, rank_ord, y_idx, rank_ord - rci_lo_ord, rci_hi_ord - rank_ord, ...
-        styles.errorbar.final_rank{:}, 'HandleVisibility', 'off');
+    % Draw exact empirical [rci_lo_ord, rci_hi_ord] intervals via midpoint + half-width so
+    % skewed bootstrap rank distributions stay strictly accurate beneath the bubble overlay.
+    mid_rank_ci = 0.5 * (rci_lo_ord + rci_hi_ord);
+    half_rank_ci = max(0, 0.5 * (rci_hi_ord - rci_lo_ord));
+    errorbar(ax_rank, mid_rank_ci, y_idx, half_rank_ci, half_rank_ci, ...
+        styles.errorbar.detail_ci{:}, 'HandleVisibility', 'off');
 
+    % Scale bubble area smoothly by N so adjacent integer rank columns never overlap.
     max_bubble = min(360, max(180, round(2400 / max(N, 6))));
     min_bubble = max(25, round(max_bubble * 0.12));
     has_boot = isfield(results, 'boot_ranks') && ~isempty(results.boot_ranks);
@@ -287,11 +297,15 @@ function [h_fig, saved_paths] = multitask_summary(results, styles, lang, graphic
     xlabel(ax_rank, sprintf(lm.plot_summary_xlabel_rank, ci_pct), ...
         'FontSize', styles.font.small_text, 'Color', styles.colors.text, 'Interpreter', 'none');
 
-    lgd = legend(ax_rank, 'Location', 'southoutside', 'Orientation', 'horizontal');
+    % Anchor horizontal legend along the full south margin of the 7-column tiledlayout so
+    % multi-item labels (including collapse markers) span cleanly without clipping in Tile 3.
+    lgd = legend(ax_rank, 'Orientation', 'horizontal');
+    lgd.Layout.Tile = 'south';
     set(lgd, 'TextColor', styles.colors.text, 'Color', styles.colors.background, ...
         'EdgeColor', styles.colors.grid_color, 'FontSize', styles.font.small_text, 'Interpreter', 'none');
     hold(ax_rank, 'off');
 
+    % Lock Y-limits across table, score, and rank panels for exact row-by-row alignment.
     linkaxes([ax_tbl, ax_score, ax_rank], 'y');
 
     %% 5. Export 300-DPI PNGs

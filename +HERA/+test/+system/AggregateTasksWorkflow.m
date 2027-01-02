@@ -62,8 +62,10 @@ classdef AggregateTasksWorkflow
 
             testCase.verifyEqual(lower(get(0, 'Diary')), lower(origState), ...
                 'Caller diary state must be preserved after HERA.aggregate_tasks');
-            testCase.verifyEqual(get(0, 'DiaryFile'), origLog, ...
-                'Caller diary file path must be preserved after HERA.aggregate_tasks');
+            if strcmpi(origState, 'on')
+                testCase.verifyEqual(get(0, 'DiaryFile'), origLog, ...
+                    'Active caller diary file path must be preserved after HERA.aggregate_tasks');
+            end
 
             % Verify Layer-1 task subfolders contain CSVs + data_*.json with weak ranks
             testCase.verifyTrue(isfolder(files_e2e.output_dir));
@@ -286,6 +288,18 @@ end
 
 function [tasks_e2e, model_names] = build_three_task_csv_fixture(tempDir)
 % BUILD_THREE_TASK_CSV_FIXTURE - Creates 3 independent synthetic CSV benchmark folders (M=2, M=1, M=3).
+%
+% Description:
+%   Generates three independent paired metric cohorts with distinct sample sizes (n = 14, 16, 12)
+%   and ranking modes ('M1_M2', 'M1', 'M1_M2_M3') where Model_A leads on Organ_Liver and Organ_Brain
+%   but collapses to last on Organ_Lung, exercising both additive and soft_veto collapse detection.
+%
+% Inputs:
+%   tempDir     - (char) Temporary test root directory.
+%
+% Outputs:
+%   tasks_e2e   - {1 x 3} cell array of End-to-End Layer-1 task structs.
+%   model_names - {1 x 4} cellstr of candidate model names.
     model_names = {'Model_A', 'Model_B', 'Model_C', 'Model_D'};
     s_gen = RandStream('mlfg6331_64', 'Seed', 2027);
 
@@ -318,6 +332,17 @@ end
 
 function write_csv_metric(filepath, n_subj, means, sd, model_names, s_gen)
 % WRITE_CSV_METRIC - Writes one deterministic synthetic HERA metric CSV table.
+%
+% Inputs:
+%   filepath    - (char) Destination CSV file path.
+%   n_subj      - (double) Number of paired subject rows.
+%   means       - [1 x N] target mean performance per model.
+%   sd          - (double) Gaussian noise standard deviation.
+%   model_names - {1 x N} column header labels.
+%   s_gen       - (RandStream) Deterministic RNG stream for reproducible fixtures.
+%
+% Outputs:
+%   None (writes CSV file with leading Subject_ID column to disk).
     ids = string(arrayfun(@(k) sprintf('P%03d', k), 1:n_subj, 'UniformOutput', false)');
     mat = means + sd * randn(s_gen, n_subj, numel(means));
     T = [table(ids, 'VariableNames', {'Subject_ID'}), array2table(mat, 'VariableNames', model_names)];

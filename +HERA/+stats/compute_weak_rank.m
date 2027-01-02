@@ -88,15 +88,19 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     end
 
     %% 2. Mode-Specific Weak-Order Mid-Rank Computation
+    % Clear diagonal defensively so self-comparisons can never inflate win/loss counts.
     if strcmp(mode_str, 'M1')
         W1 = logical(all_sig_matrices{1});
         W1(1:(N + 1):end) = false;
+        % Negate win counts so tiedrank assigns Rank 1 to the highest win count;
+        % Condorcet cycles with equal win counts automatically share exact mid-ranks.
         metric1_wins = sum(W1, 2);
         weak_rank = tiedrank(-metric1_wins);
         return;
     end
 
     if strcmp(mode_str, 'M1_POOLED')
+        % Accumulate equal-weight Copeland net-win score (wins - losses) across all metrics.
         pooled_net = zeros(N, 1);
         for m = 1:num_metrics
             Wm = logical(all_sig_matrices{m});
@@ -108,8 +112,8 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     end
 
     % Multi-stage modes ('M1_M2', 'M1_M3A', 'M1_M3B', 'M1_M2_M3', 'M1_M3B_M3B'):
-    % Pair (u, v) is separated if Stage-1 win counts differ or any secondary/tertiary
-    % metric establishes a conjunctive HERA win between u and v.
+    % Pair (u, v) is separated iff Stage-1 win counts differ or any secondary/tertiary
+    % metric establishes a conjunctive HERA win between u and v in either direction.
     W1 = logical(all_sig_matrices{1});
     W1(1:(N + 1):end) = false;
     m1_wins = sum(W1, 2);
@@ -123,8 +127,9 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     % Reorder symmetric separation matrix along final_order (Rank 1 .. Rank N).
     sep_ord = separated(ord, ord);
 
-    % Top-down greedy neutral-block partition along final_order.
-    % A block may contain only candidates with zero mutual separation edges.
+    % Top-down greedy neutral-block partition along final_order:
+    % Extend the current block as long as the incoming candidate has zero separation
+    % edges to all existing block members; close and assign exact block mid-rank on conflict.
     td_ord = zeros(1, N);
     b_start = 1;
     for pos = 2:N
@@ -135,9 +140,10 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     end
     td_ord(b_start:N) = 0.5 * (b_start + N);
 
-    % Bottom-up greedy neutral-block partition along reverse(final_order).
-    % Averaging top-down and bottom-up mid-ranks eliminates boundary asymmetry on
-    % non-transitive neutral semiorders, preserving exact mirror invariance and rank sum.
+    % Bottom-up greedy neutral-block partition along reverse(final_order):
+    % Averaging top-down and bottom-up mid-ranks removes scan-direction bias on
+    % non-transitive neutral semiorders while preserving mirror invariance, monotonicity,
+    % and exact rank sum N*(N+1)/2.
     bu_ord = zeros(1, N);
     b_end = N;
     for pos = (N - 1):-1:1
@@ -148,6 +154,7 @@ function weak_rank = compute_weak_rank(final_order, all_sig_matrices, ranking_mo
     end
     bu_ord(1:b_end) = 0.5 * (1 + b_end);
 
+    % Map rank-ordered weak mid-ranks back to original dataset index positions.
     weak_ord = 0.5 * (td_ord + bu_ord);
     weak_rank = zeros(N, 1);
     weak_rank(ord) = weak_ord;

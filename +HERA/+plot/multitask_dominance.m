@@ -169,6 +169,12 @@ function [h_fig, png_path] = multitask_dominance(results, styles, lang, graphics
 end
 
 function lum = rgb_luminance(rgb)
-% RGB_LUMINANCE - Computes relative perceptual luminance of an RGB triplet in [0, 1].
+% RGB_LUMINANCE - Computes relative perceptual luminance of an RGB triplet (Rec. 601).
+%
+% Inputs:
+%   rgb - [1 x 3] RGB color triplet in [0, 1].
+%
+% Outputs:
+%   lum - (double) Perceptual luminance scalar in [0, 1] used to pick high-contrast cell text.
     lum = 0.299 * rgb(1) + 0.587 * rgb(2) + 0.114 * rgb(3);
 end

@@ -160,6 +160,8 @@ function [h_fig, png_path] = multitask_diagnostics(results, styles, lang, graphi
     ylim(ax_heat, [0.5, N + 0.5]);
     hold(ax_heat, 'off');
 
+    % Attach the colorbar to the tiledlayout east slot (rather than inside ax_heat) so all three
+    % vertically stacked panels keep identical horizontal data-column alignment across tasks 1..T.
     cb = colorbar(ax_heat);
     cb.Layout.Tile = 'east';
     cb.Color = styles.colors.text;
@@ -208,6 +210,20 @@ end
 
 function cmap = build_diverging_cmap(col_lo, col_mid, col_hi, n_steps)
 % BUILD_DIVERGING_CMAP - Interpolates a theme-derived diverging colormap [col_lo -> col_mid -> col_hi].
+%
+% Description:
+%   Constructs a continuous perceptual ramp anchored exclusively on HERA.design semantic colors
+%   (loss -> background -> win) so light, dark, and Okabe-Ito colourblind themes stay consistent
+%   with zero hardcoded RGB triplets.
+%
+% Inputs:
+%   col_lo  - [1 x 3] RGB triplet mapped to -1 (styles.colors.loss).
+%   col_mid - [1 x 3] RGB triplet mapped to  0 (styles.colors.background).
+%   col_hi  - [1 x 3] RGB triplet mapped to +1 (styles.colors.win).
+%   n_steps - (double) Number of discrete colormap rows (typically 256).
+%
+% Outputs:
+%   cmap    - [n_steps x 3] RGB colormap matrix clamped to [0, 1].
     half = floor(n_steps / 2);
     t1 = linspace(0, 1, half)';
     t2 = linspace(0, 1, n_steps - half)';
@@ -217,6 +233,12 @@ function cmap = build_diverging_cmap(col_lo, col_mid, col_hi, n_steps)
 end
 
 function lum = rgb_luminance(rgb)
-% RGB_LUMINANCE - Computes relative perceptual luminance of an RGB triplet in [0, 1].
+% RGB_LUMINANCE - Computes relative perceptual luminance of an RGB triplet (Rec. 601).
+%
+% Inputs:
+%   rgb - [1 x 3] RGB color triplet in [0, 1].
+%
+% Outputs:
+%   lum - (double) Perceptual luminance scalar in [0, 1] used to pick high-contrast cell text.
     lum = 0.299 * rgb(1) + 0.587 * rgb(2) + 0.114 * rgb(3);
 end

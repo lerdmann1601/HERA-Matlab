@@ -154,16 +154,25 @@ function [results, output_files] = aggregate_tasks(inputConfig)
     if ~isempty(base_out_dir)
         [out_dir, ts_str] = create_unique_multitask_dir(base_out_dir, lm);
         csv_dir = fullfile(out_dir, 'Output');
-        mkdir(csv_dir);
+        [ok_c, msg_c] = mkdir(csv_dir);
+        if ~ok_c
+            error('HERA:MultiTask:InvalidOutputPath', lm.err_invalid_output_path, csv_dir, msg_c);
+        end
         if cfg.create_reports
             graphics_dir = fullfile(out_dir, 'Graphics');
-            mkdir(graphics_dir);
+            [ok_g, msg_g] = mkdir(graphics_dir);
+            if ~ok_g
+                error('HERA:MultiTask:InvalidOutputPath', lm.err_invalid_output_path, graphics_dir, msg_g);
+            end
         else
             graphics_dir = '';
         end
         if strcmp(workflow, 'end_to_end')
             tasks_dir = fullfile(out_dir, 'Tasks');
-            mkdir(tasks_dir);
+            [ok_t, msg_t] = mkdir(tasks_dir);
+            if ~ok_t
+                error('HERA:MultiTask:InvalidOutputPath', lm.err_invalid_output_path, tasks_dir, msg_t);
+            end
         else
             tasks_dir = '';
         end
@@ -292,6 +301,20 @@ end
 %% Local Helper: Classify Input Workflow
 function [workflow, raw_names] = classify_tasks(tasks_cell, lm)
 % CLASSIFY_TASKS - Classifies tasks into 'end_to_end', 'zero_recompute', or 'in_memory' fail-fast.
+%
+% Description:
+%   Inspects every entry in tasks_cell to enforce homogeneous Layer-1 vs. Layer-2 routing:
+%   Layer-1 tasks (folderPath/custom_data) cannot be mixed with Layer-2 precomputed results
+%   (result_path or rank structs), whereas disk result_path entries and in-memory rank structs
+%   can be combined seamlessly under 'zero_recompute' via HERA.run.load_multitask_inputs.
+%
+% Inputs:
+%   tasks_cell - {1 x T} cell array of task structs or result path strings.
+%   lm         - (struct) Localized lang.multitask sub-struct.
+%
+% Outputs:
+%   workflow   - (char) One of 'end_to_end', 'zero_recompute', or 'in_memory'.
+%   raw_names  - {1 x T} cell array of candidate display names prior to sanitization.
     T = numel(tasks_cell);
     is_layer1 = false(1, T);
     is_disk_l2 = false(1, T);
@@ -351,6 +374,18 @@ end
 %% Local Helper: Collision-Safe MultiTask_<Timestamp> Directory Creation
 function [out_dir, ts_str] = create_unique_multitask_dir(base_dir, lm)
 % CREATE_UNIQUE_MULTITASK_DIR - Atomically creates a unique MultiTask_<Timestamp> output folder.
+%
+% Description:
+%   Uses mkdir's atomic directory-exists status (empty msg_id == newly created) to append
+%   numeric suffixes (_1, _2, ...) without TOCTOU races when concurrent runs share base_dir.
+%
+% Inputs:
+%   base_dir - (char) Parent output directory path.
+%   lm       - (struct) Localized lang.multitask sub-struct.
+%
+% Outputs:
+%   out_dir  - (char) Full path of the newly created MultiTask_<ts> directory.
+%   ts_str   - (char) Timestamp string (with optional _k suffix) used across filenames.
     base_ts = char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'));
     counter = 0;
     while true
@@ -374,6 +409,15 @@ end
 %% Local Helper: RAII Cleanup for Diary, Global RNG & Off-Screen Figures
 function cleanup_multitask_resources(orig_diary_state, orig_diary_file, orig_stream, existing_figs)
 % CLEANUP_MULTITASK_RESOURCES - Restores caller diary state, global RandStream, and closes leaked off-screen figures.
+%
+% Inputs:
+%   orig_diary_state - (char) Caller's prior get(0, 'Diary') value ('on' or 'off').
+%   orig_diary_file  - (char) Caller's prior get(0, 'DiaryFile') path.
+%   orig_stream      - (RandStream) Caller's prior global RNG stream handle.
+%   existing_figs    - (gobjects) Pre-existing figure handles that must never be closed.
+%
+% Outputs:
+%   None (invoked automatically via RAII onCleanup).
     diary('off');
     if strcmpi(orig_diary_state, 'on') && ~isempty(orig_diary_file)
         try

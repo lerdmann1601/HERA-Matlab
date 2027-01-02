@@ -775,7 +775,18 @@ end
 
 %% Local Helper: Option Validation
 function val = resolve_int_option(raw_val, default_val, min_v, max_v, err_id, err_msg)
-% RESOLVE_INT_OPTION - Resolves an optional integer scalar parameter with domain bounds.
+% RESOLVE_INT_OPTION - Resolves an optional integer scalar Name-Value option with domain bounds.
+%
+% Inputs:
+%   raw_val     - (double) Caller-supplied option value (NaN indicates omitted -> use default).
+%   default_val - (double) Fallback value sourced from HERA.default().multitask.
+%   min_v       - (double) Inclusive lower integer bound.
+%   max_v       - (double) Inclusive upper integer bound (may be Inf).
+%   err_id      - (char) Error identifier thrown on domain violation.
+%   err_msg     - (char) Localized error message string.
+%
+% Outputs:
+%   val         - (double) Validated finite integer scalar within [min_v, max_v].
     if isnan(raw_val)
         val = default_val;
     else
@@ -790,6 +801,20 @@ end
 %% Local Helper: Normalize all_sig_matrices Shapes (M = 1, 2, 3)
 function sig_list = normalize_sig_matrices_local(raw_sig, N_orig)
 % NORMALIZE_SIG_MATRICES_LOCAL - Normalizes 2D, 3D, or cell all_sig_matrices to {1 x M} logical cells.
+%
+% Description:
+%   Accepts standard {1 x M} cell arrays of [N_orig x N_orig] win matrices, single 2D
+%   matrices (M = 1), MATLAB-convention [N_orig x N_orig x M] 3D stacks, and jsondecode
+%   [M x N_orig x N_orig] 3D stacks. When M == N_orig (ambiguous [N x N x N] cube),
+%   checks zero-diagonal win-matrix validity along dim 3 vs. dim 1 to disambiguate
+%   in-memory stacks from raw jsondecode arrays.
+%
+% Inputs:
+%   raw_sig - Cell array, 2D logical/numeric matrix, or 3D logical/numeric array.
+%   N_orig  - (double) Original model count for this task before any subsetting.
+%
+% Outputs:
+%   sig_list - {1 x M} cell array of [N_orig x N_orig] logical matrices, or {} if malformed.
     sig_list = {};
     if iscell(raw_sig)
         cand = reshape(raw_sig, 1, []);
@@ -807,21 +832,44 @@ function sig_list = normalize_sig_matrices_local(raw_sig, N_orig)
         sz = size(raw_sig);
         if ismatrix(raw_sig) && isequal(sz, [N_orig, N_orig])
             sig_list = {logical(raw_sig)};
-        elseif ndims(raw_sig) == 3 && sz(1) == N_orig && sz(2) == N_orig && sz(3) >= 1
-            M = sz(3);
-            out = cell(1, M);
-            for m = 1:M
-                out{m} = logical(raw_sig(:, :, m));
+        elseif ndims(raw_sig) == 3
+            raw_log = logical(raw_sig);
+            can_dim3 = (sz(1) == N_orig && sz(2) == N_orig && sz(3) >= 1);
+            can_dim1 = (sz(2) == N_orig && sz(3) == N_orig && sz(1) >= 1);
+            if can_dim3 && can_dim1
+                % Ambiguous [N x N x N] cube (M == N): valid win matrices always have zero diagonals.
+                % If dim-3 slices contain non-zero diagonals while dim-1 slices have zero diagonals,
+                % the payload originated from jsondecode ([M x N x N]).
+                d3_diag_zero = true;
+                d1_diag_zero = true;
+                for m = 1:N_orig
+                    if any(diag(raw_log(:, :, m)))
+                        d3_diag_zero = false;
+                    end
+                    if any(diag(reshape(raw_log(m, :, :), N_orig, N_orig)))
+                        d1_diag_zero = false;
+                    end
+                end
+                use_dim1 = (~d3_diag_zero && d1_diag_zero);
+            else
+                use_dim1 = (~can_dim3 && can_dim1);
             end
-            sig_list = out;
-        elseif ndims(raw_sig) == 3 && sz(2) == N_orig && sz(3) == N_orig && sz(1) >= 1
-            % jsondecode maps a JSON array of M [N x N] matrices to [M x N x N].
-            M = sz(1);
-            out = cell(1, M);
-            for m = 1:M
-                out{m} = logical(reshape(raw_sig(m, :, :), N_orig, N_orig));
+
+            if use_dim1
+                M = sz(1);
+                out = cell(1, M);
+                for m = 1:M
+                    out{m} = reshape(raw_log(m, :, :), N_orig, N_orig);
+                end
+                sig_list = out;
+            elseif can_dim3
+                M = sz(3);
+                out = cell(1, M);
+                for m = 1:M
+                    out{m} = raw_log(:, :, m);
+                end
+                sig_list = out;
             end
-            sig_list = out;
         end
     end
 end
@@ -906,7 +954,22 @@ end
 
 %% Local Helper: On-Demand Shadow Mean Dominance for Tied Candidates
 function mean_dom = compute_mean_dominance_if_tied(scores, worst_rank, boot_scores, canon_model_order, eps_tol)
-% COMPUTE_MEAN_DOMINANCE_IF_TIED - Computes mean dominance only when (Score, Worst-Task) ties exist.
+% COMPUTE_MEAN_DOMINANCE_IF_TIED - Computes mean pairwise dominance only when (Score, Worst-Task) ties remain.
+%
+% Description:
+%   Avoids building a full O(N^2 * B_agg) shadow dominance matrix when Stage 1 (Score + Worst-Task)
+%   already produces unique ranks, while ensuring 100% tie-break symmetry between primary and shadow
+%   modes whenever a genuine point tie exists.
+%
+% Inputs:
+%   scores            - [N x 1] shadow-mode aggregate scores (higher is better).
+%   worst_rank        - [N x 1] worst single-task rank per model (lower is better).
+%   boot_scores       - [N x B_agg] shadow-mode bootstrap score replicates.
+%   canon_model_order - [1 x N] alphabetical model index order for bit-identical row sums.
+%   eps_tol           - (double) Floating-point equality tolerance (1e-12).
+%
+% Outputs:
+%   mean_dom          - [N x 1] mean pairwise dominance vector, or [] if no ties exist.
     N = numel(scores);
     K = [-round(scores(:), 12), round(worst_rank(:), 12)];
     [~, ~, gid] = unique(K, 'rows');
@@ -982,7 +1045,19 @@ end
 
 %% Local Helper: Compact [N x N] Rank Distribution Matrix
 function dist_mat = compute_rank_distribution(boot_ranks, N)
-% COMPUTE_RANK_DISTRIBUTION - Converts [N x B] (possibly fractional mid-rank) draws to [N x N] frequencies.
+% COMPUTE_RANK_DISTRIBUTION - Converts [N x B] (possibly fractional mid-rank) draws to [N x N] relative frequencies.
+%
+% Description:
+%   Linearly splits fractional mid-ranks (e.g., 2.5 -> 0.5 at rank 2 and 0.5 at rank 3)
+%   across adjacent integer rank columns so every row preserves exact unit probability mass
+%   (sum == 1.0) while keeping exported JSON archives compact ([N x N] instead of [N x B_agg]).
+%
+% Inputs:
+%   boot_ranks - [N x B] matrix of bootstrap aggregate ranks in [1, N].
+%   N          - (double) Number of models.
+%
+% Outputs:
+%   dist_mat   - [N x N] matrix where dist_mat(i, r) is model i's relative frequency at rank r.
     B = size(boot_ranks, 2);
     dist_mat = zeros(N, N);
     for i = 1:N
@@ -1060,6 +1135,17 @@ end
 
 function G_clean = absorb_redundant_groups(G)
 % ABSORB_REDUNDANT_GROUPS - Removes duplicate and strict-subset columns from a logical clique matrix.
+%
+% Description:
+%   Implements the Absorb phase of Piepho (2004): a candidate clique column a is removed
+%   whenever another surviving clique b contains every member of a (strict superset, or
+%   identical column with smaller index to break exact duplicates deterministically).
+%
+% Inputs:
+%   G       - [N x K] logical clique membership matrix.
+%
+% Outputs:
+%   G_clean - [N x K_clean] maximal non-redundant clique membership matrix.
     num_g = size(G, 2);
     if num_g <= 1
         G_clean = G;
@@ -1086,7 +1172,13 @@ function G_clean = absorb_redundant_groups(G)
 end
 
 function lbl = index_to_cld_letter(idx)
-% INDEX_TO_CLD_LETTER - Maps positive integer 1 -> 'a', 26 -> 'z', 27 -> 'aa', ...
+% INDEX_TO_CLD_LETTER - Maps positive integer index to bijective base-26 CLD letter label.
+%
+% Inputs:
+%   idx - (double) Positive integer group index (1 -> 'a', 26 -> 'z', 27 -> 'aa', ...).
+%
+% Outputs:
+%   lbl - (char) Lowercase alphabetic CLD group label.
     chars = zeros(1, 8);
     k = 0;
     n = idx;

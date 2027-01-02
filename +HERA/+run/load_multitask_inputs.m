@@ -142,6 +142,21 @@ end
 %% Local Helper: Resolve Ranking_* Folder or data_*.json File
 function json_path = resolve_data_json_path(raw_path, task_name, lm)
 % RESOLVE_DATA_JSON_PATH - Resolves a data_*.json file from a direct path, Ranking_* folder, or task folder.
+%
+% Description:
+%   Searches in deterministic priority order:
+%     1. Direct file path (when raw_path points directly to data_*.json).
+%     2. <raw_path>/Output/data_*.json (standard HERA Ranking_<ts> layout).
+%     3. <raw_path>/data_*.json (when user points directly to Output/).
+%     4. Latest <raw_path>/Ranking_*/Output/data_*.json (when user points to Tasks/<id>/).
+%
+% Inputs:
+%   raw_path  - (char) File or directory path provided by the caller.
+%   task_name - (char) Sanitized task display name used in localized error messages.
+%   lm        - (struct) Localized lang.multitask sub-struct.
+%
+% Outputs:
+%   json_path - (char) Verified path to the resolved data_*.json archive.
     rp = strtrim(raw_path);
     if isempty(rp) || (~isfile(rp) && ~isfolder(rp))
         error('HERA:MultiTask:ResultPathNotFound', lm.err_result_path_not_found, task_name, rp);
@@ -181,6 +196,12 @@ end
 
 function paths = find_json_candidates(folder_path)
 % FIND_JSON_CANDIDATES - Returns matching data_*.json paths sorted newest-first by filename.
+%
+% Inputs:
+%   folder_path - (char) Directory to inspect for HERA data_*.json exports.
+%
+% Outputs:
+%   paths       - {1 x K} cell array of full file paths (excluding macOS '._*' sidecars).
     paths = {};
     if ~isfolder(folder_path)
         return;
@@ -201,6 +222,14 @@ end
 %% Local Helper: Decode & Normalize HERA data_*.json
 function tk = load_from_data_json(json_path, task_name, lm)
 % LOAD_FROM_DATA_JSON - Parses HERA data_*.json and normalizes jsondecode array/cell shapes.
+%
+% Inputs:
+%   json_path - (char) Path to the HERA Output/data_*.json archive.
+%   task_name - (char) Sanitized task display label.
+%   lm        - (struct) Localized lang.multitask sub-struct.
+%
+% Outputs:
+%   tk        - (struct) Normalized task struct consumable by HERA.stats.aggregate_tasks.
     try
         decoded = jsondecode(fileread(json_path));
     catch ME
@@ -239,7 +268,8 @@ function tk = load_from_data_json(json_path, task_name, lm)
 
     % Normalize all_sig_matrices from stats_calcs.all_sig_matrices (or root) accounting for jsondecode [M x N x N].
     raw_sig = [];
-    if isfield(decoded, 'stats_calcs') && isstruct(decoded.stats_calcs) && isfield(decoded.stats_calcs, 'all_sig_matrices')
+    if isfield(decoded, 'stats_calcs') && isstruct(decoded.stats_calcs) && isscalar(decoded.stats_calcs) && ...
+            isfield(decoded.stats_calcs, 'all_sig_matrices')
         raw_sig = decoded.stats_calcs.all_sig_matrices;
     elseif isfield(decoded, 'all_sig_matrices')
         raw_sig = decoded.all_sig_matrices;
@@ -247,16 +277,20 @@ function tk = load_from_data_json(json_path, task_name, lm)
     tk.all_sig_matrices = normalize_json_sig_matrices(raw_sig, N);
 
     tk.ranking_mode = 'unknown';
-    if isfield(decoded, 'config') && isstruct(decoded.config) && isfield(decoded.config, 'ranking_mode') && ~isempty(decoded.config.ranking_mode)
+    if isfield(decoded, 'config') && isstruct(decoded.config) && isscalar(decoded.config) && ...
+            isfield(decoded.config, 'ranking_mode') && ~isempty(decoded.config.ranking_mode)
         tk.ranking_mode = char(strtrim(string(decoded.config.ranking_mode)));
     elseif isfield(decoded, 'ranking_mode') && ~isempty(decoded.ranking_mode)
         tk.ranking_mode = char(strtrim(string(decoded.ranking_mode)));
     end
 
     tk.n_subjects = NaN;
-    if isfield(decoded, 'meta') && isstruct(decoded.meta) && isfield(decoded.meta, 'n_subjects') && isnumeric(decoded.meta.n_subjects) && isscalar(decoded.meta.n_subjects)
+    if isfield(decoded, 'meta') && isstruct(decoded.meta) && isscalar(decoded.meta) && ...
+            isfield(decoded.meta, 'n_subjects') && isnumeric(decoded.meta.n_subjects) && ...
+            isscalar(decoded.meta.n_subjects) && isreal(decoded.meta.n_subjects) && isfinite(decoded.meta.n_subjects)
         tk.n_subjects = double(decoded.meta.n_subjects);
-    elseif isfield(decoded, 'n_subjects') && isnumeric(decoded.n_subjects) && isscalar(decoded.n_subjects)
+    elseif isfield(decoded, 'n_subjects') && isnumeric(decoded.n_subjects) && ...
+            isscalar(decoded.n_subjects) && isreal(decoded.n_subjects) && isfinite(decoded.n_subjects)
         tk.n_subjects = double(decoded.n_subjects);
     end
 end
@@ -264,6 +298,15 @@ end
 %% Local Helper: Normalize In-Memory Result Struct
 function tk = normalize_in_memory_task(src, task_name, task_idx, lm)
 % NORMALIZE_IN_MEMORY_TASK - Standardizes an in-memory HERA.run_ranking or custom rank struct.
+%
+% Inputs:
+%   src       - (struct) Scalar in-memory task struct supplied by caller.
+%   task_name - (char) Sanitized task display label.
+%   task_idx  - (double) 1-based task index for localized error diagnostics.
+%   lm        - (struct) Localized lang.multitask sub-struct.
+%
+% Outputs:
+%   tk        - (struct) Normalized task struct consumable by HERA.stats.aggregate_tasks.
     has_raw = isfield(src, 'final_rank') && isfield(src, 'final_bootstrap_ranks');
     has_weak = isfield(src, 'weak_rank') && isfield(src, 'final_bootstrap_weak_ranks');
     if ~has_raw && ~has_weak
@@ -296,14 +339,18 @@ function tk = normalize_in_memory_task(src, task_name, task_idx, lm)
     tk.ranking_mode = 'unknown';
     if isfield(src, 'ranking_mode') && ~isempty(src.ranking_mode)
         tk.ranking_mode = char(strtrim(string(src.ranking_mode)));
-    elseif isfield(src, 'config') && isstruct(src.config) && isfield(src.config, 'ranking_mode') && ~isempty(src.config.ranking_mode)
+    elseif isfield(src, 'config') && isstruct(src.config) && isscalar(src.config) && ...
+            isfield(src.config, 'ranking_mode') && ~isempty(src.config.ranking_mode)
         tk.ranking_mode = char(strtrim(string(src.config.ranking_mode)));
     end
 
     tk.n_subjects = NaN;
-    if isfield(src, 'n_subjects') && isnumeric(src.n_subjects) && isscalar(src.n_subjects)
+    if isfield(src, 'n_subjects') && isnumeric(src.n_subjects) && isscalar(src.n_subjects) && ...
+            isreal(src.n_subjects) && isfinite(src.n_subjects)
         tk.n_subjects = double(src.n_subjects);
-    elseif isfield(src, 'meta') && isstruct(src.meta) && isfield(src.meta, 'n_subjects') && isnumeric(src.meta.n_subjects) && isscalar(src.meta.n_subjects)
+    elseif isfield(src, 'meta') && isstruct(src.meta) && isscalar(src.meta) && ...
+            isfield(src.meta, 'n_subjects') && isnumeric(src.meta.n_subjects) && ...
+            isscalar(src.meta.n_subjects) && isreal(src.meta.n_subjects) && isfinite(src.meta.n_subjects)
         tk.n_subjects = double(src.meta.n_subjects);
     end
 end
@@ -311,6 +358,12 @@ end
 %% Local Normalization Helpers
 function names = normalize_name_cell(raw)
 % NORMALIZE_NAME_CELL - Converts cellstr/string arrays to a {1 x N} row cellstr (rejects bare char).
+%
+% Inputs:
+%   raw   - Candidate model-name list (cellstr or string array).
+%
+% Outputs:
+%   names - {1 x N} trimmed row cellstr, or {} if raw is invalid/non-text.
     if ischar(raw) || ~(iscell(raw) || isstring(raw))
         names = {};
         return;
@@ -324,6 +377,13 @@ end
 
 function col = extract_rank_col(s, field_name)
 % EXTRACT_RANK_COL - Extracts an optional rank vector as a column double array (or [] if absent/empty).
+%
+% Inputs:
+%   s          - (struct) Source decoded JSON or in-memory struct.
+%   field_name - (char) Field name ('final_rank' or 'weak_rank').
+%
+% Outputs:
+%   col        - [N x 1] double vector, [], or raw invalid value forwarded for kernel fail-fast erroring.
     col = [];
     if isfield(s, field_name) && ~isempty(s.(field_name))
         val = s.(field_name);
@@ -338,6 +398,14 @@ end
 
 function mat = extract_boot_matrix(s, field_name, N)
 % EXTRACT_BOOT_MATRIX - Extracts an optional bootstrap rank matrix, normalizing 1D B_t=1 vectors to [N x 1].
+%
+% Inputs:
+%   s          - (struct) Source decoded JSON or in-memory struct.
+%   field_name - (char) Field name ('final_bootstrap_ranks' or 'final_bootstrap_weak_ranks').
+%   N          - (double) Expected model count (rows).
+%
+% Outputs:
+%   mat        - [N x B_t] double matrix, [], or raw invalid value forwarded for kernel fail-fast erroring.
     mat = [];
     if isfield(s, field_name) && ~isempty(s.(field_name))
         val = s.(field_name);
@@ -357,6 +425,13 @@ end
 
 function sig_cells = normalize_json_sig_matrices(raw_sig, N)
 % NORMALIZE_JSON_SIG_MATRICES - Converts jsondecode all_sig_matrices ([N x N] or [M x N x N] or cell) to {1 x M} logical cells.
+%
+% Inputs:
+%   raw_sig   - Decoded JSON stats_calcs.all_sig_matrices payload.
+%   N         - (double) Model count matching each [N x N] win matrix.
+%
+% Outputs:
+%   sig_cells - {1 x M} cell array of [N x N] logical matrices, or {} if absent/malformed.
     sig_cells = {};
     if isempty(raw_sig)
         return;
@@ -392,6 +467,13 @@ end
 
 function sig_cells = normalize_in_memory_sig_matrices(raw_sig, N)
 % NORMALIZE_IN_MEMORY_SIG_MATRICES - Normalizes in-memory all_sig_matrices ({1 x M}, [N x N], or [N x N x M]).
+%
+% Inputs:
+%   raw_sig   - In-memory cell array, 2D matrix, or MATLAB [N x N x M] 3D stack.
+%   N         - (double) Model count matching each [N x N] win matrix.
+%
+% Outputs:
+%   sig_cells - {1 x M} cell array of [N x N] logical matrices, or {} if malformed.
     sig_cells = {};
     if iscell(raw_sig)
         flat = reshape(raw_sig, 1, []);
@@ -421,7 +503,18 @@ function sig_cells = normalize_in_memory_sig_matrices(raw_sig, N)
 end
 
 function name = infer_name_from_path(raw_path, t_idx)
-% INFER_NAME_FROM_PATH - Derives a sensible default task label from a Ranking_* or data_*.json path.
+% INFER_NAME_FROM_PATH - Derives a readable default task label from a Ranking_* or data_*.json path.
+%
+% Description:
+%   Climbs past standard HERA Output/ and Ranking_<ts>/ directory layers so paths like
+%   .../Tasks/Organ_Liver/Ranking_20261230_120000/Output/data_*.json infer 'Organ_Liver'.
+%
+% Inputs:
+%   raw_path - (char) File or directory path passed for this task.
+%   t_idx    - (double) 1-based task index used as 'Task_<t_idx>' fallback.
+%
+% Outputs:
+%   name     - (char) Candidate task label prior to ConfigValidator.sanitize_task_names.
     rp = regexprep(strtrim(raw_path), '[/\\]+$', '');
     [parent_dir, leaf, ext] = fileparts(rp);
     if strcmpi(ext, '.json')

@@ -39,7 +39,20 @@ function results = aggregate_tasks(varargin)
 end
 
 function val = sanitize_for_python(val)
-    % SANITIZE_FOR_PYTHON - Converts non-scalar struct arrays, 2D+ cells, and strings to Python-safe types.
+% SANITIZE_FOR_PYTHON - Converts non-scalar struct arrays, 2D+ cells, and strings to Python-safe types.
+%
+% Description:
+%   MATLAB Compiler SDK (matlab_pysdk) cannot directly marshal non-scalar struct arrays
+%   (such as results.summary [N x 1] or results.tasks [T x 1]), multi-dimensional cell
+%   arrays, or string arrays across the C++/Python boundary. Recursively converts them
+%   into nested 1-by-K cell arrays of scalar structs/chars so Python receives clean
+%   list[dict] and list[str] objects.
+%
+% Inputs:
+%   val - Arbitrary MATLAB value from HERA.aggregate_tasks outputs.
+%
+% Outputs:
+%   val - Python-marshalable equivalent preserving all scalar structs and numeric arrays.
     if isstruct(val)
         if isempty(val)
             val = cell(1, 0);

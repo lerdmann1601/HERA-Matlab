@@ -172,6 +172,7 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
         W_slots = min(T, W);
         future_slots = cell(1, W_slots);
         slot_active = false(1, W_slots);
+        slot_task_idx = zeros(1, W_slots);
         clean_futures = onCleanup(@() cancel_active_futures(future_slots, slot_active));
 
         % Prepare worker-safe configs (1 worker per task + partitioned DRAS RAM budget).
@@ -194,6 +195,7 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
             future_slots{s_idx} = parfeval(currentPool, @run_single_layer1_task, 3, ...
                 t_idx, display_names{t_idx}, task_uis{t_idx});
             slot_active(s_idx) = true;
+            slot_task_idx(s_idx) = t_idx;
         end
 
         completed = 0;
@@ -203,7 +205,20 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
             try
                 [done_rel, done_t, done_compact, done_sec] = fetchNext(act_futs);
             catch ME
-                error('HERA:MultiTask:TaskFailed', lm.err_task_failed, 'worker', ME.message);
+                % Identify the exact failing task from the future array rather than reporting a generic worker error.
+                failed_name = 'Task';
+                failed_msg = ME.message;
+                for fk = 1:numel(act_futs)
+                    if ~isempty(act_futs(fk).Error)
+                        t_fail = slot_task_idx(act_slots(fk));
+                        if t_fail >= 1 && t_fail <= T
+                            failed_name = display_names{t_fail};
+                        end
+                        failed_msg = act_futs(fk).Error.message;
+                        break;
+                    end
+                end
+                error('HERA:MultiTask:TaskFailed', lm.err_task_failed, failed_name, failed_msg);
             end
 
             slot_k = act_slots(done_rel);
@@ -225,8 +240,10 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
                 future_slots{slot_k} = parfeval(currentPool, @run_single_layer1_task, 3, ...
                     t_next, display_names{t_next}, task_uis{t_next});
                 slot_active(slot_k) = true;
+                slot_task_idx(slot_k) = t_next;
             else
                 slot_active(slot_k) = false;
+                slot_task_idx(slot_k) = 0;
                 future_slots{slot_k} = [];
             end
         end
@@ -295,6 +312,16 @@ end
 %% Local Helper: Worker Entry Point (Strategy A)
 function [t_idx, compact_res, elapsed_sec] = run_single_layer1_task(t_idx, task_name, task_ui)
 % RUN_SINGLE_LAYER1_TASK - Executes one HERA.run_ranking call on a worker and returns a lean Layer-2 payload.
+%
+% Inputs:
+%   t_idx       - (double) Canonical 1-based task index used to place results back in order.
+%   task_name   - (char) Sanitized display name assigned to the compact Layer-2 struct.
+%   task_ui     - (struct) Worker-safe single-task userInput (num_workers = 1, partitioned RAM).
+%
+% Outputs:
+%   t_idx       - (double) Echoed task index for out-of-order fetchNext reassembly.
+%   compact_res - (struct) Lean Layer-2 task struct (omitting heavy BCa/CI/power matrices).
+%   elapsed_sec - (double) Wall-clock execution time for this task in seconds.
     t0 = tic;
     full_res = HERA.run_ranking(task_ui);
     elapsed_sec = toc(t0);
@@ -304,6 +331,17 @@ end
 %% Local Helper: Pack Lean Layer-2 Struct from HERA.run_ranking Output
 function tk = pack_compact_task_result(full_res, task_name)
 % PACK_COMPACT_TASK_RESULT - Extracts only the fields needed by Layer-2 aggregation to minimize RAM/IPC.
+%
+% Description:
+%   Drops large per-task intermediate fields (BCa CIs, raw effect-size arrays, power matrices)
+%   before returning across worker IPC boundaries or holding all T tasks in client RAM.
+%
+% Inputs:
+%   full_res  - (struct) Full output struct returned by HERA.run_ranking.
+%   task_name - (char) Sanitized task display label.
+%
+% Outputs:
+%   tk        - (struct) Standardized Layer-2 task struct ready for HERA.stats.aggregate_tasks.
     tk = struct();
     tk.name = task_name;
     tk.method_names = full_res.dataset_names;
@@ -339,6 +377,24 @@ end
 %% Local Helper: Pool Resolution (Cluster-Preserving + HPC-CPU-Aware)
 function [currentPool, W] = resolve_multitask_pool(raw_workers, quiet, lang)
 % RESOLVE_MULTITASK_POOL - Resolves or starts a parallel pool while preserving cluster pools and HPC limits.
+%
+% Description:
+%   Implements HPC-safe pool resolution:
+%     1. Under 'auto', any pre-existing parallel pool (e.g., Slurm/LSF cluster pool) is preserved
+%        unchanged without restarting.
+%     2. Under explicit numeric num_workers, if an active pool already has >= requested workers,
+%        it is preserved and logically capped to raw_workers (never tearing down a cluster pool).
+%     3. When starting a new local pool, 'auto' respects SLURM_CPUS_PER_TASK / PBS_NP / NSLOTS,
+%        and explicit counts exceeding parcluster('local').NumWorkers emit a localized warning.
+%
+% Inputs:
+%   raw_workers - ('auto' or positive integer) Requested worker count from cfg.num_workers.
+%   quiet       - (logical) Suppresses informational console messages when true.
+%   lang        - (struct) Localized language pack.
+%
+% Outputs:
+%   currentPool - (parallel.Pool or []) Active parallel pool handle, or [] for serial execution.
+%   W           - (double) Effective worker concurrency available to the hybrid scheduler.
     lm = lang.multitask;
     is_auto = (ischar(raw_workers) && strcmpi(strtrim(raw_workers), 'auto')) || ...
               (isstring(raw_workers) && isscalar(raw_workers) && strcmpi(strtrim(raw_workers), "auto"));
@@ -353,6 +409,21 @@ function [currentPool, W] = resolve_multitask_pool(raw_workers, quiet, lang)
         return;
     end
 
+    if ~isempty(currentPool) && ~is_auto
+        req_w = double(raw_workers);
+        if req_w <= 1
+            % Serial execution requested: keep any pre-existing pool untouched and run with W = 1.
+            currentPool = [];
+            W = 1;
+            return;
+        elseif req_w <= currentPool.NumWorkers
+            % Preserve an existing larger pool (especially on HPC clusters) and cap logical concurrency.
+            W = req_w;
+            sync_hera_path_on_pool(currentPool);
+            return;
+        end
+    end
+
     max_local = max(1, parcluster('local').NumWorkers);
     if is_auto
         [hpc_cpus, hpc_var] = detect_hpc_cpus_with_name();
@@ -365,7 +436,16 @@ function [currentPool, W] = resolve_multitask_pool(raw_workers, quiet, lang)
             target_w = max_local;
         end
     else
-        target_w = min(max_local, double(raw_workers));
+        req_w = double(raw_workers);
+        if req_w > max_local
+            if ~quiet
+                warning('HERA:Setup:WorkersClamped', lang.warnings.workers_clamped, ...
+                    req_w, max_local, max_local);
+            end
+            target_w = max_local;
+        else
+            target_w = req_w;
+        end
     end
 
     if target_w <= 1
@@ -387,6 +467,12 @@ end
 
 function sync_hera_path_on_pool(pool)
 % SYNC_HERA_PATH_ON_POOL - Registers the +HERA package parent directory on all pool workers when not deployed.
+%
+% Inputs:
+%   pool - (parallel.Pool) Active parallel pool handle.
+%
+% Outputs:
+%   None (no-op in compiled/deployed MATLAB Runtime builds).
     if isdeployed || isempty(pool)
         return;
     end
@@ -401,7 +487,11 @@ function sync_hera_path_on_pool(pool)
 end
 
 function [hpc_cpus, env_name] = detect_hpc_cpus_with_name()
-% DETECT_HPC_CPUS_WITH_NAME - Reads SLURM_CPUS_PER_TASK, PBS_NP, or NSLOTS if configured.
+% DETECT_HPC_CPUS_WITH_NAME - Reads HPC batch-scheduler CPU allocations if present in the environment.
+%
+% Outputs:
+%   hpc_cpus - (double) Positive integer CPU limit from SLURM_CPUS_PER_TASK, PBS_NP, or NSLOTS, or NaN.
+%   env_name - (char) Name of the matched environment variable, or '' if unset.
     hpc_cpus = NaN;
     env_name = '';
     vars = {'SLURM_CPUS_PER_TASK', 'PBS_NP', 'NSLOTS'};
@@ -421,6 +511,18 @@ end
 %% Local Helper: LPT Cost & Peak RAM Estimator
 function [cost_val, est_mb] = estimate_task_cost_and_ram(ui)
 % ESTIMATE_TASK_COST_AND_RAM - Estimates computational weight w_t and peak worker RAM (MB) for LPT scheduling.
+%
+% Description:
+%   Inspects custom_data dimensions directly or performs a lightweight header/byte-size probe
+%   on the first metric CSV/XLSX file (without loading full tables into RAM) to compute
+%   w_t ~= n_t * N_t^2 * M_t * (B_thr + B_ci + B_rank) and an upper-bound RAM estimate for DRAS.
+%
+% Inputs:
+%   ui       - (struct) Assembled Layer-1 userInput struct for one task.
+%
+% Outputs:
+%   cost_val - (double) Relative computational cost weight used for descending LPT sorting.
+%   est_mb   - (double) Estimated peak worker memory footprint in MB (floored at 16 MB).
     n_t = 30;
     N_t = 5;
     M_t = 1;
@@ -478,7 +580,14 @@ end
 
 %% Local Helper: RAII Cleanup Guards
 function cancel_active_futures(future_slots, slot_active)
-% CANCEL_ACTIVE_FUTURES - Cancels all in-flight parfeval futures cleanly on abort/error.
+% CANCEL_ACTIVE_FUTURES - Cancels all in-flight parfeval futures cleanly on abort or worker error.
+%
+% Inputs:
+%   future_slots - {1 x W_slots} cell array of FevalFuture handles.
+%   slot_active  - [1 x W_slots] logical mask indicating currently running slots.
+%
+% Outputs:
+%   None (invoked automatically via RAII onCleanup).
     for k = 1:numel(future_slots)
         if slot_active(k) && ~isempty(future_slots{k})
             try
@@ -491,6 +600,13 @@ end
 
 function restore_multitask_diary(was_diary_on, log_path)
 % RESTORE_MULTITASK_DIARY - Re-attaches the outer MultiTask diary after a Strategy B/Serial run_ranking call.
+%
+% Inputs:
+%   was_diary_on - (logical) True if the outer diary was active prior to HERA.run_ranking.
+%   log_path     - (char) Full path to MultiTask_<ts>.txt.
+%
+% Outputs:
+%   None (invoked automatically via RAII onCleanup).
     if was_diary_on && ~isempty(log_path)
         try
             diary(log_path);
