@@ -9,7 +9,7 @@ classdef NumericalEdgeCases
     %
     % Scope:
     %   - check_convergence: All-NaN Robust Mode guard & minimal warmup=0/window=1 boundary
-    %   - jackknife: N=2 non-collapse, constant-ratio zero acceleration, direct NaN filtering
+    %   - jackknife: N=2 non-collapse, N<2 fallback, constant-ratio zero acceleration, NaN & input guards
     %   - relative_difference: Empty input NaN return
     %   - find_elbow_point: Mixed/all-Inf stability curves & single-point multi-curve matrix
     %   - cliffs_delta & relative_difference: Vectorized [n x B] mode, broadcasting & guards
@@ -96,9 +96,10 @@ classdef NumericalEdgeCases
         end
 
         function test_jackknife_n2(testCase)
-            % Case: Jackknife Minimal N=2, Constant-Ratio & NaN Safety
+            % Case: Jackknife Minimal N=2 / N<2, Constant-Ratio, NaN & Input Guards
             % Description: Verifies that jackknife handles N=2 without dimension collapse,
-            %              yields exact a=0 for constant ratios, and filters NaN rows cleanly.
+            %              returns a safe zero fallback for N<2, yields exact a=0 for constant
+            %              ratios, filters NaN rows cleanly, and rejects invalid inputs fail-fast.
 
             %% 1. Cliff's Delta Jackknife with N=2
             % Removing row 1 vs row 2 yields antisymmetric LOO values [-1; 1]; symmetric
@@ -127,6 +128,26 @@ classdef NumericalEdgeCases
             [v_nan, a_nan] = HERA.stats.jackknife([x_clean; NaN; 9.0], [y_clean; 1.0; NaN], 'rel');
             testCase.verifyEqual(numel(v_nan), numel(v_clean), 'NaN rows must not inflate jackknife sample count');
             testCase.verifyEqual(a_nan, a_clean, 'AbsTol', 1e-12, 'NaN rows must not bias jackknife acceleration');
+
+            %% 5. Degenerate N < 2 Fallback, Logical Parity & Fail-Fast Guards
+            [v_lt2, a_lt2] = HERA.stats.jackknife([10; NaN], [5; 8], 'delta');
+            testCase.verifyEqual(v_lt2, 0, 'AbsTol', 1e-12, 'N<2 valid pairs must return safe zero fallback');
+            testCase.verifyEqual(a_lt2, 0, 'AbsTol', 1e-12, 'N<2 valid pairs must return zero acceleration');
+
+            % Logical metric_type parity with string selector (used on internal BCa hot path)
+            [v_bool, a_bool] = HERA.stats.jackknife(x_clean, y_clean, false);
+            testCase.verifyEqual(v_bool, v_clean, 'AbsTol', 1e-12, 'Logical metric_type must match string selector');
+            testCase.verifyEqual(a_bool, a_clean, 'AbsTol', 1e-12, 'Logical metric_type acceleration must match string selector');
+
+            % Fail-fast guards for mismatched lengths and invalid metric_type inputs
+            testCase.verifyError(@() HERA.stats.jackknife([1; 2], [1; 2; 3], 'delta'), ...
+                'HERA:Stats:LengthMismatch');
+            testCase.verifyError(@() HERA.stats.jackknife(x_clean, y_clean, 'invalid'), ...
+                'HERA:Stats:UnknownMetricType');
+            testCase.verifyError(@() HERA.stats.jackknife(x_clean, y_clean, 150), ...
+                'HERA:Stats:UnknownMetricType');
+            testCase.verifyError(@() HERA.stats.jackknife(x_clean, y_clean, [true, false]), ...
+                'HERA:Stats:UnknownMetricType');
         end
 
         function test_relative_difference_empty(testCase)

@@ -1086,11 +1086,7 @@ function a_val = compute_pair_jackknife_a(dx, dy, n_valid, min_n, is_delta, jack
         a_val = 0;
         return;
     end
-    if is_delta
-        [~, a_val] = HERA.stats.jackknife(dx, dy, 'delta', jack_vec_limit, delta_mat_limit);
-    else
-        [~, a_val] = HERA.stats.jackknife(dx, dy, 'rel', jack_vec_limit, delta_mat_limit);
-    end
+    [~, a_val] = HERA.stats.jackknife(dx, dy, is_delta, jack_vec_limit, delta_mat_limit);
 end
 
 function [ci_lo, ci_hi, z0] = compute_bca_interval(boot_stats, theta_hat, a, B_ci, alpha_level, z1, z2)

@@ -62,23 +62,20 @@ function [vals, a] = jackknife(x, y, metric_type, vec_limit, delta_mat_limit)
     y = y(valid_mask);
     N = numel(x);
     
-    % Determine metric type safely (validate even for degenerate small N)
-    if (ischar(metric_type) || (isstring(metric_type) && isscalar(metric_type)))
-        if strcmpi(metric_type, 'delta')
+    % Determine metric type safely (validate even for degenerate small N).
+    % Check scalar logical first so internal hot-path callers bypass string matching.
+    if islogical(metric_type) && isscalar(metric_type)
+        is_delta = metric_type;
+    else
+        is_valid_text = ischar(metric_type) || (isstring(metric_type) && isscalar(metric_type));
+        if is_valid_text && strcmpi(metric_type, 'delta')
             is_delta = true;
-        elseif strcmpi(metric_type, 'rel')
+        elseif is_valid_text && strcmpi(metric_type, 'rel')
             is_delta = false;
         else
             lang = HERA.get_language();
             error('HERA:Stats:UnknownMetricType', '%s', lang.errors.stats_unknown_metric_type);
         end
-    elseif islogical(metric_type) && isscalar(metric_type)
-        is_delta = metric_type;
-    elseif isnumeric(metric_type) && isscalar(metric_type) && isreal(metric_type) && isfinite(metric_type)
-        is_delta = (metric_type ~= 0);
-    else
-        lang = HERA.get_language();
-        error('HERA:Stats:UnknownMetricType', '%s', lang.errors.stats_unknown_metric_type);
     end
     
     % Safety fallback when fewer than 2 valid pairs remain (no non-empty leave-one-out sets)
