@@ -50,6 +50,8 @@ In-Memory results (MATLAB / Python)         Exported Output/data_<ts>.json
 | `final_rank` | `[N x 1]` | Final rank for each dataset (1 = Best). |
 | `final_order` | `[1 x N]` | Indices of datasets sorted by rank. |
 | `final_bootstrap_ranks` | `[N x B]` | Bootstrapped rank distribution for stability analysis. |
+| `weak_rank` | `[N x 1]` | Symmetric weak-order mid-ranks reflecting only statistically separated HERA wins (noise-immune input for `HERA.aggregate_tasks`). |
+| `final_bootstrap_weak_ranks` | `[N x B]` | Bootstrapped weak-order mid-rank matrix computed identically to `weak_rank` across all $B_{\text{rank}}$ draws. |
 | `ci_lower_rank` | `[N x 1]` | Lower bound of Rank Confidence Interval. |
 | `ci_upper_rank` | `[N x 1]` | Upper bound of Rank Confidence Interval. |
 | `thresholds.d_thresh` | `[1 x M]` | Final determined thresholds for Cliff's Delta (bootstrap or user-defined fixed). |
@@ -205,12 +207,14 @@ Minimal layout preview (representative 3-dataset, 2-metric `data_<ts>.json` skel
   },
   "results": {
     "final_rank": [1, 2, 3],
+    "weak_rank": [1, 2, 3],
     "ci_lower_rank": [1, 1, 2],
     "ci_upper_rank": [2, 3, 3],
     "final_order": [1, 2, 3],
     "intermediate_orders": { "after_metric1": [1, 2, 3], "after_metric2": [1, 2, 3], "after_metric3": [1, 2, 3] },
     "swap_details": {},
     "final_bootstrap_ranks": [],
+    "final_bootstrap_weak_ranks": [],
     "borda_results": {},
     "power_results": {},
     "all_permutation_ranks": [],
@@ -280,3 +284,44 @@ When `save_reports` is `true`, `<composite_name>_preparation_report.json` stores
   "config": {}
 }
 ```
+
+---
+
+## Multi-Task Aggregation Return Structure (`HERA.aggregate_tasks`)
+
+Calling `[results, output_files] = HERA.aggregate_tasks(...)` in MATLAB (or `results = hera.aggregate_tasks(...)` in Python, where `output_files` is attached directly on `results['output_files']` and `summary`/`tasks` marshal as Python `list[dict]`) returns:
+
+| Field | Type / Shape | Description |
+| :--- | :--- | :--- |
+| `method_names` | `{1 x N}` / `list[str]` | Aligned model names in canonical order. |
+| `task_names` | `{1 x T}` / `list[str]` | Display names of the $T$ aggregated tasks. |
+| `final_rank` / `final_order` | `[N x 1]` / `[1 x N]` | Aggregate ranks (`1` = best, mid-ranks on ties) and rank-sorted model indices. |
+| `scores` | `[N x 1]` | Primary aggregate scores (`additive` in $[-1, +1]$ or `soft_veto` in $[1/N, 1]$). |
+| `score_ci_lower` / `score_ci_upper` / `score_bc_z0` | `[N x 1]` | Mid-$p$ Bias-Corrected score CI bounds and bias-correction factor $z_0$. |
+| `rank_ci_lower` / `rank_ci_upper` | `[N x 1]` | Empirical percentile Rank-CI bounds. |
+| `cld_groups` | `{N x 1}` / `list[str]` | Compact Letter Display groups (`'a'`, `'ab'`, `'b'`, ...) from Piepho (2004). |
+| `worst_task_rank` / `worst_task_name` / `worst_task_mask` | `[N x 1]` / `{N x 1}` / `[N x T]` | Worst per-task rank, corresponding task label(s), and logical indicator matrix. |
+| `loo_rank_min` / `loo_rank_max` / `loo_ranks` | `[N x 1]` / `[N x T]` | Leave-one-task-out rank span and full $[N \times T]$ LOO rank matrix. |
+| `mean_dominance` / `dominance_matrix` | `[N x 1]` / `[N x N]` | Mean dominance $\bar{P}_i$ and full pairwise bootstrap dominance matrix $P_{\text{agg}}(i \succ j)$ (`NaN` diagonal). |
+| `shadow_mode` / `shadow_scores` / `shadow_rank` | string / `[N x 1]` | Opposite aggregation rule (`'soft_veto'` or `'additive'`) computed in parallel. |
+| `rank_shift_shadow` / `collapse_flag` | `[N x 1]` / `[N x 1]` logical | `rank_sv - rank_add` and boolean single-task collapse alert (`>= collapse_rank_drop`). |
+| `task_ranks` / `task_scores` | `[N x T]` | Aligned per-task point ranks $r_{i,t}$ and normalized Mid-Rank Borda scores $s_{i,t} \in [-1, +1]$. |
+| `rank_distribution` | `[N x N]` | Compact empirical bootstrap rank frequencies (`(i, r)` counts rounded integer rank slots). |
+| `boot_scores` / `boot_ranks` | `[N x B_agg]` | Full in-memory recombination bootstrap score and rank draws (omitted from `multitask_data_*.json` to keep archives compact). |
+| `summary` | `[N x 1]` struct / `list[dict]` | Rank-sorted 18-field summary table mirroring `Output/multitask_summary_<ts>.csv`. |
+| `tasks` | `[T x 1]` struct / `list[dict]` | 13-field per-task diagnostics (`N_Subjects`, `Ranking_Mode`, `Rank_Source_Used`, `B_Rank`, `Resolution_Rate`, `Resolution_Source`, `Low_Resolution_Flag`, `LOO_Kendall_Tau_b`, `LOO_Leverage`, `Low_B_Warning_Flag`). |
+| `meta` | struct / dict | Scope (`"fixed_tasks"`), version, timestamp, workflow, `rank_source_used`, `missing_models_info`, `loo_stability_pct`, `warnings`, and (in End-to-End mode) `layer1` scheduling summary. |
+| `output_files` | struct / dict | Paths to exported CSVs, `multitask_data_*.json`, `multitask_configuration.json`, 3 PNGs + top-level summary PNG, `MultiTask_Report_*.pdf`, and `MultiTask_*.txt`. |
+
+### Multi-Task Output Folder (`MultiTask_<Timestamp>/`)
+
+| File / Report | Created When | Contents |
+| :--- | :--- | :--- |
+| `Tasks/<Safe_Task_ID>/Ranking_<ts>/` | End-to-End mode | Complete per-task HERA outputs (CSVs, `data_*.json`, `configuration.json`, log; plus per-task plots/PDF if `task_defaults.create_reports = true`). |
+| `Output/multitask_summary_<ts>.csv` | Disk-backed runs | 18-column rank-sorted table (`Rank`, `CLD_Group`, `Model`, `Score`, BC-CI, `Rank_CI`, `Worst_Task_*`, `LOO_Rank_*`, `Mean_Dominance`, `Shadow_Mode_*`, `Rank_Shift_Shadow`, `Collapse_Flag`). |
+| `Output/multitask_tasks_<ts>.csv` | Disk-backed runs | 13-column per-task diagnostic table (`Resolution_Rate`, `Resolution_Source`, `LOO_Kendall_Tau_b`, `LOO_Leverage`, warning flags). |
+| `Output/multitask_dominance_<ts>.csv` | Disk-backed runs | Rank-ordered $N \times N$ pairwise bootstrap dominance matrix $P_{\text{agg}}(i \succ j)$. |
+| `Output/multitask_data_<ts>.json` | Disk-backed runs | Machine-readable archive (`method_names`, `task_names`, cleaned `config`, `meta`, `summary`, `tasks`, `dominance_matrix`, `rank_distribution`). |
+| `MultiTask_Summary_<ts>.png` & `Graphics/` | `create_reports: true` | 300 DPI PNGs for Decision View, Task Diagnostics, and Pairwise Dominance Matrix. |
+| `MultiTask_Report_<ts>.pdf` | `create_reports: true` | 3-page vector PDF consolidating all three multi-task figures. |
+| `multitask_configuration.json` & `MultiTask_<ts>.txt` | Disk-backed runs | Reproducible configuration snapshot and full console transcript (backfilled in Python SDK). |

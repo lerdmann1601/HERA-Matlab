@@ -156,7 +156,7 @@ For configuration parameter specifications and templates, see [Configuration & P
 
 #### 2. Run Verification Unit Tests
 
-Execute the 96-test validation suite to verify your installation:
+Execute the 102-test validation suite to verify your installation:
 
 * **macOS**: `/Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true`
   *Or simply:* `/path/to/HERA_Launcher.command runtest true`
@@ -188,6 +188,21 @@ Aggregate an arbitrary number of metric files into a weight-free, ratio-calibrat
   * **Windows**: `HERA_Runtime.exe prepare "C:\absolute\path\to\prepare_config.json"`
 
 For the JSON schema and all customizable thresholds, see [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank).
+
+#### 5. Multi-Task Aggregation (`T >= 2` Independent Tasks)
+
+Aggregate model rankings across independent benchmark tasks (End-to-End or Zero-Recompute on existing `Ranking_*` runs):
+
+* **Interactive CLI**:
+  * **macOS**: `/path/to/HERA_Launcher.command multitask true`
+  * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> multitask true`
+  * **Windows**: `HERA_Runtime.exe multitask true`
+* **JSON Batch Mode**:
+  * **macOS**: `/path/to/HERA_Launcher.command multitask "/absolute/path/to/multitask_config.json"`
+  * **Linux**: `./run_HERA_Runtime.sh <Path_to_Runtime> multitask "/absolute/path/to/multitask_config.json"`
+  * **Windows**: `HERA_Runtime.exe multitask "C:\absolute\path\to\multitask_config.json"`
+
+For JSON templates, methodological details, and output structure, see [Multi-Task Aggregation](Multi_Task_Aggregation.md).
 
 > [!TIP]
 > **Getting All Reports & Reusing JSON Configs:** Every standalone run generates all 4 PDF reports, PNG plots, CSVs, `Output/data_*.json`, and `configuration.json` by default (`create_reports: true`). The exported `configuration.json` can be re-run directly in MATLAB, the Standalone App, or Python (`hera-python`). See the [Output & Report Control Matrix](Configuration_&_Parameters.md#output-report-control-matrix).

@@ -232,7 +232,7 @@ See [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Res
 
 ## 3. Running the Test Suite
 
-You can execute the built-in 96-test validation suite (Unit, Statistical, Scientific, and System tests) directly from Python to verify your installation.
+You can execute the built-in 102-test validation suite (Unit, Statistical, Scientific, and System tests) directly from Python to verify your installation.
 For more details on the test suite, see the [Testing](https://lerdmann1601.github.io/HERA-Matlab/overview/#testing) section in the main documentation.
 
 ```python
@@ -307,7 +307,33 @@ with hera_matlab.initialize() as hera:
 
 You can also pass a JSON configuration file directly: `prepared = hera.prepare_data('prepare_config.json')` returns the Python dict, while `hera.start_ranking('prepare', 'prepare_config.json', nargout=0)` runs headlessly. When `save_reports` is `True` (default), `<composite_name>_preparation_report.json` and `.txt` are exported alongside the composite table, and all diagnostic messages/warnings stream inline into Jupyter cells.
 
-## 6. Build & Release Instructions (For Maintainers)
+## 6. Multi-Task Aggregation (`aggregate_tasks`)
+
+To aggregate rankings across $T \ge 2$ independent tasks under the conditional `fixed_tasks` scope (End-to-End with NumPy/Pandas/file inputs, Zero-Recompute on existing `Ranking_*` folders or `data_*.json`, or In-Memory rank dicts), call `hera.aggregate_tasks(...)` or `hera.start_ranking('multitask', 'multitask_config.json', nargout=0)`:
+
+```python
+import hera_matlab
+
+with hera_matlab.initialize() as hera:
+    # Zero-Recompute on existing HERA runs (or pass folderPath/custom_data per task for End-to-End)
+    results = hera.aggregate_tasks({
+        'mode': 'soft_veto',
+        'B_agg': 10000,
+        'output_dir': 'hera_multitask_results',  # Optional in pure in-memory mode
+        'plot_theme': 'colourblind light',
+        'tasks': [
+            {'name': 'Organ_Liver', 'result_path': '/runs/Liver/Ranking_20261230_120000'},
+            {'name': 'Organ_Brain', 'result_path': '/runs/Brain/Ranking_20261230_120500'},
+        ],
+    })
+
+for row in results['summary']:
+    print(row['Rank'], row['CLD_Group'], row['Model'], f"{row['Score']:.3f}")
+```
+
+Both `hera.aggregate_tasks(...)` and `hera.start_ranking('multitask', 'multitask_config.json', nargout=0)` stream MATLAB console output to Python and automatically backfill `MultiTask_*.txt`. Returned struct arrays (`summary`, `tasks`) marshal as Python `list[dict]`, numeric matrices (`dominance_matrix`, `boot_scores`, `boot_ranks`) convert to NumPy arrays, and exported file paths are available under `results['output_files']`. See [Multi-Task Aggregation](Multi_Task_Aggregation.md) for full details.
+
+## 7. Build & Release Instructions (For Maintainers)
 
 > [!IMPORTANT]
 > This section is strictly for **developers and maintainers** who build and publish the Python package. End users do not need to build anything; they can install directly via `pip install hera-matlab`.

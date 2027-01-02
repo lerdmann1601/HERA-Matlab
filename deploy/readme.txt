@@ -105,6 +105,12 @@ macOS: /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/
 Linux: ./run_HERA_Runtime.sh <Path_to_Runtime> prepare "/path/to/prepare_config.json"
 Windows: HERA_Runtime.exe prepare "C:\path\to\prepare_config.json"
 
+To run multi-task ranking aggregation (T >= 2 independent tasks):
+macOS: /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b multitask "/path/to/multitask_config.json"
+       or /path/to/HERA_Launcher.command multitask "/path/to/multitask_config.json"
+Linux: ./run_HERA_Runtime.sh <Path_to_Runtime> multitask "/path/to/multitask_config.json"
+Windows: HERA_Runtime.exe multitask "C:\path\to\multitask_config.json"
+
 To run unit tests:
 macOS: /Applications/HERA_Runtime/application/run_HERA_Runtime.sh /Applications/MATLAB/MATLAB_Runtime/R2025b runtest true
        or /path/to/HERA_Launcher.command runtest true

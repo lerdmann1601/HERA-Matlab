@@ -66,7 +66,7 @@ For parameter specifications and templates, see [Configuration & Parameters](Con
 
 ### 3. Verification & Unit Testing
 
-Execute the built-in 96-test validation suite to verify your installation:
+Execute the built-in 102-test validation suite to verify your installation:
 
 ```matlab
 HERA.start_ranking('runtest', 'true')
@@ -112,6 +112,34 @@ res = HERA.run_ranking(struct( ...
 ```
 
 See [Input Data Specification](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank) for all configurable thresholds (defaults centralized in `HERA.default().prepare`).
+
+### 6. Multi-Task Aggregation (`T >= 2` Independent Tasks)
+
+Aggregate model rankings across independent benchmark tasks without arbitrary task weights in End-to-End (Layer 1 + Layer 2), Zero-Recompute (existing `Ranking_*` folders or `Output/data_*.json`), or In-Memory mode:
+
+```matlab
+% Interactive CLI wizard (Zero-Recompute or End-to-End):
+HERA.aggregate_tasks()
+
+% Non-interactive JSON batch mode (also callable via start_ranking):
+[results, files] = HERA.aggregate_tasks('path/to/multitask_config.json');
+HERA.start_ranking('multitask', 'path/to/multitask_config.json')
+```
+
+Programmatic Zero-Recompute or End-to-End aggregation:
+
+```matlab
+cfg = struct( ...
+    'mode', 'additive', ...
+    'output_dir', pwd, ...
+    'tasks', {{ ...
+        struct('name', 'Organ_Liver', 'result_path', '/runs/Liver/Ranking_20261230_120000'), ...
+        struct('name', 'Organ_Brain', 'result_path', '/runs/Brain/Ranking_20261230_120500') ...
+    }});
+[results, files] = HERA.aggregate_tasks(cfg);
+```
+
+See [Multi-Task Aggregation](Multi_Task_Aggregation.md) and [Configuration & Parameters](Configuration_&_Parameters.md#multi-task-aggregation-configuration-heraaggregate_tasks) for all options (defaults centralized in `HERA.default().multitask`).
 
 > [!TIP]
 > **Controlling Reports & Outputs:** Both `HERA.start_ranking('configFile', ...)` and `HERA.run_ranking(userInput)` generate all 4 PDF reports, PNG figures, CSVs, and `Output/data_*.json` by default (`create_reports = true`). Set `create_reports = false` for faster data-only runs, or add `quiet_mode = true, create_csvs = false` to also skip intermediate BCa/bootstrap CSVs. See the [Output & Report Control Matrix](Configuration_&_Parameters.md#output-report-control-matrix).

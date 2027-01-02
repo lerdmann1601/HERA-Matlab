@@ -258,3 +258,42 @@ When aggregating $M \ge 2$ metrics (including $M > 3$) prior to Stage 1 (`'M1'`)
 | `quiet` | bool | `false` | `true` / `false` | Suppress non-fatal console output and advisory warnings. |
 
 👉 [Input Data Specification & Preparation JSON Example](Input_Data_Specification.md#multi-metric-data-preparation-aggregate-then-rank)
+
+---
+
+## Multi-Task Aggregation Configuration (`HERA.aggregate_tasks`)
+
+When aggregating rankings across $T \ge 2$ independent tasks via `HERA.aggregate_tasks` or `HERA.start_ranking('multitask', 'multitask_config.json')`, all defaults are centrally defined in `HERA.default().multitask` (including `task_defaults` for End-to-End Layer 1 runs) and accept flat JSON objects or payloads wrapped under `"multitaskConfig"` / `"multitask"`:
+
+| Parameter | Type | Default | Valid Range / Values | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `tasks` | cell / array | - | Length $T \ge 2$ | Task specifications: End-to-End (`folderPath`/`fileType` or `custom_data` + `metric_names`), Zero-Recompute (`result_path` to `Ranking_*` or `data_*.json`), or In-Memory rank structs. |
+| `mode` | string | `"additive"` | `"additive"`, `"soft_veto"` | Primary aggregation rule (the opposite shadow rule is always computed in parallel). |
+| `rank_source` | string | `"auto"` | `"auto"`, `"weak"`, `"raw"` | `"auto"` uses symmetric weak-order mid-ranks (`weak_rank`) and falls back consistently to `"raw"` on legacy `data_*.json` files without weak ranks. |
+| `B_agg` | int | `10000` | Integer $\ge 100$ | Stratified recombination bootstrap draws in Layer 2. |
+| `ci_level` | double | `0.95` | $(0, 1)$ | Confidence level for Mid-$p$ BC Score-CIs, empirical Rank-CIs, and CLD separation threshold ($1 - \alpha/2$). |
+| `missing_models` | string | `"strict"` | `"strict"`, `"common_subset"` | `"strict"` aborts on model mismatches across tasks; `"common_subset"` intersects models, re-ranks on $[1, N_{\text{common}}]$, slices `all_sig_matrices`, and emits an IIA warning. |
+| `collapse_rank_drop` | int | `2` | Integer $\ge 1$ | Minimum rank drop (`rank_sv - rank_add`) triggering `Collapse_Flag`. |
+| `low_resolution_threshold` | double | `0.15` | $[0, 1]$ | Threshold on HERA win-resolution rate $\rho_t^{\text{win}}$ flagging low-resolution tasks. |
+| `min_task_B_warning` | int | `500` | Integer $\ge 1$ | Warning threshold for tasks with fewer than `min_task_B_warning` bootstrap draws ($B_t$). |
+| `large_T_notice_threshold` | int | `20` | Integer $\ge 2$ | Task count at which HERA prints the conditional `fixed_tasks` scope notice. |
+| `reproducible` | bool | `true` | `true` / `false` | Deterministic RNG seeding across Layer 1 and Layer 2. |
+| `seed` | int | `123` | $[0, 2^{32} - 1]$ | Base RNG seed. |
+| `task_seed_stride` | int | `1000` | Integer $\ge 1$ | Deterministic per-task seed offset in Layer 1 ($\text{seed}_t = \text{mod}(\text{seed} + (t - 1) \cdot \text{stride}, 2^{32})$). |
+| `rng_chunk_size` | int | `500` | Integer $\ge 1$ | Logical chunk size for hardware-independent Layer-2 recombination RNG substreams. |
+| `num_workers` | int/str | `"auto"` | `"auto"` or integer $\ge 1$ | Parallel workers (`"auto"` preserves active cluster pools and respects `SLURM_CPUS_PER_TASK` / `PBS_NP` / `NSLOTS`). |
+| `scheduling_mode` | string | `"auto"` | `"auto"`, `"parallel_tasks"`, `"parallel_within_task"`, `"serial"` | Layer-1 scheduling strategy (Strategy A `parfeval`+LPT vs. Strategy B serial-with-pool vs. serial; all yield bit-identical results). |
+| `create_reports` | bool | `true` | `true` / `false` | Generate 3 Layer-2 PNG figures (`MultiTask_Summary`, `MultiTask_Task_Diagnostics`, `MultiTask_Dominance_Matrix`) and `MultiTask_Report_<ts>.pdf`. |
+| `plot_theme` | string | `"light"` | `"light"`, `"dark"`, `"colourblind light"`, `"colourblind dark"` | Figure theme applied to Layer-2 plots (and inherited by Layer-1 tasks unless overridden). |
+| `quiet_mode` | bool | `false` | `true` / `false` | Suppress formatted console summary and progress lines. |
+| `output_dir` | string | `""` | Writable path or `""` | Destination parent folder for `MultiTask_<Timestamp>/` (`""` defaults to `pwd` for file/batch modes; omit in pure in-memory mode to skip disk output). |
+| `task_defaults.manual_B_thr` | int | `2000` | Integer $\ge 1$ | Default Layer-1 fixed bootstrap draws for effect-size thresholds. |
+| `task_defaults.manual_B_ci` | int | `2000` | Integer $\ge 1$ | Default Layer-1 fixed bootstrap draws for BCa CIs (overridable globally or per task). |
+| `task_defaults.manual_B_rank` | int | `1000` | Integer $\ge 1$ | Default Layer-1 fixed bootstrap draws for per-task rank distributions. |
+| `task_defaults.create_reports` | bool | `false` | `true` / `false` | Generate per-task plots and PDFs inside `Tasks/<Safe_Task_ID>/Ranking_<ts>/`. |
+| `task_defaults.create_csvs` | bool | `true` | `true` / `false` | Export per-task CSV tables inside `Tasks/<Safe_Task_ID>/Ranking_<ts>/`. |
+| `task_defaults.quiet_mode` | bool | `false` | `true` / `false` | Run Layer-1 tasks in quiet mode. |
+| `task_defaults.run_sensitivity_analysis` | bool | `false` | `true` / `false` | Optional per-task metric-permutation sensitivity analysis. |
+| `task_defaults.run_power_analysis` | bool | `false` | `true` / `false` | Optional per-task empirical power analysis. |
+
+👉 [Multi-Task Aggregation Guide & JSON Examples](Multi_Task_Aggregation.md#4-usage-examples)

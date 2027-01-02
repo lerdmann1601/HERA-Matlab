@@ -184,15 +184,31 @@ maintain methodological robustness, interpretability, and visual legibility:
 
 ---
 
+## Multi-Task Aggregation (`fixed_tasks` Scope)
+
+`HERA.aggregate_tasks` extends HERA across $T \ge 2$ independent benchmark tasks while keeping all task contributions weight-free and leaving HERA's single-task ranking rules unmodified (see [Multi-Task Aggregation](Multi_Task_Aggregation.md)). Keep the following methodological boundaries in mind when interpreting multi-task outputs:
+
+1. **Conditional `fixed_tasks` Inference (Not Generalization to Unseen Tasks):**
+   Stratified recombination bootstrapping resamples each task's within-task bootstrap distribution independently. The resulting Mid-$p$ BC score CIs, empirical rank CIs, pairwise dominance probabilities $P_{\text{agg}}(i \succ j)$, and Piepho CLD groups quantify uncertainty with respect to **within-task subject sampling variance** over the exact supplied set of $T$ tasks. They do **not** measure out-of-sample generalization variance over unseen future tasks. For large suites ($T \ge 20$), HERA logs an explicit scope notice; cross-task stability should always be inspected alongside the leave-one-task-out (`LOO_Rank_Min`/`Max`, `LOO_Leverage`, `Stability_LOO`) diagnostics.
+2. **Independent Cohorts vs. Paired Subjects Across Tasks:**
+   Recombination assumes that subject sampling noise is independent across tasks (e.g., distinct organ cohorts, datasets, or test splits). If all tasks evaluate the **exact same paired subjects**, cross-task subject correlations violate independence and would make recombination CIs artificially narrow. For identical paired subjects across tasks, use `M1_POOLED` (for 2–3 equal-priority tasks) or `HERA.prepare_data` $\rightarrow$ Stage 1 `'M1'` (for $> 3$ tasks) instead.
+3. **Candidate-Set Dependence under `missing_models = 'common_subset'` (IIA Caveat):**
+   When tasks evaluate overlapping but non-identical model sets and `common_subset` is selected, HERA restricts every task to the common intersection, re-ranks each task's point and bootstrap ranks onto $[1, N_{\text{common}}]$, and slices `all_sig_matrices` to the surviving models. Because dropping non-common models can alter pairwise dominance counts and relative rank spacing (Independence of Irrelevant Alternatives), HERA defaults to `'strict'` and logs an explicit IIA warning whenever `'common_subset'` excludes models.
+4. **Low-Resolution Tasks & Legacy `'raw'` Fallback:**
+   Tasks with very low HERA win-resolution rate ($\rho_t^{\text{win}} < 15\%$, e.g., underpowered cohorts or near-tied candidates) contribute little pairwise separation. With weak-order mid-ranks (`rank_source = 'auto'`/`'weak'`), a task with zero HERA wins maps every model to exact mid-rank $(N+1)/2$, preventing false `soft_veto` collapse flags. When aggregating legacy `data_*.json` archives created prior to `weak_rank` export, HERA falls back consistently to `'raw'` strict `1..N` ranks across all tasks; in `'raw'` mode, verify `Resolution_Rate` in `multitask_tasks_*.csv` before interpreting `Collapse_Flag` alerts.
+5. **Single-Task Collapse vs. Equal-Weight Mean (`additive` vs. `soft_veto`):**
+   `additive` Mid-Rank Borda treats rank gains and losses linearly across tasks and can mask a catastrophic failure on a single task when a model excels on the remaining tasks. `soft_veto` geometric utility penalizes single-task collapses while remaining weight-free. Both rules are always computed in parallel (`Collapse_Flag` flags any model dropping by $\ge \text{collapse\_rank\_drop}$ ranks under `soft_veto`); always review flagged models in `MultiTask_Task_Diagnostics_*.png`.
+
+---
+
 > [!WARNING]
 > **Fundamental Scope Boundaries & Alternative Methods:**
-> Even with `HERA.prepare_data`, HERA remains intentionally **weight-free** and
+> Even with `HERA.prepare_data` and `HERA.aggregate_tasks`, HERA remains intentionally **weight-free** and
 > focused on paired, non-parametric effect-size benchmarking. If your study
 > design requires the **simultaneous integration** of a large number of metrics
-> ($M \gg 3$) with **explicit domain weights**, stakeholder preference functions,
+> ($M \gg 3$) or tasks with **explicit domain weights**, stakeholder preference functions,
 > or full compensatory trade-off modeling, modern MCDA methods such as
 > **TOPSIS**, **PROMETHEE**, or **AHP / MAUT** are methodologically more
-> appropriate. Likewise, for complex experimental designs where hierarchical
-> random effects, latent variables, or underlying data-generating processes must
-> be modeled explicitly, **Bayesian hierarchical models** remain a
-> better choice than HERA.
+> appropriate. Likewise, for multi-task designs requiring **random-effects generalization over unseen tasks**,
+> crossed subject-by-task variance decomposition, or parametric latent-trait modeling,
+> **Bayesian hierarchical models** remain a better choice than HERA.

@@ -4,6 +4,7 @@
 % HERA: Hierarchical-Compensatory, Effect-Size-Driven Ranking Algorithm
 %
 % Files
+%   aggregate_tasks      - Weight-free multi-task ranking aggregation workflow.
 %   bootstrap_ranking    - Performs bootstrap analysis for ranking stability.
 %   borda_ranking        - Calculates Borda count rankings.
 %   calculate_bca_ci     - Calculates Bias-Corrected and Accelerated (BCa) confidence intervals.

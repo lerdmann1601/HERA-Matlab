@@ -11,9 +11,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+* **Weight-Free Multi-Task Aggregation (`HERA.aggregate_tasks`):** Added a decoupled multi-task aggregation workflow across MATLAB, the Standalone Runtime (`start_ranking('multitask', ...)`), and Python (`hera.aggregate_tasks`) under the conditional `fixed_tasks` scope, supporting both End-to-End (Layer 1 hybrid cluster/workstation scheduling with HPC CPU/pool awareness) and Zero-Recompute (loading existing `Ranking_*` folders, `data_*.json`, or in-memory structs). Computes noise-immune symmetric weak-order mid-ranks (`weak_rank` / `final_bootstrap_weak_ranks`, exported by single-task runs with automatic legacy `'raw'` fallback), parallel `additive` Mid-Rank Borda and `soft_veto` geometric utility scores with `Collapse_Flag` alerts, stratified recombination bootstrap Mid-$p$ BC Score-CIs, empirical Rank-CIs, Piepho (2004) CLD groups, leave-one-task-out Kendall's $\tau_b$ leverage, conjunctive HERA win-resolution rates ($\rho_t^{\text{win}}$), 3 CSV tables, `multitask_data_*.json`, and 3 theme-aware PNG figures bundled into `MultiTask_Report_*.pdf`.
+
 ### Changed
 
-* **Streamlined Built-In Validation Suite:** Consolidated the built-in validation suite to **96 focused MATLAB tests** and **50 Python tests** (down from 109 MATLAB tests), running noticeably faster while expanding core statistical, configuration, and reporting checks to exceed 80% overall statement coverage.
+* **Streamlined Built-In Validation Suite:** Consolidated and expanded the built-in validation suite to **102 focused MATLAB tests** and **53 Python tests** (covering core single-task ranking, data preparation, and multi-task aggregation axioms, scheduling bit-identity, and workflow parity), running noticeably faster while maintaining above 80% overall statement coverage.
 
 ### Fixed
 

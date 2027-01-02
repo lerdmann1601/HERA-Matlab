@@ -64,6 +64,14 @@ For more information please refer to the Project
   (including `M > 3`) into a Stage 1 (`'M1'`) composite. Uses global ECDF mid-ranks, an
   unweighted geometric mean (soft-veto), and exponential ratio calibration, with automatic
   Spearman collinearity diagnostics and JSON-configurable thresholds.
+* **Weight-Free Multi-Task Aggregation (`T >= 2`)**: Decoupled `HERA.aggregate_tasks`
+  workflow (MATLAB, Standalone Runtime, and Python) for aggregating rankings across
+  independent benchmark tasks under the conditional `fixed_tasks` scope (End-to-End with
+  hybrid cluster/workstation scheduling or Zero-Recompute on existing `Ranking_*` outputs).
+  Uses noise-immune weak-order mid-ranks, parallel `additive` Mid-Rank Borda and
+  `soft_veto` geometric utility scores with `Collapse_Flag` alerts, stratified
+  recombination bootstrap Mid-$p$ BC Score-CIs, Piepho (2004) CLD groups, leave-one-task-out
+  Kendall's $\tau_b$ leverage, and conjunctive HERA win-resolution rates ($\rho_t^{\text{win}}$).
 * **Data-Driven (or Fixed) Thresholds**: Derives adaptive effect-size thresholds via
   Percentile Bootstrapping with a dynamic SEM guardrail to keep practical relevance above
   measurement noise. Fixed or mixed per-metric thresholds (`fixed_d_thresh`,
@@ -217,6 +225,20 @@ HERA.prepare_data()
 HERA.start_ranking('prepare', 'path/to/prepare_config.json')
 ```
 
+#### 6. Multi-Task Aggregation (*T* ≥ 2 Independent Tasks)
+
+Aggregate model rankings across independent benchmark tasks in End-to-End (Layer 1 + Layer 2) or Zero-Recompute mode:
+
+```matlab
+% Interactive CLI wizard (Zero-Recompute or End-to-End):
+HERA.aggregate_tasks()
+
+% Non-interactive JSON batch mode:
+HERA.start_ranking('multitask', 'path/to/multitask_config.json')
+```
+
+For mathematical details, JSON schemas, and scheduling behavior, see [Multi-Task Aggregation](https://lerdmann1601.github.io/HERA-Matlab/Multi_Task_Aggregation).
+
 ---
 > [!IMPORTANT]
 > **Metric Polarity**: HERA assumes that **higher metric values indicate better performance**. Metrics where lower values are better (e.g., error rates, loss, or runtime/latency) must be inverted prior to input.
@@ -244,6 +266,8 @@ HERA.start_ranking('prepare', 'path/to/prepare_config.json')
 👉 [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained)
 
 👉 [Convergence Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Modes)
+
+👉 [Multi-Task Aggregation](https://lerdmann1601.github.io/HERA-Matlab/Multi_Task_Aggregation)
 
 👉 [Methodological Guidelines & Limitations](https://lerdmann1601.github.io/HERA-Matlab/Methodological_Guidelines_&_Limitations)
 
@@ -300,17 +324,18 @@ Ranking_<Timestamp>/
 ## Testing
 
 HERA includes a validation suite (`run_unit_test.m`)
-comprising **96 test cases** organized into four suites:
+comprising **102 test cases** organized into four suites:
 
-1. **Unit Tests** (42 cases across 14 modules in `+HERA/+test/+unit/`): Cover
+1. **Unit Tests** (46 cases across 15 modules in `+HERA/+test/+unit/`): Cover
     core helpers, execution logic (Run/Start packages), RAM-aware batch sizing,
     fixed/mixed threshold resolution, and config validation/defaults (including
-    fail-fast `ranking_mode`, convergence, and data-preparation checks). Also
-    test lexicographic semiorder (`M1_M3B`/`M1_M3B_M3B`), pooled (`M1_POOLED`),
-    and `aggregate_metrics`/`prepare_data` axioms and edge cases, `.xlsx`/`.csv`
-    loading and error guards, logs and console output across all modes, theme
-    palettes, plot invariants (pooled barplot, Sankey single-stage guard, BCa,
-    and rank convergence plots), and Borda edge cases.
+    fail-fast `ranking_mode`, convergence, data-preparation, and multi-task
+    checks). Also test lexicographic semiorder (`M1_M3B`/`M1_M3B_M3B`), pooled
+    (`M1_POOLED`), `aggregate_metrics`/`prepare_data`, and `compute_weak_rank` /
+    `aggregate_tasks` axioms (noise immunity, Mid-$p$ BC-CI, Piepho CLD, LOO
+    Kendall's $\tau_b$, win-resolution $\rho_t^{\text{win}}$, and `common_subset`
+    re-ranking), `.xlsx`/`.csv` loading and error guards, logs and console output
+    across all modes, theme palettes, plot invariants, and Borda edge cases.
 2. **Statistical Tests** (17 cases across 4 modules in `+HERA/+test/+stats/`):
     Verify core mathematical functions (Jackknife, Cliff's Delta, Relative
     Difference, BCa intervals, elbow detection, convergence checks), chunked RNG
@@ -319,18 +344,21 @@ comprising **96 test cases** organized into four suites:
 3. **Scientific Tests** (19 cases in `+HERA/+test/+cases/`): Validate ranking
     logic, statistical accuracy, and robustness against edge cases (e.g., zero
     variance, outliers, missing data).
-4. **System Tests** (18 cases across 5 modules in `+HERA/+test/+system/`): Run
+4. **System Tests** (20 cases across 6 modules in `+HERA/+test/+system/`): Run
     end-to-end pipelines for JSON batch configs, the Developer API, `NaN`
     handling, fixed/mixed thresholds, lexicographic (`M1_M3B`/`M1_M3B_M3B`) and
-    pooled (`M1_POOLED`) modes, and `prepare_data` → Stage 1 (`M1`) workflows.
-    Also verify quiet report/output integrity, subject-ID alignment, automatic
-    bootstrap convergence reports, and the Monte Carlo convergence study.
+    pooled (`M1_POOLED`) modes, `prepare_data` → Stage 1 (`M1`) workflows, and
+    `aggregate_tasks` End-to-End, Zero-Recompute, Legacy JSON, report/theme, and
+    hybrid scheduling bit-identity workflows. Also verify quiet report/output
+    integrity, subject-ID alignment, automatic bootstrap convergence reports,
+    and the Monte Carlo convergence study.
 
-In addition, the repository includes **50 Python unit tests**
+In addition, the repository includes **53 Python unit tests**
 (`tests/python/test_*.py`, 8 modular suites + `_helpers.py`) covering Python
-wrapper marshaling, diary log capture, the cross-platform `hera-python` launcher
-& Jupyter kernel installer, runtime health checking, PyPI packaging, CI coverage
-reporting, and simulation utilities.
+wrapper marshaling (`run_ranking`, `prepare_data`, `aggregate_tasks`), diary log
+capture, the cross-platform `hera-python` launcher & Jupyter kernel installer,
+runtime health checking, PyPI packaging, CI coverage reporting, and simulation
+utilities.
 
 ### Running Tests
 
@@ -378,9 +406,9 @@ python3 -m unittest discover -s tests/python -v
 
 Whenever a new GitHub Release is published (`release: [published]`), the unified
 **Release Verification & Publish to PyPI** pipeline (`publish_pypi.yml`) runs
-three verification suites in parallel: **Testing HERA** (96 MATLAB tests, native
+three verification suites in parallel: **Testing HERA** (102 MATLAB tests, native
 Code Coverage, and `codeIssues` static analysis), **Python Interface &
-Simulation Tests** (50 Python tests and `mypy`), and **Verify JVM-Free Runtime
+Simulation Tests** (53 Python tests and `mypy`), and **Verify JVM-Free Runtime
 (macOS Apple Silicon)**. Pre-built release wheels are published to PyPI only
 after all three suites pass (pre-releases are skipped). Each test workflow can
 also be triggered individually at any time:

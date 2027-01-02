@@ -57,6 +57,7 @@ The **same `.json` configuration file** works across MATLAB, the Standalone Runt
 | **Run a ranking** | `HERA.start_ranking()` (guided CLI) or double-click `HERA_Launcher.command` | `configFile` JSON, `HERA.run_ranking(struct)`, or Python `hera.run_ranking(dict)` with NumPy/Pandas |
 | **Control outputs** | Full reports by default (`create_reports: true` → 4 PDFs, PNGs, CSVs, `data_*.json`) | Set `create_reports: false` for fast data-only mode, or add `create_csvs: false` + `quiet_mode: true` for minimal pipeline output |
 | **Handle > 3 metrics** | Run `HERA.prepare_data()` wizard → Stage 1 (`'M1'`) | Pass a `prepare_config.json` or `custom_data` dict in MATLAB, Standalone, or Python |
+| **Aggregate multiple tasks** | Run `HERA.aggregate_tasks()` wizard (Zero-Recompute or End-to-End) | Pass a `multitask_config.json` or `tasks` struct/dict in MATLAB, Standalone, or Python |
 | **Customize thresholds** | Automatic data-driven Percentile Bootstrap + SEM floor (default) | Optional fixed or mixed per-metric cutoffs (`fixed_d_thresh`, `fixed_rel_thresh`, `fixed_rel_sem_cap`) |
 | **Walkthrough & codebase** | Follow the [Example Analyses](Example_Analysis.md) step by step | Explore [Convergence Validation](Convergence_Analysis.md) & [Repository Structure](Repository_Structure.md) |
 
@@ -75,6 +76,12 @@ The **same `.json` configuration file** works across MATLAB, the Standalone Runt
     Core hierarchical-compensatory logic plus optional classical modes (lexicographic semiorder, pooled Copeland) and when to use each.
 
     [:octicons-arrow-right-24: Ranking Modes](Ranking_Modes_Explained.md)
+
+* **Multi-Task Aggregation**
+
+    Weight-free aggregation across $T \ge 2$ independent tasks (`HERA.aggregate_tasks`) with weak-order mid-ranks, `additive`/`soft_veto` rules, BC-CIs, Piepho CLDs, and LOO diagnostics.
+
+    [:octicons-arrow-right-24: Multi-Task Aggregation](Multi_Task_Aggregation.md)
 
 * **Input Data & Preparation**
 
