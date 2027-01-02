@@ -15,10 +15,10 @@
 #        on Example_1 and verifies PDF, PNG, CSV, JSON, and log outputs.
 #      - Verifies `HERA_Launcher.command` runtime auto-discovery and standalone
 #        `prepare` JSON batch mode on Example_1 metrics (composite CSV + JSON/TXT).
-#      - Optionally runs the full 109-test validation suite via
+#      - Optionally runs the full MATLAB validation suite via
 #        `HERA_Launcher.command runtest true` when `run_validation_suite` is true
 #        (default: false in `publish_pypi.yml` release gate since `manual_test.yml`
-#        already runs all 109 MATLAB tests on Linux; default: true on manual dispatch).
+#        already runs the full MATLAB validation suite on Linux; default: true on manual dispatch).
 #
 #   2. verify-python-nojvm:
 #      - Purges all preinstalled JDKs/JREs via .github/scripts/purge_java_macos.sh.
@@ -670,13 +670,13 @@ jobs:
             echo "| Positive test (\`hera-python\` default \`-nojvm\`) | Pass (${PDF_COUNT} PDF, ${PNG_COUNT} PNG, ${CSV_COUNT} CSV) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify new v1.6 features — prepare_data, M1_POOLED & fixed thresholds
+      - name: Verify extended Python API — prepare_data, M1_POOLED, fixed thresholds & aggregate_tasks
         run: |
           set -euo pipefail
           unset JAVA_HOME MATLAB_JAVA
           source /tmp/hera_venv/bin/activate
 
-          echo "=== SMOKE TEST: prepare_data (nargout=1 & nargout=0), M1 fixed thresholds, M1_POOLED mixed thresholds ==="
+          echo "=== SMOKE TEST: prepare_data, M1 fixed thresholds, M1_POOLED mixed thresholds & aggregate_tasks ==="
           hera-python - << 'PYEOF'
           import numpy as np
           import hera_matlab
@@ -759,10 +759,54 @@ jobs:
               rank_pooled = np.asarray(res_pooled["final_rank"]).ravel()
               assert rank_pooled.size == 3, f"Unexpected M1_POOLED final_rank size: {rank_pooled.size}"
 
-          print(f"HERA_PYTHON_V16_SMOKE_OK | M1={rank_m1.tolist()} | M1_POOLED={rank_pooled.tolist()}")
+              # 5. Multi-task aggregation (aggregate_tasks, in-memory nargout=1 & nargout=0)
+              def _pack_task(label, res, mode_name):
+                  return {
+                      "name": label,
+                      "dataset_names": list(res["dataset_names"]),
+                      "final_rank": np.asarray(res["final_rank"], dtype=float),
+                      "weak_rank": np.asarray(res["weak_rank"], dtype=float),
+                      "final_bootstrap_ranks": np.asarray(res["final_bootstrap_ranks"], dtype=float),
+                      "final_bootstrap_weak_ranks": np.asarray(res["final_bootstrap_weak_ranks"], dtype=float),
+                      "all_sig_matrices": res["all_sig_matrices"],
+                      "ranking_mode": mode_name,
+                      "n_subjects": 12,
+                  }
+
+              agg_cfg = {
+                  "mode": "soft_veto",
+                  "B_agg": 200,
+                  "reproducible": True,
+                  "seed": 123,
+                  "create_reports": False,
+                  "quiet_mode": True,
+                  "tasks": [
+                      _pack_task("Task_M1", res_m1, "M1"),
+                      _pack_task("Task_Pooled", res_pooled, "M1_POOLED"),
+                  ],
+              }
+              agg = hera.aggregate_tasks(agg_cfg, nargout=1)
+              rank_agg = np.asarray(agg["final_rank"]).ravel()
+              assert rank_agg.size == 3, f"Unexpected aggregate_tasks final_rank size: {rank_agg.size}"
+              assert agg["meta"]["rank_source_used"] == "weak", (
+                  f"Expected weak rank_source, got {agg['meta']['rank_source_used']}"
+              )
+              assert len(agg["summary"]) == 3 and len(agg["tasks"]) == 2
+              assert all(t["Resolution_Source"] == "hera_wins" for t in agg["tasks"]), (
+                  f"Unexpected Resolution_Source values: {[t['Resolution_Source'] for t in agg['tasks']]}"
+              )
+              assert np.asarray(agg["dominance_matrix"]).shape == (3, 3)
+
+              agg_none = hera.aggregate_tasks(agg_cfg, nargout=0)
+              assert agg_none is None, f"Expected None for aggregate_tasks nargout=0, got {type(agg_none)}"
+
+          print(
+              f"HERA_PYTHON_EXTENDED_SMOKE_OK | M1={rank_m1.tolist()} | "
+              f"M1_POOLED={rank_pooled.tolist()} | AGG={rank_agg.tolist()}"
+          )
           PYEOF
 
-          echo "| New v1.6 smoke test (\`prepare_data\`, fixed thresholds, \`M1_POOLED\`) | Pass |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Extended Python API smoke test (\`prepare_data\`, fixed thresholds, \`M1_POOLED\`, \`aggregate_tasks\`) | Pass |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Python Verification Artifacts
         if: always()

@@ -5,11 +5,11 @@
 # `publish_pypi.yml` to match PyPI OIDC Trusted Publishing settings):
 #   1. On `release: [published]`, executes all three verification suites in
 #      parallel via reusable workflows (`workflow_call`):
-#        - Testing HERA (109 MATLAB tests + Code Coverage + codeIssues gate)
-#        - Python Interface & Simulation Tests (50 Python tests + mypy)
+#        - Testing HERA (full MATLAB validation suite + Code Coverage + codeIssues gate)
+#        - Python Interface & Simulation Tests (full Python unit test suite + mypy)
 #        - Verify JVM-Free Runtime (macOS Apple Silicon standalone installer/CLI/
-#          launcher & Python wheel end-to-end; omits the redundant 109-test
-#          standalone validation rerun via `run_validation_suite: false`)
+#          launcher & Python wheel end-to-end; omits the redundant standalone
+#          validation rerun via `run_validation_suite: false`)
 #   2. Automatically publishes pre-built `.whl` and `.tar.gz` release assets
 #      to PyPI ONLY if all three verification suites pass AND the release is
 #      not marked as a pre-release.
