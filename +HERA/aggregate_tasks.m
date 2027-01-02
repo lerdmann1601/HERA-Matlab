@@ -34,9 +34,10 @@ function [results, output_files] = aggregate_tasks(inputConfig)
 % Workflow:
 %   1. Resolve input source (wizard, JSON file, or struct), merge defaults, and validate config.
 %   2. Classify tasks (End-to-End vs. Zero-Recompute vs. In-Memory) and initialize MultiTask_<ts>/.
-%   3. Execute Layer 1 (if End-to-End) or load/normalize precomputed Layer-2 task inputs.
+%   3. Execute Layer 1 with isolated per-task logs (if End-to-End) or load Layer-2 task inputs.
 %   4. Run HERA.stats.aggregate_tasks pure mathematical kernel.
-%   5. Export CSVs, JSON archive, reproducible config, console summary, 4 PNG plots & 4-page PDF.
+%   5. Export CSVs, JSON archive, reproducible config, console summary, 4 PNG plots & 4-page PDF
+%      (logging any Layer-1 or Layer-2 error into MultiTask_<ts>.txt before RAII diary cleanup).
 %
 % Inputs:
 %   inputConfig - (Optional) Path to a .json configuration file (flat or wrapped under
@@ -206,98 +207,122 @@ function [results, output_files] = aggregate_tasks(inputConfig)
         end
     end
 
-    %% 3. Layer 1 Execution or Layer 2 Input Loading
-    layer1_run_info = [];
-    if strcmp(workflow, 'end_to_end')
-        [task_structs, layer1_run_info] = HERA.run.run_multitask_tasks( ...
-            tasks_cell, safe_ids, display_names, cfg, out_paths.tasks_dir, out_paths.log_file, lang);
-    else
-        [task_structs, ~] = HERA.run.load_multitask_inputs(tasks_cell, lang, quiet);
-    end
-
-    %% 4. Layer 2 Pure Mathematical Aggregation Kernel
-    results = HERA.stats.aggregate_tasks(task_structs, ...
-        'Mode', string(cfg.mode), ...
-        'RankSource', string(cfg.rank_source), ...
-        'B_agg', cfg.B_agg, ...
-        'CILevel', cfg.ci_level, ...
-        'MissingModels', string(cfg.missing_models), ...
-        'CollapseRankDrop', cfg.collapse_rank_drop, ...
-        'LowResolutionThreshold', cfg.low_resolution_threshold, ...
-        'MinTaskBWarning', cfg.min_task_B_warning, ...
-        'LargeTNoticeThreshold', cfg.large_T_notice_threshold, ...
-        'Reproducible', cfg.reproducible, ...
-        'Seed', cfg.seed, ...
-        'RngChunkSize', cfg.rng_chunk_size, ...
-        'Quiet', quiet, ...
-        'Lang', lang);
-
-    results.meta.version = HERA.get_version();
-    results.meta.timestamp = out_paths.timestamp;
-    results.meta.workflow = workflow;
-    if ~isempty(out_paths.output_dir)
-        results.meta.output_dir = out_paths.output_dir;
-    end
-    if ~isempty(layer1_run_info)
-        results.meta.layer1 = layer1_run_info;
-    end
-
-    %% 5. Exports (CSVs, JSON, Config, Console) & Visual Reports (4 PNGs + 4-Page Vector PDF)
-    output_files = HERA.run.export_multitask(results, cfg, out_paths, lang);
-
-    if cfg.create_reports && ~isempty(out_paths.output_dir)
-        styles = HERA.design(cfg.plot_theme, results.meta.n_models, false);
-        ts_str = out_paths.timestamp;
-
-        [h_sum, sum_paths] = HERA.plot.multitask_summary( ...
-            results, styles, lang, out_paths.graphics_dir, out_paths.output_dir, ts_str);
-        [h_prof, prof_png] = HERA.plot.multitask_profile( ...
-            results, styles, lang, out_paths.graphics_dir, ts_str);
-        [h_diag, diag_png] = HERA.plot.multitask_diagnostics( ...
-            results, styles, lang, out_paths.graphics_dir, ts_str);
-        [h_dom, dom_png] = HERA.plot.multitask_dominance( ...
-            results, styles, lang, out_paths.graphics_dir, ts_str);
-
-        output_files.summary_png = sum_paths.graphics_png;
-        output_files.summary_top_png = sum_paths.top_png;
-        output_files.profile_png = prof_png;
-        output_files.diagnostics_png = diag_png;
-        output_files.dominance_png = dom_png;
-
-        if ~quiet
-            fprintf([lm.export_plot_saved '\n'], sum_paths.graphics_png);
-            fprintf([lm.export_plot_saved '\n'], prof_png);
-            fprintf([lm.export_plot_saved '\n'], diag_png);
-            fprintf([lm.export_plot_saved '\n'], dom_png);
+    try
+        %% 3. Layer 1 Execution or Layer 2 Input Loading
+        layer1_run_info = [];
+        if strcmp(workflow, 'end_to_end')
+            [task_structs, layer1_run_info] = HERA.run.run_multitask_tasks( ...
+                tasks_cell, safe_ids, display_names, cfg, out_paths.tasks_dir, out_paths.log_file, lang);
+        else
+            [task_structs, ~] = HERA.run.load_multitask_inputs(tasks_cell, lang, quiet);
         end
 
-        % Compile 4-page vector PDF report: Summary -> Task Profile -> Dominance Matrix -> Task Diagnostics.
-        [~, pdf_stem, pdf_ext] = fileparts(lm.files.report_pdf);
-        pdf_path = fullfile(out_paths.output_dir, [pdf_stem, '_', ts_str, pdf_ext]);
-        if isfile(pdf_path)
-            delete(pdf_path);
-        end
-        report_figs = [h_sum, h_prof, h_dom, h_diag];
-        report_figs = report_figs(isgraphics(report_figs));
-        for f_idx = 1:numel(report_figs)
-            exportgraphics(report_figs(f_idx), pdf_path, 'ContentType', 'vector', ...
-                'Append', f_idx > 1, 'BackgroundColor', styles.colors.background, 'Padding', 30);
-        end
-        output_files.report_pdf = pdf_path;
-        if ~quiet
-            fprintf([lm.export_pdf_saved '\n'], pdf_path);
-        end
+        %% 4. Layer 2 Pure Mathematical Aggregation Kernel
+        results = HERA.stats.aggregate_tasks(task_structs, ...
+            'Mode', string(cfg.mode), ...
+            'RankSource', string(cfg.rank_source), ...
+            'B_agg', cfg.B_agg, ...
+            'CILevel', cfg.ci_level, ...
+            'MissingModels', string(cfg.missing_models), ...
+            'CollapseRankDrop', cfg.collapse_rank_drop, ...
+            'LowResolutionThreshold', cfg.low_resolution_threshold, ...
+            'MinTaskBWarning', cfg.min_task_B_warning, ...
+            'LargeTNoticeThreshold', cfg.large_T_notice_threshold, ...
+            'Reproducible', cfg.reproducible, ...
+            'Seed', cfg.seed, ...
+            'RngChunkSize', cfg.rng_chunk_size, ...
+            'Quiet', quiet, ...
+            'Lang', lang);
 
-        close(report_figs);
-    end
-
-    %% 6. Finalize Timing & Cleanup
-    elapsed_sec = toc(t_total);
-    if ~quiet
+        results.meta.version = HERA.get_version();
+        results.meta.timestamp = out_paths.timestamp;
+        results.meta.workflow = workflow;
         if ~isempty(out_paths.output_dir)
-            fprintf(['\n' lm.finished '\n'], out_paths.output_dir);
+            results.meta.output_dir = out_paths.output_dir;
         end
-        fprintf([lm.total_execution_time '\n'], floor(elapsed_sec / 60), rem(elapsed_sec, 60));
+        if ~isempty(layer1_run_info)
+            results.meta.layer1 = layer1_run_info;
+        end
+
+        %% 5. Exports (CSVs, JSON, Config, Console) & Visual Reports (4 PNGs + 4-Page Vector PDF)
+        output_files = HERA.run.export_multitask(results, cfg, out_paths, lang);
+
+        if cfg.create_reports && ~isempty(out_paths.output_dir)
+            styles = HERA.design(cfg.plot_theme, results.meta.n_models, false);
+            ts_str = out_paths.timestamp;
+
+            [h_sum, sum_paths] = HERA.plot.multitask_summary( ...
+                results, styles, lang, out_paths.graphics_dir, out_paths.output_dir, ts_str);
+            [h_prof, prof_png] = HERA.plot.multitask_profile( ...
+                results, styles, lang, out_paths.graphics_dir, ts_str);
+            [h_diag, diag_png] = HERA.plot.multitask_diagnostics( ...
+                results, styles, lang, out_paths.graphics_dir, ts_str);
+            [h_dom, dom_png] = HERA.plot.multitask_dominance( ...
+                results, styles, lang, out_paths.graphics_dir, ts_str);
+
+            output_files.summary_png = sum_paths.graphics_png;
+            output_files.summary_top_png = sum_paths.top_png;
+            output_files.profile_png = prof_png;
+            output_files.diagnostics_png = diag_png;
+            output_files.dominance_png = dom_png;
+
+            if ~quiet
+                fprintf([lm.export_plot_saved '\n'], sum_paths.graphics_png);
+                fprintf([lm.export_plot_saved '\n'], prof_png);
+                fprintf([lm.export_plot_saved '\n'], diag_png);
+                fprintf([lm.export_plot_saved '\n'], dom_png);
+            end
+
+            % Compile 4-page vector PDF report: Summary -> Task Profile -> Dominance Matrix -> Task Diagnostics.
+            [~, pdf_stem, pdf_ext] = fileparts(lm.files.report_pdf);
+            pdf_path = fullfile(out_paths.output_dir, [pdf_stem, '_', ts_str, pdf_ext]);
+            if isfile(pdf_path)
+                delete(pdf_path);
+            end
+            report_figs = [h_sum, h_prof, h_dom, h_diag];
+            report_figs = report_figs(isgraphics(report_figs));
+            for f_idx = 1:numel(report_figs)
+                exportgraphics(report_figs(f_idx), pdf_path, 'ContentType', 'vector', ...
+                    'Append', f_idx > 1, 'BackgroundColor', styles.colors.background, 'Padding', 30);
+            end
+            output_files.report_pdf = pdf_path;
+            if ~quiet
+                fprintf([lm.export_pdf_saved '\n'], pdf_path);
+            end
+
+            close(report_figs);
+        end
+
+        %% 6. Finalize Timing & Cleanup
+        elapsed_sec = toc(t_total);
+        if ~quiet
+            if ~isempty(out_paths.output_dir)
+                fprintf(['\n' lm.finished '\n'], out_paths.output_dir);
+            end
+            fprintf([lm.total_execution_time '\n'], floor(elapsed_sec / 60), rem(elapsed_sec, 60));
+        end
+    catch ME
+        if ~isempty(out_paths.log_file)
+            % Ensure outer MultiTask diary is active so full error details flush before cleanup_guard closes diary.
+            if ~strcmpi(get(0, 'Diary'), 'on') || ~strcmp(get(0, 'DiaryFile'), out_paths.log_file)
+                try
+                    diary(out_paths.log_file);
+                catch
+                end
+            end
+            if ~isempty(ME.identifier)
+                fprintf(['\n[%s] ' lm.error '\n'], ME.identifier, ME.message);
+            else
+                fprintf(['\n' lm.error '\n'], ME.message);
+            end
+            for c_idx = 1:numel(ME.cause)
+                if ~isempty(ME.cause{c_idx}.identifier)
+                    fprintf('  [%s] %s\n', ME.cause{c_idx}.identifier, ME.cause{c_idx}.message);
+                end
+            end
+            fprintf('%s\n', getReport(ME, 'extended', 'hyperlinks', 'off'));
+        end
+        rethrow(ME);
     end
     clear cleanup_guard;
 end

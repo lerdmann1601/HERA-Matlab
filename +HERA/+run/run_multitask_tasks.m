@@ -10,6 +10,12 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
 %   all scheduling strategies (Strategy A == Strategy B == Serial) via deterministic per-task
 %   seeding: seed_t = mod(base_seed + (t - 1) * task_seed_stride, 2^32).
 %
+%   Each task executes inside an isolated capture wrapper (evalc with non-throwing error
+%   handoff) so verbose per-task ranking transcripts and warnings never pollute the outer
+%   MultiTask_<ts>.txt log or Python SDK stdout streams, while every task's full log (and
+%   any error report, including pre-folder setup failures) is persisted directly inside
+%   <tasks_root_dir>/<safe_id>/.
+%
 %   Hybrid Scheduling Strategies (controlled by cfg.scheduling_mode):
 %     - Strategy A ('parallel_tasks', coarse-grained): For many tasks (T > W/2 and T >= 4
 %       and RAM fits), dispatches tasks onto workers via parfeval + fetchNext with Longest-
@@ -29,7 +35,8 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
 % Workflow:
 %   1. Assemble per-task userInput structs, isolated folders, deterministic seeds, and LPT costs.
 %   2. Resolve parallel pool, effective worker count W, DRAS RAM slice, and Strategy A/B/Serial.
-%   3. Execute all T tasks under the selected strategy with RAII cleanup and compact IPC payloads.
+%   3. Execute all T tasks under the selected strategy with isolated per-task log persistence,
+%      RAII cleanup, and compact IPC payloads.
 %
 % Inputs:
 %   tasks_cell         - {1 x T} cell array of raw Layer-1 task configuration structs.
@@ -42,7 +49,8 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
 %
 % Outputs:
 %   task_results - {1 x T} cell array of compact Layer-2-ready task structs.
-%   run_info     - (struct) Execution metadata (strategy_used, num_workers, task_seeds, task_dirs, durations).
+%   run_info     - (struct) Execution metadata (strategy_used, num_workers, task_seeds, task_dirs,
+%                  task_log_files, durations).
 %
 % Author: Lukas von Erdmannsdorff
 
@@ -161,6 +169,7 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
     %% 3. Execute Layer-1 Tasks Under Selected Strategy
     task_results = cell(1, T);
     task_durations = zeros(1, T);
+    task_log_files = repmat({''}, 1, T);
 
     if strcmp(strategy, 'parallel_tasks')
         if ~quiet
@@ -192,7 +201,7 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
             if ~quiet
                 fprintf([' -> ' lm.task_running '\n'], t_idx, T, display_names{t_idx}, task_seeds(t_idx));
             end
-            future_slots{s_idx} = parfeval(currentPool, @run_single_layer1_task, 3, ...
+            future_slots{s_idx} = parfeval(currentPool, @run_single_layer1_task, 4, ...
                 t_idx, display_names{t_idx}, task_uis{t_idx});
             slot_active(s_idx) = true;
             slot_task_idx(s_idx) = t_idx;
@@ -203,27 +212,38 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
             act_slots = find(slot_active);
             act_futs = [future_slots{act_slots}];
             try
-                [done_rel, done_t, done_compact, done_sec] = fetchNext(act_futs);
+                [done_rel, done_t, done_compact, done_sec, done_log_path] = fetchNext(act_futs);
             catch ME
-                % Identify the exact failing task from the future array rather than reporting a generic worker error.
+                % Identify the exact failing task from the future array, ensure a per-task error
+                % log exists (fallback if worker crashed before flushing), and preserve root cause.
                 failed_name = 'Task';
                 failed_msg = ME.message;
+                orig_err = ME;
+                failed_log_path = '';
                 for fk = 1:numel(act_futs)
                     if ~isempty(act_futs(fk).Error)
+                        orig_err = act_futs(fk).Error;
+                        failed_msg = orig_err.message;
                         t_fail = slot_task_idx(act_slots(fk));
                         if t_fail >= 1 && t_fail <= T
                             failed_name = display_names{t_fail};
+                            failed_log_path = ensure_task_error_log(task_dirs{t_fail}, act_futs(fk).Diary, orig_err);
                         end
-                        failed_msg = act_futs(fk).Error.message;
                         break;
                     end
                 end
-                error('HERA:MultiTask:TaskFailed', lm.err_task_failed, failed_name, failed_msg);
+                if ~isempty(failed_log_path) && (~quiet || ~isempty(multitask_log_path))
+                    fprintf(['   ' lm.task_error_log '\n'], failed_log_path);
+                end
+                me_fail = MException('HERA:MultiTask:TaskFailed', lm.err_task_failed, failed_name, failed_msg);
+                me_fail = addCause(me_fail, orig_err);
+                throw(me_fail);
             end
 
             slot_k = act_slots(done_rel);
             task_results{done_t} = done_compact;
             task_durations(done_t) = done_sec;
+            task_log_files{done_t} = done_log_path;
             completed = completed + 1;
 
             if ~quiet
@@ -237,7 +257,7 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
                 if ~quiet
                     fprintf([' -> ' lm.task_running '\n'], t_next, T, display_names{t_next}, task_seeds(t_next));
                 end
-                future_slots{slot_k} = parfeval(currentPool, @run_single_layer1_task, 3, ...
+                future_slots{slot_k} = parfeval(currentPool, @run_single_layer1_task, 4, ...
                     t_next, display_names{t_next}, task_uis{t_next});
                 slot_active(slot_k) = true;
                 slot_task_idx(slot_k) = t_next;
@@ -250,8 +270,9 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
         clear clean_futures;
     else
         % Strategy B ('parallel_within_task') or 'serial':
-        % Execute tasks sequentially on the client with RAII diary suspension so HERA.run_ranking's
-        % internal diary('off') never truncates MultiTask_<ts>.txt after Task 1.
+        % Execute tasks sequentially on the client with RAII diary suspension and isolated evalc
+        % capture so HERA.run_ranking transcripts never leak into MultiTask_<ts>.txt or Python
+        % stdout streams, while each task's full log (and any error) persists in Tasks/<safe_id>/.
         if ~quiet
             if strcmp(strategy, 'serial')
                 fprintf([lm.scheduler_serial '\n'], T);
@@ -279,14 +300,19 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
             diary_guard = onCleanup(@() restore_multitask_diary(was_diary_on, multitask_log_path));
 
             t_start = tic;
-            try
-                full_res = HERA.run_ranking(ui_t);
-            catch ME
-                clear diary_guard;
-                error('HERA:MultiTask:TaskFailed', lm.err_task_failed, display_names{t}, ME.message);
-            end
+            [full_res, task_log_path, task_err] = run_layer1_task_isolated(ui_t, task_dirs{t});
             done_sec = toc(t_start);
             clear diary_guard;
+
+            task_log_files{t} = task_log_path;
+            if ~isempty(task_err)
+                if ~isempty(task_log_path) && (~quiet || ~isempty(multitask_log_path))
+                    fprintf(['   ' lm.task_error_log '\n'], task_log_path);
+                end
+                me_fail = MException('HERA:MultiTask:TaskFailed', lm.err_task_failed, display_names{t}, task_err.message);
+                me_fail = addCause(me_fail, task_err);
+                throw(me_fail);
+            end
 
             task_results{t} = pack_compact_task_result(full_res, display_names{t});
             task_durations(t) = done_sec;
@@ -306,12 +332,13 @@ function [task_results, run_info] = run_multitask_tasks(tasks_cell, safe_ids, di
         'ram_per_worker_mb', ram_per_worker_mb, ...
         'task_seeds', task_seeds, ...
         'task_dirs', {task_dirs}, ...
+        'task_log_files', {task_log_files}, ...
         'task_durations_sec', task_durations);
 end
 
 %% Local Helper: Worker Entry Point (Strategy A)
-function [t_idx, compact_res, elapsed_sec] = run_single_layer1_task(t_idx, task_name, task_ui)
-% RUN_SINGLE_LAYER1_TASK - Executes one HERA.run_ranking call on a worker and returns a lean Layer-2 payload.
+function [t_idx, compact_res, elapsed_sec, task_log_path] = run_single_layer1_task(t_idx, task_name, task_ui)
+% RUN_SINGLE_LAYER1_TASK - Executes one isolated HERA.run_ranking call on a worker and returns a lean Layer-2 payload.
 %
 % Inputs:
 %   t_idx       - (double) Canonical 1-based task index used to place results back in order.
@@ -319,13 +346,244 @@ function [t_idx, compact_res, elapsed_sec] = run_single_layer1_task(t_idx, task_
 %   task_ui     - (struct) Worker-safe single-task userInput (num_workers = 1, partitioned RAM).
 %
 % Outputs:
-%   t_idx       - (double) Echoed task index for out-of-order fetchNext reassembly.
-%   compact_res - (struct) Lean Layer-2 task struct (omitting heavy BCa/CI/power matrices).
-%   elapsed_sec - (double) Wall-clock execution time for this task in seconds.
+%   t_idx         - (double) Echoed task index for out-of-order fetchNext reassembly.
+%   compact_res   - (struct) Lean Layer-2 task struct (omitting heavy BCa/CI/power matrices).
+%   elapsed_sec   - (double) Wall-clock execution time for this task in seconds.
+%   task_log_path - (char) Full path to the persisted per-task .txt log file.
     t0 = tic;
-    full_res = HERA.run_ranking(task_ui);
+    [full_res, task_log_path, task_err] = run_layer1_task_isolated(task_ui, task_ui.output_dir);
     elapsed_sec = toc(t0);
+    if ~isempty(task_err)
+        rethrow(task_err);
+    end
     compact_res = pack_compact_task_result(full_res, task_name);
+end
+
+%% Local Helpers: Isolated Task Execution & Per-Task Log Persistence
+function [full_res, task_log_path, task_err] = run_layer1_task_isolated(task_ui, task_out_dir)
+% RUN_LAYER1_TASK_ISOLATED - Runs HERA.run_ranking with isolated output and persists its log into task_out_dir.
+%
+% Description:
+%   Executes HERA.run_ranking inside evalc via a non-throwing wrapper so per-task console output
+%   and warnings never leak into MultiTask_<ts>.txt or Python SDK stdout streams, and partial
+%   logs remain intact on error. Persists the captured log (plus full error report on failure)
+%   into Tasks/<safe_id>/Ranking_<ts>/Ranking_<ts>.txt or a fallback error log in task_out_dir.
+%
+% Inputs:
+%   task_ui      - (struct) Prepared Layer-1 userInput struct.
+%   task_out_dir - (char) Task output root (<output_dir>/Tasks/<safe_id>).
+%
+% Outputs:
+%   full_res      - (struct or []) Full HERA.run_ranking result struct, or [] on failure.
+%   task_log_path - (char) Full path to the persisted task .txt log file (or '' if unavailable).
+%   task_err      - (MException or []) Caught task exception, or [] on success.
+    pre_dirs = list_ranking_dirs(task_out_dir);
+    [task_log, full_res, task_err] = capture_task_evalc(@() run_ranking_safe(task_ui));
+    task_log_path = persist_task_log(task_out_dir, pre_dirs, full_res, task_log, task_err);
+end
+
+function [captured, out1, out2] = capture_task_evalc(fn)
+% CAPTURE_TASK_EVALC - Captures console output and two return values from a zero-argument callable.
+%
+% Inputs:
+%   fn       - (function_handle) Zero-argument callable returning two values.
+%
+% Outputs:
+%   captured - (char) Captured console output and warnings emitted by fn.
+%   out1     - First return value from fn.
+%   out2     - Second return value from fn.
+    assert(isa(fn, 'function_handle'));
+    [captured, out1, out2] = evalc('fn();');
+end
+
+function [full_res, task_err] = run_ranking_safe(ui)
+% RUN_RANKING_SAFE - Invokes HERA.run_ranking while returning any exception instead of throwing.
+%
+% Description:
+%   Returning MException cleanly allows the enclosing evalc call to preserve all console output
+%   and warnings emitted prior to the failure.
+%
+% Inputs:
+%   ui       - (struct) Single-task userInput configuration struct.
+%
+% Outputs:
+%   full_res - (struct or []) Returned HERA.run_ranking struct, or [] on error.
+%   task_err - (MException or []) Caught exception, or [] on success.
+    full_res = [];
+    task_err = [];
+    try
+        full_res = HERA.run_ranking(ui);
+    catch ME
+        task_err = ME;
+    end
+end
+
+function dir_names = list_ranking_dirs(task_out_dir)
+% LIST_RANKING_DIRS - Lists existing Ranking_* subdirectory names inside task_out_dir.
+%
+% Inputs:
+%   task_out_dir - (char) Task output root directory.
+%
+% Outputs:
+%   dir_names    - {1 x K} cellstr of Ranking_* directory names.
+    dir_names = {};
+    if ~isfolder(task_out_dir)
+        return;
+    end
+    entries = dir(fullfile(task_out_dir, 'Ranking_*'));
+    entries = entries([entries.isdir]);
+    if ~isempty(entries)
+        dir_names = {entries.name};
+    end
+end
+
+function log_path = persist_task_log(task_out_dir, pre_dirs, full_res, task_log, task_err)
+% PERSIST_TASK_LOG - Writes captured task output (and any error report) into the task output folder.
+%
+% Description:
+%   Resolves the target log path in deterministic priority order:
+%     1. <task_out_dir>/<full_res.meta.timestamp>/<full_res.meta.timestamp>.txt (normal completion).
+%     2. Newest <task_out_dir>/Ranking_*/Ranking_*.txt created during this run (post-setup error).
+%     3. <task_out_dir>/Ranking_Error_<ts>.txt (pre-folder config/validation failure).
+%   Preserves any pre-populated non-empty diary content while guaranteeing non-empty UTF-8 logs
+%   under evalc, parfeval workers, and MATLAB Compiler SDK for Python (matlab_pysdk).
+%
+% Inputs:
+%   task_out_dir - (char) Task output root (<output_dir>/Tasks/<safe_id>).
+%   pre_dirs     - {1 x K} Ranking_* folder names present prior to execution.
+%   full_res     - (struct or []) HERA.run_ranking output struct, or [] on error.
+%   task_log     - (char) Captured stdout/warning transcript from evalc.
+%   task_err     - (MException or []) Caught task exception, or [] on success.
+%
+% Outputs:
+%   log_path     - (char) Full path to the persisted .txt log file (or '' if unavailable).
+    log_path = '';
+    if isstruct(full_res) && isfield(full_res, 'meta') && isstruct(full_res.meta) && ...
+            isfield(full_res.meta, 'timestamp') && ~isempty(full_res.meta.timestamp)
+        run_name = char(string(full_res.meta.timestamp));
+        cand_dir = fullfile(task_out_dir, run_name);
+        if isfolder(cand_dir)
+            log_path = fullfile(cand_dir, [run_name, '.txt']);
+        end
+    end
+
+    if isempty(log_path) && isfolder(task_out_dir)
+        cur_dirs = list_ranking_dirs(task_out_dir);
+        new_dirs = setdiff(cur_dirs, pre_dirs);
+        if isempty(new_dirs)
+            new_dirs = cur_dirs;
+        end
+        if ~isempty(new_dirs)
+            [~, ord] = sort(string(new_dirs), 'descend');
+            newest_name = new_dirs{ord(1)};
+            log_path = fullfile(task_out_dir, newest_name, [newest_name, '.txt']);
+        end
+    end
+
+    if isempty(log_path) && ~isempty(task_err) && isfolder(task_out_dir)
+        ts_err = char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'));
+        log_path = fullfile(task_out_dir, ['Ranking_Error_', ts_err, '.txt']);
+    end
+
+    if isempty(log_path)
+        return;
+    end
+
+    err_report = '';
+    if ~isempty(task_err)
+        % Avoid duplicating the full error report if run_ranking's own catch already printed it.
+        already_logged = ~isempty(task_log) && ~isempty(task_err.identifier) && ...
+            contains(task_log, ['[', task_err.identifier, ']']);
+        if ~already_logged
+            if ~isempty(task_err.identifier)
+                err_report = sprintf('[%s] %s\n%s', task_err.identifier, task_err.message, ...
+                    getReport(task_err, 'extended', 'hyperlinks', 'off'));
+            else
+                err_report = getReport(task_err, 'extended', 'hyperlinks', 'off');
+            end
+        end
+    end
+
+    norm_log = strrep(char(task_log), sprintf('\r\n'), newline);
+    norm_err = strrep(char(err_report), sprintf('\r\n'), newline);
+
+    existing_bytes = 0;
+    if isfile(log_path)
+        info = dir(log_path);
+        if ~isempty(info)
+            existing_bytes = info(1).bytes;
+        end
+    end
+
+    if existing_bytes == 0
+        text_out = norm_log;
+        if ~isempty(norm_err)
+            if ~isempty(text_out) && ~endsWith(text_out, newline)
+                text_out = [text_out, newline];
+            end
+            text_out = [text_out, norm_err, newline];
+        end
+        write_utf8_text(log_path, text_out, 'w');
+    elseif ~isempty(norm_err)
+        write_utf8_text(log_path, [newline, norm_err, newline], 'a');
+    end
+end
+
+function log_path = ensure_task_error_log(task_out_dir, worker_diary, orig_err)
+% ENSURE_TASK_ERROR_LOG - Resolves an existing non-empty task log or writes a Strategy-A crash fallback.
+%
+% Inputs:
+%   task_out_dir - (char) Task output root (<output_dir>/Tasks/<safe_id>).
+%   worker_diary - (char) Captured FevalFuture.Diary from the failed worker.
+%   orig_err     - (MException) Worker exception from FevalFuture.Error.
+%
+% Outputs:
+%   log_path     - (char) Path to the persisted task error log (or '' if unavailable).
+    log_path = '';
+    if ~isfolder(task_out_dir)
+        return;
+    end
+    r_dirs = list_ranking_dirs(task_out_dir);
+    if ~isempty(r_dirs)
+        [~, ord] = sort(string(r_dirs), 'descend');
+        cand = fullfile(task_out_dir, r_dirs{ord(1)}, [r_dirs{ord(1)}, '.txt']);
+        if isfile(cand)
+            info = dir(cand);
+            if ~isempty(info) && info(1).bytes > 0
+                log_path = cand;
+                return;
+            end
+        end
+    end
+    err_files = dir(fullfile(task_out_dir, 'Ranking_Error_*.txt'));
+    err_files = err_files(~[err_files.isdir]);
+    if ~isempty(err_files)
+        [~, ord] = sort(string({err_files.name}), 'descend');
+        cand = fullfile(err_files(ord(1)).folder, err_files(ord(1)).name);
+        if err_files(ord(1)).bytes > 0
+            log_path = cand;
+            return;
+        end
+    end
+    log_path = persist_task_log(task_out_dir, {}, [], char(worker_diary), orig_err);
+end
+
+function write_utf8_text(filepath, text_str, mode)
+% WRITE_UTF8_TEXT - Writes or appends UTF-8 text to filepath with RAII file handle cleanup.
+%
+% Inputs:
+%   filepath - (char) Destination file path.
+%   text_str - (char) Text payload to persist.
+%   mode     - (char) File open mode ('w' or 'a').
+    try
+        fid = fopen(filepath, mode, 'n', 'UTF-8');
+        if fid ~= -1
+            clean_fid = onCleanup(@() fclose(fid));
+            fprintf(fid, '%s', text_str);
+            clear clean_fid;
+        end
+    catch
+    end
 end
 
 %% Local Helper: Pack Lean Layer-2 Struct from HERA.run_ranking Output

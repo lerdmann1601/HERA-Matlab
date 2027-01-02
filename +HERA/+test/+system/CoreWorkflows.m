@@ -282,10 +282,26 @@ classdef CoreWorkflows
             userInput.num_workers = 'auto';
             userInput.check_updates = false;
 
-            %% 3. Verify InvalidData Error Is Raised
-            testCase.verifyError(@() HERA.test.TestHelper.runQuietPreserveDiary(@() HERA.run_ranking(userInput)), ...
-                'HERA:RunRanking:InvalidData');
+            %% 3. Verify InvalidData Error Is Raised and Logged Before Diary Close
+            [mismatch_txt, mismatch_err] = HERA.test.TestHelper.captureOutputPreserveDiary( ...
+                @() run_expecting_error(@() HERA.run_ranking(userInput)));
+            testCase.verifyNotEmpty(mismatch_err, 'Subject-ID mismatch must raise an error');
+            if ~isempty(mismatch_err)
+                testCase.verifyEqual(mismatch_err.identifier, 'HERA:RunRanking:InvalidData');
+            end
+            testCase.verifyTrue(contains(mismatch_txt, 'HERA:RunRanking:InvalidData'), ...
+                'run_ranking must log the error details into its active diary before cleanup');
         end
 
+    end
+end
+
+function err_out = run_expecting_error(fn)
+% RUN_EXPECTING_ERROR - Invokes fn and returns the caught MException without unwinding evalc.
+    err_out = [];
+    try
+        fn();
+    catch ME
+        err_out = ME;
     end
 end

@@ -141,42 +141,63 @@ function results = run_ranking(userInput)
     % setup_environment enables the diary and may replace the global RandStream. We must ensure both are restored.
     cleanupObj = onCleanup(@() cleanup_run_resources(setupData.orig_stream, existing_figs));
 
-    %% 5. Load and Validate Data
-    % Call the data loading function to import and validate the metric data.
-    % This function is dynamic and handles 1, 2, or 3 metrics.
-    [is_data_valid, all_data, dataset_names, num_subjects, num_datasets, pair_idx_all] = load_data(userInput, setupData.lang);
-    
-    % Abort if data validation fails (preserve any pre-existing parallel pool).
-    if ~is_data_valid
-        error('HERA:RunRanking:InvalidData', '%s', setupData.lang.errors.invalid_data_abort);
-    end
-    
-    %% 5b. Define Styles based on User Input
-    % Load the color and style settings for all plots based on the selected theme.
-    styles = design(userInput.plot_theme, num_datasets, userInput.run_power_analysis);
-
-    %% 6-10. Statistical Analysis and Ranking
-    % Call submodule for Steps 6-10
-    analysis_results = HERA.run.execute_analysis(all_data, num_subjects, dataset_names, pair_idx_all, userInput, setupData, styles);
-
-    %% 11-12. Results and Export
-    % Call submodule for Steps 11-12
-    results = HERA.run.export_results(analysis_results, all_data, dataset_names, num_subjects, num_datasets, userInput, setupData, styles);
-
-    %% 13. Finalize
-    % Stop the timer and display the total execution time.
-    fprintf(['\n' setupData.lang.run_ranking.ranking_finished '\n'], setupData.output_dir);
-    total_duration_seconds = toc(t_run);
-    minutes = floor(total_duration_seconds / 60);
-    seconds = rem(total_duration_seconds, 60);
-    fprintf(['\n' setupData.lang.run_ranking.total_execution_time '\n'], minutes, seconds);
-
-    if isfield(setupData.lang, 'run_ranking') && isfield(setupData.lang.run_ranking, 'cite_request')
-        if iscell(setupData.lang.run_ranking.cite_request)
-            fprintf('%s\n', setupData.lang.run_ranking.cite_request{:});
-        else
-            fprintf('%s\n', setupData.lang.run_ranking.cite_request);
+    try
+        %% 5. Load and Validate Data
+        % Call the data loading function to import and validate the metric data.
+        % This function is dynamic and handles 1, 2, or 3 metrics.
+        [is_data_valid, all_data, dataset_names, num_subjects, num_datasets, pair_idx_all] = load_data(userInput, setupData.lang);
+        
+        % Abort if data validation fails (preserve any pre-existing parallel pool).
+        if ~is_data_valid
+            error('HERA:RunRanking:InvalidData', '%s', setupData.lang.errors.invalid_data_abort);
         end
+        
+        %% 5b. Define Styles based on User Input
+        % Load the color and style settings for all plots based on the selected theme.
+        styles = design(userInput.plot_theme, num_datasets, userInput.run_power_analysis);
+
+        %% 6-10. Statistical Analysis and Ranking
+        % Call submodule for Steps 6-10
+        analysis_results = HERA.run.execute_analysis(all_data, num_subjects, dataset_names, pair_idx_all, userInput, setupData, styles);
+
+        %% 11-12. Results and Export
+        % Call submodule for Steps 11-12
+        results = HERA.run.export_results(analysis_results, all_data, dataset_names, num_subjects, num_datasets, userInput, setupData, styles);
+
+        %% 13. Finalize
+        % Stop the timer and display the total execution time.
+        fprintf(['\n' setupData.lang.run_ranking.ranking_finished '\n'], setupData.output_dir);
+        total_duration_seconds = toc(t_run);
+        minutes = floor(total_duration_seconds / 60);
+        seconds = rem(total_duration_seconds, 60);
+        fprintf(['\n' setupData.lang.run_ranking.total_execution_time '\n'], minutes, seconds);
+
+        if isfield(setupData.lang, 'run_ranking') && isfield(setupData.lang.run_ranking, 'cite_request')
+            if iscell(setupData.lang.run_ranking.cite_request)
+                fprintf('%s\n', setupData.lang.run_ranking.cite_request{:});
+            else
+                fprintf('%s\n', setupData.lang.run_ranking.cite_request);
+            end
+        end
+    catch ME
+        % Persist full error details into Ranking_<ts>.txt before cleanupObj closes diary.
+        if isfield(setupData, 'log_path') && ~isempty(setupData.log_path)
+            log_path_char = char(setupData.log_path);
+            if ~strcmpi(get(0, 'Diary'), 'on') || ~strcmp(get(0, 'DiaryFile'), log_path_char)
+                try
+                    diary(log_path_char);
+                catch
+                end
+            end
+            fprintf(['\n' setupData.lang.errors.analysis_aborted '\n']);
+            if ~isempty(ME.identifier)
+                fprintf('%s [%s]: %s\n', setupData.lang.errors.error_message, ME.identifier, ME.message);
+            else
+                fprintf('%s: %s\n', setupData.lang.errors.error_message, ME.message);
+            end
+            fprintf('%s\n', getReport(ME, 'extended', 'hyperlinks', 'off'));
+        end
+        rethrow(ME);
     end
 end
 

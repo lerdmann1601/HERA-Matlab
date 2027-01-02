@@ -90,6 +90,14 @@ classdef AggregateTasksWorkflow
                 testCase.verifyTrue(isfield(dec.results, 'final_bootstrap_weak_ranks'), ...
                     'data_*.json must contain final_bootstrap_weak_ranks');
                 testCase.verifyNotEmpty(dir(fullfile(ranking_dirs{t}, 'Output', 'results_*.csv')));
+
+                % Verify isolated per-task Ranking_<ts>.txt exists, is non-empty, and matches layer1.task_log_files
+                t_log = fullfile(ranking_dirs{t}, [r_dirs(1).name, '.txt']);
+                testCase.verifyTrue(isfile(t_log), sprintf('Task %s must persist Ranking_*.txt inside its folder', task_ids{t}));
+                testCase.verifyEqual(res_e2e.meta.layer1.task_log_files{t}, t_log);
+                t_log_txt = fileread(t_log);
+                testCase.verifyTrue(contains(t_log_txt, lang.run_ranking.header), ...
+                    sprintf('Task %s Ranking_*.txt must contain per-task ranking log content', task_ids{t}));
             end
 
             % Verify all Layer-2 CSVs, JSON, Config, Diary (not truncated!), 4 PNGs & 4-Page PDF
@@ -110,6 +118,8 @@ classdef AggregateTasksWorkflow
                 'MultiTask console output must contain initial header');
             testCase.verifyTrue(contains(e2e_txt, 'Total multi-task execution time:'), ...
                 'MultiTask console output must remain complete through final timing line');
+            testCase.verifyFalse(contains(e2e_txt, lang.run_ranking.header), ...
+                'Outer MultiTask stream must not include verbose per-task HERA.run_ranking logs');
 
             mt_json = jsondecode(fileread(files_e2e.data_json));
             testCase.verifyEqual(mt_json.meta.scope, 'fixed_tasks');
@@ -238,6 +248,85 @@ classdef AggregateTasksWorkflow
                 'soft_veto collapse run must generate summary PNG and PDF report');
             testCase.verifyTrue(contains(sv_txt, 'Model_A'), 'soft_veto collapse summary must report flagged model');
 
+            %% 3c. Isolated Per-Task & Outer MultiTask Error Persistence (Pre-Folder, Post-Folder, Strategy A & Layer 2)
+            % Exercise real diary flush on error (captured via outer evalc to keep test stdout clean,
+            % while verifying direct UTF-8 task error logs and outer error output before diary('off')).
+            bad_cfg_task = tasks_e2e{2};
+            bad_cfg_task.name = 'Bad_Config_Task';
+            bad_cfg_task.ranking_mode = 'INVALID_MODE';
+            out_err_pre = fullfile(tempDir, 'err_pre_folder');
+            [err_pre_txt, me_pre] = capture_expected_error(@() HERA.aggregate_tasks(struct( ...
+                'scheduling_mode', 'serial', 'create_reports', false, 'quiet_mode', true, ...
+                'output_dir', out_err_pre, ...
+                'task_defaults', struct('manual_B_thr', 10, 'manual_B_ci', 10, 'manual_B_rank', 10, ...
+                    'create_reports', false, 'create_csvs', false, 'quiet_mode', true), ...
+                'tasks', {{tasks_e2e{1}, bad_cfg_task}})));
+            testCase.verifyEqual(me_pre.identifier, 'HERA:MultiTask:TaskFailed');
+            testCase.verifyNotEmpty(me_pre.cause, 'TaskFailed must attach underlying Layer-1 MException cause');
+            testCase.verifyTrue(contains(err_pre_txt, 'HERA:MultiTask:TaskFailed') && ...
+                contains(err_pre_txt, 'HERA:InvalidRankingMode'), ...
+                'Outer MultiTask error log stream must record both TaskFailed and root cause');
+            testCase.verifyFalse(contains(err_pre_txt, lang.run_ranking.header), ...
+                'Outer MultiTask stream must remain free of Task 1 ranking logs on Task 2 abort');
+            mt_pre_dirs = dir(fullfile(out_err_pre, 'MultiTask_*'));
+            mt_pre_dirs = mt_pre_dirs([mt_pre_dirs.isdir]);
+            testCase.verifyNotEmpty(mt_pre_dirs);
+            pre_err_files = dir(fullfile(mt_pre_dirs(1).folder, mt_pre_dirs(1).name, 'Tasks', 'Bad_Config_Task', 'Ranking_Error_*.txt'));
+            testCase.verifyNotEmpty(pre_err_files, 'Pre-folder Layer-1 setup error must persist Ranking_Error_*.txt in task folder');
+            testCase.verifyTrue(contains(fileread(fullfile(pre_err_files(1).folder, pre_err_files(1).name)), 'HERA:InvalidRankingMode'));
+
+            % Post-folder Layer-1 error (setup_environment creates Ranking_* then load_data aborts on missing file)
+            bad_data_dir = fullfile(tempDir, 'bad_data_missing');
+            mkdir(bad_data_dir);
+            bad_data_task = struct('name', 'Missing_CSV_Task', 'folderPath', bad_data_dir, ...
+                'fileType', '.csv', 'metric_names', {{'NonExistentMetric'}}, 'ranking_mode', 'M1');
+            out_err_post = fullfile(tempDir, 'err_post_folder');
+            [err_post_txt, me_post] = capture_expected_error(@() HERA.aggregate_tasks(struct( ...
+                'scheduling_mode', 'serial', 'create_reports', false, 'quiet_mode', true, ...
+                'output_dir', out_err_post, ...
+                'task_defaults', struct('manual_B_thr', 10, 'manual_B_ci', 10, 'manual_B_rank', 10, ...
+                    'create_reports', false, 'create_csvs', false, 'quiet_mode', true), ...
+                'tasks', {{bad_data_task, tasks_e2e{2}}})));
+            testCase.verifyEqual(me_post.identifier, 'HERA:MultiTask:TaskFailed');
+            testCase.verifyTrue(contains(err_post_txt, 'HERA:RunRanking:InvalidData'));
+            mt_post_dirs = dir(fullfile(out_err_post, 'MultiTask_*'));
+            mt_post_dirs = mt_post_dirs([mt_post_dirs.isdir]);
+            post_r_dirs = dir(fullfile(mt_post_dirs(1).folder, mt_post_dirs(1).name, 'Tasks', 'Missing_CSV_Task', 'Ranking_*'));
+            post_r_dirs = post_r_dirs([post_r_dirs.isdir]);
+            testCase.verifyNotEmpty(post_r_dirs);
+            post_log = fullfile(post_r_dirs(1).folder, post_r_dirs(1).name, [post_r_dirs(1).name, '.txt']);
+            testCase.verifyTrue(isfile(post_log) && contains(fileread(post_log), 'HERA:RunRanking:InvalidData'), ...
+                'Post-folder Layer-1 error must be persisted inside Tasks/<id>/Ranking_*/Ranking_*.txt');
+
+            % Strategy A (parallel_tasks) worker error persistence (reuses active pool without restarting)
+            if ~isempty(gcp('nocreate'))
+                out_err_a = fullfile(tempDir, 'err_strat_a');
+                [err_a_txt, me_a] = capture_expected_error(@() HERA.aggregate_tasks(struct( ...
+                    'scheduling_mode', 'parallel_tasks', 'num_workers', 'auto', ...
+                    'create_reports', false, 'quiet_mode', true, 'output_dir', out_err_a, ...
+                    'task_defaults', struct('manual_B_thr', 10, 'manual_B_ci', 10, 'manual_B_rank', 10, ...
+                        'create_reports', false, 'create_csvs', false, 'quiet_mode', true), ...
+                    'tasks', {{tasks_e2e{2}, bad_cfg_task}})));
+                testCase.verifyEqual(me_a.identifier, 'HERA:MultiTask:TaskFailed');
+                testCase.verifyNotEmpty(me_a.cause);
+                testCase.verifyTrue(contains(err_a_txt, 'HERA:InvalidRankingMode'));
+                mt_a_dirs = dir(fullfile(out_err_a, 'MultiTask_*'));
+                mt_a_dirs = mt_a_dirs([mt_a_dirs.isdir]);
+                a_err_files = dir(fullfile(mt_a_dirs(1).folder, mt_a_dirs(1).name, 'Tasks', 'Bad_Config_Task', 'Ranking_Error_*.txt'));
+                testCase.verifyNotEmpty(a_err_files, 'Strategy A worker failure must persist task error log');
+            end
+
+            % Layer-2 error after MultiTask_<ts>.txt diary starts (Zero-Recompute missing result_path)
+            out_err_l2 = fullfile(tempDir, 'err_layer2');
+            [err_l2_txt, me_l2] = capture_expected_error(@() HERA.aggregate_tasks(struct( ...
+                'create_reports', false, 'quiet_mode', true, 'output_dir', out_err_l2, ...
+                'tasks', {{ ...
+                    struct('name', 'Organ_Liver', 'result_path', ranking_dirs{1}), ...
+                    struct('name', 'Missing_Run', 'result_path', fullfile(tempDir, 'does_not_exist'))}})));
+            testCase.verifyEqual(me_l2.identifier, 'HERA:MultiTask:ResultPathNotFound');
+            testCase.verifyTrue(contains(err_l2_txt, 'HERA:MultiTask:ResultPathNotFound'), ...
+                'Layer-2 errors must be logged before MultiTask diary closes');
+
             %% 4. Static en.json Key Integrity Across All New Multi-Task Production Files
             if ~isdeployed
                 hera_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
@@ -338,8 +427,41 @@ classdef AggregateTasksWorkflow
             testCase.verifyEqual(res_a.score_ci_upper, res_ser.score_ci_upper, 'AbsTol', 1e-15);
             testCase.verifyEqual(res_b.dominance_matrix, res_ser.dominance_matrix, 'AbsTol', 1e-15);
             testCase.verifyEqual(res_a.dominance_matrix, res_ser.dominance_matrix, 'AbsTol', 1e-15);
+
+            % Assert every strategy persists non-empty per-task Ranking_*.txt logs inside Tasks/<id>/
+            for res_cur = {res_ser, res_b, res_a}
+                log_list = res_cur{1}.meta.layer1.task_log_files;
+                testCase.verifyEqual(numel(log_list), 3);
+                for t = 1:3
+                    testCase.verifyTrue(isfile(log_list{t}), 'Every strategy must create per-task Ranking_*.txt');
+                    info_t = dir(log_list{t});
+                    testCase.verifyGreaterThan(info_t(1).bytes, 0, 'Per-task Ranking_*.txt must be non-empty');
+                end
+            end
         end
 
+    end
+end
+
+function [captured_txt, caught_err] = capture_expected_error(fn)
+% CAPTURE_EXPECTED_ERROR - Runs a failing callable while preserving outer diary and returning console text + MException.
+%
+% Inputs:
+%   fn           - (function_handle) Zero-argument callable expected to throw an MException.
+%
+% Outputs:
+%   captured_txt - (char) Captured console text emitted prior to and during error logging.
+%   caught_err   - (MException or []) Caught exception (empty if fn unexpectedly succeeded).
+    [captured_txt, caught_err] = HERA.test.TestHelper.captureOutputPreserveDiary(@() invoke_catch(fn));
+end
+
+function err_out = invoke_catch(fn)
+% INVOKE_CATCH - Executes fn and returns any thrown MException without unwinding evalc.
+    err_out = [];
+    try
+        fn();
+    catch ME
+        err_out = ME;
     end
 end
 
