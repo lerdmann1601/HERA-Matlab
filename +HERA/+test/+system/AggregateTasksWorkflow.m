@@ -5,7 +5,7 @@ classdef AggregateTasksWorkflow
     %   Validates the complete multi-task workflow across Layer 1 and Layer 2:
     %     - 3-task End-to-End execution (CSVs, data_*.json with weak_rank & bootstrap weak ranks,
     %       MultiTask_<ts>.txt RAII diary integrity, 3 Layer-2 CSVs, multitask_data_*.json,
-    %       3 theme-aware PNG plots, top-level summary PNG, and 3-page MultiTask_Report PDF)
+    %       4 theme-aware PNG plots, top-level summary PNG, and 4-page MultiTask_Report PDF)
     %     - Zero-Recompute reload from Ranking_* folders & data_*.json -> 100% bit-identity
     %     - Legacy data_*.json fallback (missing weak ranks -> consistent 'raw' fallback)
     %     - Batch CLI dispatch via HERA.start_ranking('multitask', json)
@@ -92,7 +92,7 @@ classdef AggregateTasksWorkflow
                 testCase.verifyNotEmpty(dir(fullfile(ranking_dirs{t}, 'Output', 'results_*.csv')));
             end
 
-            % Verify all Layer-2 CSVs, JSON, Config, Diary (not truncated!), 3 PNGs & 3-Page PDF
+            % Verify all Layer-2 CSVs, JSON, Config, Diary (not truncated!), 4 PNGs & 4-Page PDF
             testCase.verifyTrue(isfile(files_e2e.summary_csv));
             testCase.verifyTrue(isfile(files_e2e.tasks_csv));
             testCase.verifyTrue(isfile(files_e2e.dominance_csv));
@@ -100,6 +100,7 @@ classdef AggregateTasksWorkflow
             testCase.verifyTrue(isfile(files_e2e.config_json));
             testCase.verifyTrue(isfile(files_e2e.summary_png));
             testCase.verifyTrue(isfile(files_e2e.summary_top_png));
+            testCase.verifyTrue(isfile(files_e2e.profile_png));
             testCase.verifyTrue(isfile(files_e2e.diagnostics_png));
             testCase.verifyTrue(isfile(files_e2e.dominance_png));
             testCase.verifyTrue(isfile(files_e2e.report_pdf));
@@ -117,14 +118,15 @@ classdef AggregateTasksWorkflow
             testCase.verifyFalse(isfield(mt_json, 'boot_scores'), ...
                 'JSON archive must omit heavy raw boot_scores matrix');
 
-            % Smoke-check remaining 3 themes on all 3 plot functions (no errors, valid handles)
+            % Smoke-check remaining 3 themes on all 4 plot functions (no errors, valid handles)
             for th = {'light', 'dark', 'colourblind light'}
                 st = HERA.design(th{1}, res_e2e.meta.n_models, false);
                 h1 = HERA.plot.multitask_summary(res_e2e, st, lang, '', '', '');
-                h2 = HERA.plot.multitask_diagnostics(res_e2e, st, lang, '', '');
-                h3 = HERA.plot.multitask_dominance(res_e2e, st, lang, '', '');
-                testCase.verifyTrue(isgraphics(h1) && isgraphics(h2) && isgraphics(h3));
-                close([h1, h2, h3]);
+                h2 = HERA.plot.multitask_profile(res_e2e, st, lang, '', '');
+                h3 = HERA.plot.multitask_diagnostics(res_e2e, st, lang, '', '');
+                h4 = HERA.plot.multitask_dominance(res_e2e, st, lang, '', '');
+                testCase.verifyTrue(isgraphics(h1) && isgraphics(h2) && isgraphics(h3) && isgraphics(h4));
+                close([h1, h2, h3, h4]);
             end
 
             %% 2. Zero-Recompute Reload (Ranking_* Dir + Direct data_*.json) -> 100% Bit-Identity
@@ -194,6 +196,7 @@ classdef AggregateTasksWorkflow
                     fullfile(hera_root, '+run', 'load_multitask_inputs.m'), ...
                     fullfile(hera_root, '+run', 'export_multitask.m'), ...
                     fullfile(hera_root, '+plot', 'multitask_summary.m'), ...
+                    fullfile(hera_root, '+plot', 'multitask_profile.m'), ...
                     fullfile(hera_root, '+plot', 'multitask_diagnostics.m'), ...
                     fullfile(hera_root, '+plot', 'multitask_dominance.m')};
                 for wf = 1:numel(mt_files)
