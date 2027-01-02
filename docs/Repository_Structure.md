@@ -53,7 +53,7 @@ HERA-Matlab/
 │   ├── scripts/                           % check_code_issues.m, summarize_matlab_coverage.py, prepare_pypi.py, purge_java_macos.sh
 │   ├── workflows/                         % 7 Workflows (MATLAB/Python Tests, JVM-Free macOS Check, Release/PyPI, Docs, Paper)
 │   └── pull_request_template.md           % Pull Request Checklist Template
-├── assets/                                % Logos (Light/Dark SVG) & Dark-Mode Example Plots
+├── assets/                                % Logos (Light/Dark SVG) & Theme-Aware Example Plots
 ├── data/                                  % Datasets, Reference Outputs & Python Pipelines
 │   ├── examples/                          % Synthetic MRI (1–2) & Empirical Clinical/Weather/LLM (3–5) Datasets
 │   ├── results/                           % Reference HERA Outputs & Benchmark Baselines

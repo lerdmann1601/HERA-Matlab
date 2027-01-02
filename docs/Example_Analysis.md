@@ -115,3 +115,5 @@ Beyond the synthetic MRI walkthroughs above, the repository includes three real-
 | **Benchmark Simulation** | Synthetic Ground-Truth (2,400 trials) | 10–14 × 25–100 | HERA vs. TOPSIS, Borda Count & Wilcoxon-Copeland | `data/utils/run_simulation.py` |
 
 See [`data/README.md`](https://github.com/lerdmann1601/HERA-Matlab/blob/main/data/README.md) for dataset provenance, stratified block construction, and reproduction commands.
+
+For a multi-task aggregation walkthrough across 10 models and 10 independent benchmark tasks, see [Multi-Task Aggregation — Example Walkthrough](Multi_Task_Aggregation.md#6-example-walkthrough-10-models-10-tasks).
