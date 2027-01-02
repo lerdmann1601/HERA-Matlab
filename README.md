@@ -63,14 +63,13 @@ For more information please refer to the Project
   (including `M > 3`) into a Stage 1 (`'M1'`) composite. Uses global ECDF mid-ranks, an
   unweighted geometric mean (soft-veto), and exponential ratio calibration, with automatic
   Spearman collinearity diagnostics and JSON-configurable thresholds.
-* **Weight-Free Multi-Task Aggregation (`T >= 2`)**: Decoupled `HERA.aggregate_tasks`
-  workflow (MATLAB, Standalone Runtime, and Python) for aggregating rankings across
-  independent benchmark tasks under the conditional `fixed_tasks` scope (End-to-End with
-  hybrid cluster/workstation scheduling or Zero-Recompute on existing `Ranking_*` outputs).
-  Uses noise-immune weak-order mid-ranks, parallel `additive` Mid-Rank Borda and
-  `soft_veto` geometric utility scores with `Collapse_Flag` alerts, stratified
-  recombination bootstrap Mid-$p$ BC Score-CIs, Piepho (2004) CLD groups, leave-one-task-out
-  Kendall's $\tau_b$ leverage, and conjunctive HERA win-resolution rates ($\rho_t^{\text{win}}$).
+* **Equal-Weight Multi-Task Aggregation (`T >= 2`)**: Separate `HERA.aggregate_tasks`
+  workflow (MATLAB, Standalone Runtime, and Python) for combining rankings across
+  independent benchmark tasks (either End-to-End or Zero-Recompute on existing
+  `Ranking_*` outputs). Uses weak-order mid-ranks to neutralize uninformative tasks,
+  computes both additive and collapse-sensitive soft-veto rankings in parallel, and
+  quantifies within-task uncertainty via bootstrap confidence intervals, pairwise
+  dominance groups, task resolution rates, and leave-one-task-out stability.
 * **Data-Driven (or Fixed) Thresholds**: Derives adaptive effect-size thresholds via
   Percentile Bootstrapping with a dynamic SEM guardrail to keep practical relevance above
   measurement noise. Fixed or mixed per-metric thresholds (`fixed_d_thresh`,
@@ -256,29 +255,13 @@ For mathematical details, JSON schemas, and scheduling behavior, see [Multi-Task
 
 ## Documentation
 
-👉 [Version History (Changelog)](https://github.com/lerdmann1601/HERA-Matlab/blob/main/CHANGELOG.md)
-
-👉 [Repository Structure](https://lerdmann1601.github.io/HERA-Matlab/Repository_Structure)
-
-👉 [Theoretical Background](https://lerdmann1601.github.io/HERA-Matlab/Methodology)
-
-👉 [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained)
-
-👉 [Convergence Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Modes)
-
-👉 [Multi-Task Aggregation](https://lerdmann1601.github.io/HERA-Matlab/Multi_Task_Aggregation)
-
-👉 [Methodological Guidelines & Limitations](https://lerdmann1601.github.io/HERA-Matlab/Methodological_Guidelines_&_Limitations)
-
-👉 [Example Analysis](https://lerdmann1601.github.io/HERA-Matlab/Example_Analysis)
+**Getting Started**
 
 👉 [Input Data Specification](https://lerdmann1601.github.io/HERA-Matlab/Input_Data_Specification)
 
-👉 [Configuration & Parameters](https://lerdmann1601.github.io/HERA-Matlab/Configuration_&_Parameters)
+👉 [Example Analysis](https://lerdmann1601.github.io/HERA-Matlab/Example_Analysis)
 
-👉 [Bootstrap Configuration](https://lerdmann1601.github.io/HERA-Matlab/Bootstrap_Configuration)
-
-👉 [Convergence Analysis](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Analysis)
+**User Guides**
 
 👉 [MATLAB & Advanced Usage](https://lerdmann1601.github.io/HERA-Matlab/Advanced_Usage)
 
@@ -286,7 +269,33 @@ For mathematical details, JSON schemas, and scheduling behavior, see [Multi-Task
 
 👉 [Standalone Runtime Guide](https://lerdmann1601.github.io/HERA-Matlab/Standalone_Runtime)
 
+**Reference**
+
+👉 [Configuration & Parameters](https://lerdmann1601.github.io/HERA-Matlab/Configuration_&_Parameters)
+
+👉 [Bootstrap Configuration](https://lerdmann1601.github.io/HERA-Matlab/Bootstrap_Configuration)
+
 👉 [Results Structure Reference](https://lerdmann1601.github.io/HERA-Matlab/Results_Structure_Reference)
+
+**Methodology**
+
+👉 [Theoretical Background](https://lerdmann1601.github.io/HERA-Matlab/Methodology)
+
+👉 [Ranking Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Ranking_Modes_Explained)
+
+👉 [Convergence Modes Explained](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Modes)
+
+👉 [Convergence Analysis](https://lerdmann1601.github.io/HERA-Matlab/Convergence_Analysis)
+
+👉 [Multi-Task Aggregation](https://lerdmann1601.github.io/HERA-Matlab/Multi_Task_Aggregation)
+
+👉 [Methodological Guidelines & Limitations](https://lerdmann1601.github.io/HERA-Matlab/Methodological_Guidelines_&_Limitations)
+
+**Development & Releases**
+
+👉 [Repository Structure](https://lerdmann1601.github.io/HERA-Matlab/Repository_Structure)
+
+👉 [Version History (Changelog)](https://github.com/lerdmann1601/HERA-Matlab/blob/main/CHANGELOG.md)
 
 ---
 

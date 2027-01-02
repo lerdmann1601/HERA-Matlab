@@ -115,7 +115,7 @@ See [Input Data Specification](Input_Data_Specification.md#multi-metric-data-pre
 
 ### 6. Multi-Task Aggregation (`T >= 2` Independent Tasks)
 
-Aggregate model rankings across independent benchmark tasks without arbitrary task weights in End-to-End (Layer 1 + Layer 2), Zero-Recompute (existing `Ranking_*` folders or `Output/data_*.json`), or In-Memory mode:
+Aggregate model rankings across independent benchmark tasks using equal task weights rather than manually assigned domain weights—in End-to-End (Layer 1 + Layer 2), Zero-Recompute (existing `Ranking_*` folders or `Output/data_*.json`), or In-Memory mode:
 
 ```matlab
 % Interactive CLI wizard (Zero-Recompute or End-to-End):

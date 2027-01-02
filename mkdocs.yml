@@ -74,9 +74,9 @@ nav:
   - Methodology:
     - Theoretical Background: Methodology.md
     - Ranking Modes: Ranking_Modes_Explained.md
-    - Multi-Task Aggregation: Multi_Task_Aggregation.md
     - Convergence Modes: Convergence_Modes.md
     - Convergence Validation: Convergence_Analysis.md
+    - Multi-Task Aggregation: Multi_Task_Aggregation.md
     - Guidelines & Limitations: Methodological_Guidelines_&_Limitations.md
   - Development:
     - Repository & Architecture: Repository_Structure.md

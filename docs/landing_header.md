@@ -79,7 +79,7 @@ The **same `.json` configuration file** works across MATLAB, the Standalone Runt
 
 * **Multi-Task Aggregation**
 
-    Weight-free aggregation across $T \ge 2$ independent tasks (`HERA.aggregate_tasks`) with weak-order mid-ranks, `additive`/`soft_veto` rules, BC-CIs, Piepho CLDs, and LOO diagnostics.
+    Equal-weight aggregation across $T \ge 2$ independent tasks (`HERA.aggregate_tasks`) with bootstrap confidence intervals, collapse alerts, task resolution diagnostics, and leave-one-task-out stability.
 
     [:octicons-arrow-right-24: Multi-Task Aggregation](Multi_Task_Aggregation.md)
 
