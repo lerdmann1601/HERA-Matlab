@@ -296,8 +296,13 @@ function [h_fig, saved_paths] = multitask_summary(results, styles, lang, graphic
     % Shadow-mode rank marker for collapse-flagged models (semantic secondary accent).
     leg_handles = [h_leg_freq, h_leg_worst];
     if any(is_collapsed)
+        if is_additive
+            shadow_leg_lbl = lm.plot_summary_legend_shadow_sv;
+        else
+            shadow_leg_lbl = lm.plot_summary_legend_shadow_add;
+        end
         h_leg_sh = scatter(ax_rank, shadow_ord(is_collapsed), y_idx(is_collapsed), 78, styles.colors.rel_face, 's', ...
-            'LineWidth', 1.8, 'DisplayName', lm.plot_summary_legend_shadow);
+            'LineWidth', 1.8, 'DisplayName', shadow_leg_lbl);
         leg_handles = [leg_handles, h_leg_sh];
     end
 
